@@ -202,9 +202,9 @@ fun PlayerScreen(
                 detectVerticalDragGestures(
                     onVerticalDrag = { change, dragAmount ->
                         val y = change.position.y
-                        // Always ignore the bottom third so the system's swipe-up
+                        // Always ignore the bottom 15% so the system's swipe-up
                         // gesture (home/recents) isn't fighting vol/brightness.
-                        if (y >= size.height * 2f / 3f) {
+                        if (y >= size.height * 0.85f) {
                             return@detectVerticalDragGestures
                         }
                         if (controlsVisible) {

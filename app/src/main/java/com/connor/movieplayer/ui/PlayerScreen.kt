@@ -70,6 +70,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -126,6 +127,7 @@ fun PlayerScreen(
 
     val context = LocalContext.current
     val window = remember { (context as? Activity)?.window }
+    val view = LocalView.current
 
     // Hide the status bar only while in the player; restore it on exit so the
     // library/browser file manager keeps its normal status bar.
@@ -137,6 +139,15 @@ fun PlayerScreen(
         onDispose {
             controller?.show(WindowInsetsCompat.Type.statusBars())
         }
+    }
+
+    // Keep the screen awake while a video is actively playing. When paused or
+    // on any other screen, the system's normal screen-off timeout applies.
+    DisposableEffect(view) {
+        onDispose { view.keepScreenOn = false }
+    }
+    LaunchedEffect(isPlaying, view) {
+        view.keepScreenOn = isPlaying
     }
 
     val audioManager = remember {
@@ -190,8 +201,13 @@ fun PlayerScreen(
                 if (locked) return@pointerInput
                 detectVerticalDragGestures(
                     onVerticalDrag = { change, dragAmount ->
+                        val y = change.position.y
+                        // Always ignore the bottom third so the system's swipe-up
+                        // gesture (home/recents) isn't fighting vol/brightness.
+                        if (y >= size.height * 2f / 3f) {
+                            return@detectVerticalDragGestures
+                        }
                         if (controlsVisible) {
-                            val y = change.position.y
                             if (y <= topBarHeightPx.toFloat() ||
                                 y >= (size.height - bottomBarHeightPx).toFloat()
                             ) {

@@ -24,7 +24,7 @@ class SettingsStore(context: Context) {
 
     // --- Cross-device playback sync ---
 
-    val syncEnabledState = mutableStateOf(prefs.getBoolean(KEY_SYNC_ENABLED, false))
+    val syncEnabledState = mutableStateOf(prefs.getBoolean(KEY_SYNC_ENABLED, true))
     val syncRootState = mutableStateOf(prefs.getString(KEY_SYNC_ROOT, null))
     val deviceNameState =
         mutableStateOf(prefs.getString(KEY_DEVICE, null) ?: defaultDeviceName())

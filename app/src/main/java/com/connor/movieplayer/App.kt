@@ -1,6 +1,8 @@
 package com.connor.movieplayer
 
 import android.app.Application
+import android.net.Uri
+import android.provider.DocumentsContract
 import com.connor.movieplayer.data.LibraryStore
 import com.connor.movieplayer.data.PositionStore
 import com.connor.movieplayer.data.RecentStore
@@ -30,6 +32,9 @@ class App : Application() {
         positions = PositionStore(this)
         recents = RecentStore(this)
         settings = SettingsStore(this)
+        if (settings.syncEnabled && settings.syncRoot == null) {
+            pickDefaultSyncRoot(library.roots())?.let { settings.setSyncRoot(it) }
+        }
         sync = PlaybackSync(settings, PlaybackApi(settings.apiBase))
         player = PlayerConnection(this, positions, recents, sync)
         player.connect()
@@ -38,5 +43,15 @@ class App : Application() {
     companion object {
         private lateinit var instance: App
         fun get(): App = instance
+
+        private fun pickDefaultSyncRoot(roots: List<String>): String? {
+            fun name(uri: String): String =
+                runCatching {
+                    DocumentsContract.getTreeDocumentId(Uri.parse(uri))
+                }.getOrDefault("").substringAfterLast(':')
+
+            return roots.firstOrNull { name(it).equals("Movies", ignoreCase = true) }
+                ?: roots.firstOrNull { name(it).contains("movie", ignoreCase = true) }
+        }
     }
 }

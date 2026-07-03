@@ -386,8 +386,7 @@ fun PlayerScreen(
                                 val target = (v * duration).toLong()
                                 c?.seekTo(target)
                                 position = target
-                                val id = c?.currentMediaItem?.mediaId
-                                if (!id.isNullOrEmpty()) App.get().positions.addSeek(id, target)
+                                connection.seekedTo(target)
                             }
                             dragging = false
                         },
@@ -439,7 +438,7 @@ fun PlayerScreen(
                         Box {
                             IconButton(onClick = {
                                 val id = c?.currentMediaItem?.mediaId
-                                historyList = if (!id.isNullOrEmpty()) App.get().positions.history(id)
+                                historyList = if (!id.isNullOrEmpty()) App.get().positions.mergedHistory(id)
                                 else emptyList()
                                 showHistory = true
                             }) {

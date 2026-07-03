@@ -48,9 +48,69 @@ class PositionStore(context: Context) {
         prefs.edit { putString(historyKey(uri), arr.toString()) }
     }
 
+    /** Cross-device history snapshot pulled from the server (positions, newest first). */
+    fun setServerHistory(uri: String, positions: List<Long>) {
+        val arr = JSONArray()
+        positions.take(MAX_HISTORY).forEach { arr.put(it) }
+        prefs.edit { putString(serverHistoryKey(uri), arr.toString()) }
+    }
+
+    fun serverHistory(uri: String): List<Long> {
+        val raw = prefs.getString(serverHistoryKey(uri), null) ?: return emptyList()
+        return parseLongArray(raw)
+    }
+
+    /**
+     * Merged restore points (local seeks + server history), deduped near equal
+     * values, newest first. Drives the "previous positions" restore UI.
+     */
+    fun mergedHistory(uri: String): List<Long> {
+        val all = (history(uri) + serverHistory(uri)).filter { it > 0 }.toMutableList()
+        if (all.isEmpty()) return emptyList()
+        all.sortDescending()
+        val out = ArrayList<Long>()
+        for (v in all) {
+            if (out.isEmpty() || kotlin.math.abs(out.last() - v) >= DEDUP_MS) out.add(v)
+        }
+        return out.take(MAX_HISTORY)
+    }
+
+    /**
+     * Timestamp (ISO, server clock) of the last server state we reconciled for
+     * [uri], plus the position that came with it. Used to detect whether a newly
+     * pulled server state is newer than what we already applied.
+     */
+    fun lastSyncUpdatedAt(uri: String): String? =
+        prefs.getString(syncAtKey(uri), null)
+
+    fun lastSyncPos(uri: String): Long = prefs.getLong(syncPosKey(uri), 0L)
+
+    fun setLastSync(uri: String, positionMs: Long, updatedAtIso: String) {
+        prefs.edit {
+            putString(syncAtKey(uri), updatedAtIso)
+            putLong(syncPosKey(uri), positionMs)
+        }
+    }
+
+    fun clearSync(uri: String) {
+        prefs.edit {
+            remove(syncAtKey(uri))
+            remove(syncPosKey(uri))
+            remove(serverHistoryKey(uri))
+        }
+    }
+
+    private fun parseLongArray(raw: String): List<Long> = runCatching {
+        val arr = JSONArray(raw)
+        buildList { for (i in 0 until arr.length()) add(arr.getLong(i)) }
+    }.getOrDefault(emptyList())
+
     private fun key(uri: String) = "pos:$uri"
     private fun historyKey(uri: String) = "hist:$uri"
     private fun speedKey(uri: String) = "spd:$uri"
+    private fun serverHistoryKey(uri: String) = "shist:$uri"
+    private fun syncAtKey(uri: String) = "syn:$uri"
+    private fun syncPosKey(uri: String) = "syp:$uri"
 
     companion object {
         private const val MAX_HISTORY = 20

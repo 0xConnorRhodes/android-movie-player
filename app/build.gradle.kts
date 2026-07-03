@@ -13,9 +13,14 @@ android {
         applicationId = "com.connor.movieplayer"
         minSdk = 26
         targetSdk = 35
-        versionCode = 11
-        versionName = "11"
+        versionCode = 16
+        versionName = "16"
         vectorDrawables { useSupportLibrary = true }
+        buildConfigField(
+            "String",
+            "PLAYBACK_API_KEY",
+            "\"5AyCpUaoNIdrNfX8Zq6cnsj2rtjD8k4UKHo36p30PcEBeCvc22V8gWOMBi26qZw\""
+        )
     }
 
     buildTypes {
@@ -30,7 +35,7 @@ android {
     }
     kotlinOptions { jvmTarget = "17" }
 
-    buildFeatures { compose = true }
+    buildFeatures { compose = true; buildConfig = true }
     packaging {
         resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
     }
@@ -46,6 +51,9 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
     implementation("androidx.documentfile:documentfile:1.0.1")
+
+    // HTTP client for the cross-device playback sync gateway
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
 
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-graphics")

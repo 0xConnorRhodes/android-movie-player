@@ -3,6 +3,7 @@ package com.connor.movieplayer.player
 import android.content.ComponentName
 import android.content.Context
 import android.net.Uri
+import android.os.SystemClock
 import android.util.Log
 import androidx.core.content.ContextCompat
 import androidx.media3.common.MediaItem
@@ -13,6 +14,7 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.connor.movieplayer.data.PositionStore
 import com.connor.movieplayer.data.RecentStore
+import com.connor.movieplayer.sync.PlaybackSync
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -25,7 +27,8 @@ import kotlinx.coroutines.launch
 class PlayerConnection(
     private val app: Context,
     val positions: PositionStore,
-    private val recents: RecentStore
+    private val recents: RecentStore,
+    private val sync: PlaybackSync
 ) {
     val controller: StateFlow<MediaController?> get() = _controller
     private val _controller = MutableStateFlow<MediaController?>(null)
@@ -33,6 +36,9 @@ class PlayerConnection(
     private var pendingPlay: Pair<String, String>? = null
     private var saveJob: Job? = null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    // Wall-clock (elapsedRealtime) of the last server push, for debouncing.
+    private var lastPushAt = 0L
 
     fun connect() {
         if (_controller.value != null) return
@@ -44,12 +50,23 @@ class PlayerConnection(
                 c.addListener(object : Player.Listener {
                     override fun onPlaybackStateChanged(playbackState: Int) {
                         if (playbackState == Player.STATE_ENDED) {
-                            currentItemUri()?.let { positions.clear(it) }
+                            currentItemUri()?.let {
+                                positions.clear(it)
+                                pushNow(finished = true)
+                            }
                         }
                         saveCurrent()
                     }
 
-                    override fun onIsPlayingChanged(isPlaying: Boolean) = saveCurrent()
+                    override fun onIsPlayingChanged(isPlaying: Boolean) {
+                        saveCurrent()
+                        if (!isPlaying) {
+                            val c0 = _controller.value ?: return
+                            // STATE_ENDED is handled above; avoid a double push.
+                            if (c0.playbackState == Player.STATE_ENDED) return
+                            pushNow(finished = false)
+                        }
+                    }
 
                     override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) =
                         saveCurrent()
@@ -102,6 +119,45 @@ class PlayerConnection(
         if (autoplay) c.play()
         recents.record(uri, title)
         saveCurrent()
+        // Last-writer-wins: if the server has a newer position (from another
+        // device or the Jellyfin sync), jump there shortly after playback starts.
+        reconcileWithServer(c, uri)
+    }
+
+    private fun reconcileWithServer(c: MediaController, uri: String) {
+        if (!sync.isActive(uri)) return
+        scope.launch {
+            val server = sync.pull(uri) ?: return@launch
+            positions.setServerHistory(uri, server.snapshots)
+            val lastAt = positions.lastSyncUpdatedAt(uri)
+            val serverNewer = lastAt.isNullOrEmpty() || server.updatedAt > lastAt
+            if (serverNewer) {
+                if (server.finished) {
+                    positions.clear(uri)
+                    c.seekTo(0)
+                } else if (server.positionMs > 1000) {
+                    c.seekTo(server.positionMs)
+                    if (server.speed > 0f) {
+                        c.playbackParameters = PlaybackParameters(server.speed)
+                        positions.setSpeed(uri, server.speed)
+                    }
+                    positions.set(uri, server.positionMs)
+                }
+            }
+            positions.setLastSync(uri, server.positionMs, server.updatedAt)
+        }
+    }
+
+    /** Called by the seek bar after the user finishes a scrub. */
+    fun seekedTo(target: Long) {
+        val c = _controller.value ?: return
+        val uri = c.currentMediaItem?.mediaId ?: return
+        if (uri.isEmpty()) return
+        positions.addSeek(uri, target)
+        if (sync.isActive(uri)) {
+            scope.launch { sync.pushHistory(uri, target, "seek") }
+            pushNow(finished = false)
+        }
     }
 
     fun setSpeed(speed: Float) {
@@ -110,7 +166,7 @@ class PlayerConnection(
 
     fun stop() {
         _controller.value?.run {
-            saveCurrent()
+            pushNow(finished = false)
             stop()
         }
     }
@@ -129,12 +185,41 @@ class PlayerConnection(
         val c = _controller.value ?: return
         val uri = c.currentMediaItem?.mediaId ?: return
         if (uri.isEmpty()) return
-        positions.set(uri, c.currentPosition)
-        positions.setSpeed(uri, c.playbackParameters.speed)
+        val pos = c.currentPosition.coerceAtLeast(0L)
+        val speed = c.playbackParameters.speed
+        positions.set(uri, pos)
+        positions.setSpeed(uri, speed)
+        // Debounced server push: no more often than PUSH_INTERVAL_MS.
+        val now = SystemClock.elapsedRealtime()
+        if (sync.isActive(uri) && now - lastPushAt > PUSH_INTERVAL_MS) {
+            lastPushAt = now
+            val dur = c.duration.coerceAtLeast(0L)
+            scope.launch { sync.push(uri, pos, speed, dur, finished = false) }
+        }
+    }
+
+    /** Immediate push of the current position + a restorable history point. */
+    fun pushNow(finished: Boolean) {
+        val c = _controller.value ?: return
+        val uri = c.currentMediaItem?.mediaId ?: return
+        if (uri.isEmpty()) return
+        val pos = c.currentPosition.coerceAtLeast(0L)
+        val speed = c.playbackParameters.speed
+        val dur = c.duration.coerceAtLeast(0L)
+        positions.set(uri, pos)
+        positions.setSpeed(uri, speed)
+        if (!sync.isActive(uri)) return
+        lastPushAt = SystemClock.elapsedRealtime()
+        scope.launch {
+            sync.push(uri, pos, speed, dur, finished)
+            val kind = if (finished) "stop" else "pause"
+            if (pos > 1000 || finished) sync.pushHistory(uri, pos, kind)
+        }
     }
 
     companion object {
         private const val TAG = "PlayerConnection"
         private const val SAVE_INTERVAL_MS = 5000L
+        private const val PUSH_INTERVAL_MS = 30_000L
     }
 }

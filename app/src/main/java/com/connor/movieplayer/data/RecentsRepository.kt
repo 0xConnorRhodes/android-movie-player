@@ -1,0 +1,70 @@
+package com.connor.movieplayer.data
+
+import android.content.Context
+import android.net.Uri
+import android.provider.DocumentsContract
+import com.connor.movieplayer.sync.PlaybackSync
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.time.Instant
+import java.time.OffsetDateTime
+import java.time.format.DateTimeParseException
+
+/**
+ * Builds the Recents list shown on the home tab: locally-played files merged
+ * with files recently watched on any device (pulled from the server), keeping
+ * only server entries that also exist on this device's sync root. Most-recent
+ * first.
+ */
+class RecentsRepository(
+    private val context: Context,
+    private val recents: RecentStore,
+    private val sync: PlaybackSync
+) {
+    suspend fun load(): List<RecentEntry> = withContext(Dispatchers.IO) {
+        val byUri = LinkedHashMap<String, RecentEntry>()
+        for (e in recents.all()) byUri[e.uri] = e
+
+        val hidden = recents.hidden()
+        for (s in sync.recent()) {
+            val uriStr = sync.uriForRelpath(s.relpath) ?: continue
+            if (uriStr in hidden) continue
+            if (!exists(Uri.parse(uriStr))) continue
+            val ts = parseIsoMillis(s.updatedAt)
+            val existing = byUri[uriStr]
+            if (existing == null) {
+                byUri[uriStr] = RecentEntry(uriStr, titleOf(s.relpath), ts)
+            } else if (ts > existing.timestampMs) {
+                byUri[uriStr] = existing.copy(timestampMs = ts)
+            }
+        }
+
+        byUri.values.sortedByDescending { it.timestampMs }
+    }
+
+    private fun exists(uri: Uri): Boolean = try {
+        context.contentResolver.query(
+            uri,
+            arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID),
+            null, null, null
+        )?.use { it.moveToFirst() } ?: false
+    } catch (_: Exception) {
+        false
+    }
+
+    /** Display title for a server recent: the file name with extension. */
+    private fun titleOf(relpath: String): String = relpath.substringAfterLast('/')
+
+    private fun parseIsoMillis(iso: String): Long {
+        if (iso.isEmpty()) return 0L
+        return try {
+            OffsetDateTime.parse(iso).toInstant().toEpochMilli()
+        } catch (_: DateTimeParseException) {
+            try {
+                Instant.parse(iso).toEpochMilli()
+            } catch (_: DateTimeParseException) {
+                0L
+            }
+        }
+    }
+}

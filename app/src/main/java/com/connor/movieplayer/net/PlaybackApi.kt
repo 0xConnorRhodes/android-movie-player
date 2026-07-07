@@ -7,6 +7,7 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
@@ -18,6 +19,15 @@ data class PlaybackState(
     val updatedAt: String,
     val finished: Boolean,
     val snapshots: List<Long>
+)
+
+/** A single entry in the server's most-recently-updated list. */
+data class ServerRecent(
+    val relpath: String,
+    val positionMs: Long,
+    val durationMs: Long,
+    val updatedAt: String,
+    val finished: Boolean
 )
 
 /**
@@ -33,8 +43,40 @@ class PlaybackApi(baseOverride: String? = null) {
         .writeTimeout(8, TimeUnit.SECONDS)
         .build()
 
-    suspend fun get(relpath: String): PlaybackState? = withContext(Dispatchers.IO) {
+    suspend fun recent(limit: Int = 50): List<ServerRecent> = withContext(Dispatchers.IO) {
         try {
+            val req = Request.Builder()
+                .url("$base/playback/recent?limit=$limit")
+                .header("x-api-key", BuildConfig.PLAYBACK_API_KEY)
+                .get()
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@use emptyList()
+                val body = resp.body?.string() ?: return@use emptyList()
+                val arr = JSONArray(body)
+                buildList {
+                    for (i in 0 until arr.length()) {
+                        val o = arr.optJSONObject(i) ?: continue
+                        val rp = o.optString("relpath", "")
+                        if (rp.isEmpty()) continue
+                        add(
+                            ServerRecent(
+                                relpath = rp,
+                                positionMs = o.optLong("positionMs", 0L),
+                                durationMs = o.optLong("durationMs", 0L),
+                                updatedAt = o.optString("updatedAt", ""),
+                                finished = o.optBoolean("finished", false)
+                            )
+                        )
+                    }
+                }
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    suspend fun get(relpath: String): PlaybackState? = withContext(Dispatchers.IO) {        try {
             val req = Request.Builder()
                 .url("${base}/playback?relpath=${enc(relpath)}")
                 .header("x-api-key", BuildConfig.PLAYBACK_API_KEY)

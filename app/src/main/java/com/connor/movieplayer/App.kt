@@ -5,6 +5,7 @@ import android.net.Uri
 import android.provider.DocumentsContract
 import com.connor.movieplayer.data.LibraryStore
 import com.connor.movieplayer.data.PositionStore
+import com.connor.movieplayer.data.RecentsRepository
 import com.connor.movieplayer.data.RecentStore
 import com.connor.movieplayer.data.SettingsStore
 import com.connor.movieplayer.net.PlaybackApi
@@ -17,6 +18,8 @@ class App : Application() {
     lateinit var positions: PositionStore
         private set
     lateinit var recents: RecentStore
+        private set
+    lateinit var recentsRepo: RecentsRepository
         private set
     lateinit var settings: SettingsStore
         private set
@@ -36,6 +39,7 @@ class App : Application() {
             pickDefaultSyncRoot(library.roots())?.let { settings.setSyncRoot(it) }
         }
         sync = PlaybackSync(settings, PlaybackApi(settings.apiBase))
+        recentsRepo = RecentsRepository(this, recents, sync)
         player = PlayerConnection(this, positions, recents, sync)
         player.connect()
     }

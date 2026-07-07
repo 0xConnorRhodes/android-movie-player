@@ -40,13 +40,28 @@ class RecentStore(context: Context) {
         val current = all().filterNot { it.uri == uri }.toMutableList()
         current.add(0, RecentEntry(uri, title, System.currentTimeMillis()))
         write(current.take(MAX))
+        // Recording means the user played it again, so clear any prior hide.
+        unhide(uri)
     }
 
     fun remove(uri: String) {
         write(all().filterNot { it.uri == uri })
+        hide(uri)
     }
 
     fun clear() = write(emptyList())
+
+    /** Uris the user dismissed; used to suppress server-synced recents. */
+    fun hidden(): Set<String> = prefs.getStringSet(KEY_HIDDEN, emptySet()) ?: emptySet()
+
+    private fun hide(uri: String) {
+        prefs.edit { putStringSet(KEY_HIDDEN, hidden() + uri) }
+    }
+
+    private fun unhide(uri: String) {
+        val next = hidden() - uri
+        prefs.edit { putStringSet(KEY_HIDDEN, next) }
+    }
 
     private fun write(entries: List<RecentEntry>) {
         val arr = JSONArray()
@@ -64,6 +79,7 @@ class RecentStore(context: Context) {
 
     companion object {
         private const val KEY = "recents"
+        private const val KEY_HIDDEN = "recents_hidden"
         private const val MAX = 50
     }
 }

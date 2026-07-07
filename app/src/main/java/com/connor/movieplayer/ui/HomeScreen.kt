@@ -172,7 +172,7 @@ private fun RecentsPage(
         onPauseOrDispose { }
     }
     val list by produceState<List<RecentEntry>>(emptyList(), refreshKey) {
-        value = recents.all()
+        value = App.get().recentsRepo.load()
     }
 
     var pendingRemove by remember { mutableStateOf<String?>(null) }

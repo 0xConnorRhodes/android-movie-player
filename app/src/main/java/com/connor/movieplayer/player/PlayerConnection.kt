@@ -40,6 +40,16 @@ class PlayerConnection(
     // Wall-clock (elapsedRealtime) of the last server push, for debouncing.
     private var lastPushAt = 0L
 
+    // uri whose server state is currently being reconciled. Pushes are
+    // suppressed meanwhile so a stale local position (e.g. 0 right after open)
+    // can't clobber a newer server position before the seek lands.
+    private var reconcilingUri: String? = null
+
+    // Server seek deferred until the player reaches STATE_READY. A seekTo()
+    // issued before READY is dropped when the player resets to the media
+    // item's bundled start position on reaching READY.
+    private var pendingServerSeekMs: Long? = null
+
     fun connect() {
         if (_controller.value != null) return
         val token = SessionToken(app, ComponentName(app, PlaybackService::class.java))
@@ -49,6 +59,12 @@ class PlayerConnection(
                 val c = future.get()
                 c.addListener(object : Player.Listener {
                     override fun onPlaybackStateChanged(playbackState: Int) {
+                        if (playbackState == Player.STATE_READY) {
+                            pendingServerSeekMs?.let { target ->
+                                pendingServerSeekMs = null
+                                _controller.value?.seekTo(target)
+                            }
+                        }
                         if (playbackState == Player.STATE_ENDED) {
                             currentItemUri()?.let {
                                 positions.clear(it)
@@ -118,6 +134,10 @@ class PlayerConnection(
         c.playbackParameters = PlaybackParameters(savedSpeed)
         if (autoplay) c.play()
         recents.record(uri, title)
+        // Suppress pushes until the server reconcile resolves, so opening a
+        // file doesn't overwrite its server position with a stale local 0.
+        pendingServerSeekMs = null
+        if (sync.isActive(uri)) reconcilingUri = uri
         saveCurrent()
         // Last-writer-wins: if the server has a newer position (from another
         // device or the Jellyfin sync), jump there shortly after playback starts.
@@ -127,24 +147,56 @@ class PlayerConnection(
     private fun reconcileWithServer(c: MediaController, uri: String) {
         if (!sync.isActive(uri)) return
         scope.launch {
-            val server = sync.pull(uri) ?: return@launch
-            positions.setServerHistory(uri, server.snapshots)
-            val lastAt = positions.lastSyncUpdatedAt(uri)
-            val serverNewer = lastAt.isNullOrEmpty() || server.updatedAt > lastAt
-            if (serverNewer) {
-                if (server.finished) {
-                    positions.clear(uri)
-                    c.seekTo(0)
-                } else if (server.positionMs > 1000) {
-                    c.seekTo(server.positionMs)
-                    if (server.speed > 0f) {
-                        c.playbackParameters = PlaybackParameters(server.speed)
-                        positions.setSpeed(uri, server.speed)
-                    }
-                    positions.set(uri, server.positionMs)
+            try {
+                val server = sync.pull(uri)
+                if (server == null) {
+                    Log.i(TAG, "reconcile: no server state for $uri")
+                    return@launch
                 }
+                positions.setServerHistory(uri, server.snapshots)
+                val lastAt = positions.lastSyncUpdatedAt(uri)
+                val serverNewer = lastAt.isNullOrEmpty() || server.updatedAt > lastAt
+                Log.i(
+                    TAG,
+                    "reconcile $uri: pos=${server.positionMs}ms finished=${server.finished} " +
+                        "updatedAt=${server.updatedAt} lastSync=$lastAt serverNewer=$serverNewer"
+                )
+                if (serverNewer) {
+                    val ctrl = _controller.value
+                    if (ctrl == null || ctrl.currentMediaItem?.mediaId != uri) {
+                        Log.i(TAG, "reconcile: controller moved on; skip")
+                        return@launch
+                    }
+                    if (server.finished) {
+                        positions.clear(uri)
+                        ctrl.seekTo(0)
+                        Log.i(TAG, "reconcile: finished -> seekTo(0)")
+                    } else if (server.positionMs > 1000) {
+                        // Apply the server position only once the player is
+                        // STATE_READY. A seekTo() issued earlier is discarded
+                        // when the player resets to the media item's start
+                        // position upon reaching READY.
+                        if (ctrl.playbackState == Player.STATE_READY) {
+                            ctrl.seekTo(server.positionMs)
+                            Log.i(TAG, "reconcile: seekTo(${server.positionMs}) (READY)")
+                        } else {
+                            pendingServerSeekMs = server.positionMs
+                            Log.i(
+                                TAG,
+                                "reconcile: pending seek ${server.positionMs} (state=${ctrl.playbackState})"
+                            )
+                        }
+                        if (server.speed > 0f) {
+                            ctrl.playbackParameters = PlaybackParameters(server.speed)
+                            positions.setSpeed(uri, server.speed)
+                        }
+                        positions.set(uri, server.positionMs)
+                    }
+                }
+                positions.setLastSync(uri, server.positionMs, server.updatedAt)
+            } finally {
+                if (reconcilingUri == uri) reconcilingUri = null
             }
-            positions.setLastSync(uri, server.positionMs, server.updatedAt)
         }
     }
 
@@ -189,9 +241,11 @@ class PlayerConnection(
         val speed = c.playbackParameters.speed
         positions.set(uri, pos)
         positions.setSpeed(uri, speed)
-        // Debounced server push: no more often than PUSH_INTERVAL_MS.
+        // Debounced server push: no more often than PUSH_INTERVAL_MS, and not
+        // at all while a reconcile is in flight (avoids clobbering a newer
+        // server position with a stale local one right after open).
         val now = SystemClock.elapsedRealtime()
-        if (sync.isActive(uri) && now - lastPushAt > PUSH_INTERVAL_MS) {
+        if (sync.isActive(uri) && reconcilingUri != uri && now - lastPushAt > PUSH_INTERVAL_MS) {
             lastPushAt = now
             val dur = c.duration.coerceAtLeast(0L)
             scope.launch { sync.push(uri, pos, speed, dur, finished = false) }
@@ -209,6 +263,7 @@ class PlayerConnection(
         positions.set(uri, pos)
         positions.setSpeed(uri, speed)
         if (!sync.isActive(uri)) return
+        if (reconcilingUri == uri) return  // suppressed during reconcile
         lastPushAt = SystemClock.elapsedRealtime()
         scope.launch {
             sync.push(uri, pos, speed, dur, finished)

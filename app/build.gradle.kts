@@ -13,8 +13,8 @@ android {
         applicationId = "com.connor.movieplayer"
         minSdk = 26
         targetSdk = 35
-        versionCode = 18
-        versionName = "18"
+        versionCode = 19
+        versionName = "19"
         vectorDrawables { useSupportLibrary = true }
         buildConfigField(
             "String",

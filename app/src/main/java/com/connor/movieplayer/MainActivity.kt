@@ -56,14 +56,9 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun AppRoot() {
-    // Initial back stack: Home, plus Player on top if we have a recent to resume.
-    val backStack = remember {
-        val stack = mutableStateListOf<Screen>(Screen.Home)
-        App.get().recents.last()?.let { r ->
-            stack.add(Screen.Player(r.uri, r.title))
-        }
-        stack
-    }
+    // Initial back stack: just Home. The user picks something to resume from
+    // the Recents tab rather than auto-opening the last-played file.
+    val backStack = remember { mutableStateListOf<Screen>(Screen.Home) }
     val current = backStack.last()
 
     BackHandler(enabled = backStack.size > 1) { backStack.removeAt(backStack.lastIndex) }

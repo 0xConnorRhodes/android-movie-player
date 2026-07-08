@@ -92,13 +92,6 @@ class PlayerConnection(
                 pendingPlay?.let { (uri, title) ->
                     pendingPlay = null
                     play(uri, title)
-                } ?: run {
-                    // Cold start with nothing queued: auto-resume the last-played
-                    // file so the player screen has content. Don't autoplay — the
-                    // user just opened the app, let them hit play.
-                    if (c.currentMediaItem == null) {
-                        recents.last()?.let { r -> play(r.uri, r.title, autoplay = false) }
-                    }
                 }
             } catch (e: Exception) {
                 Log.w(TAG, "Failed to connect MediaController", e)

@@ -4,7 +4,6 @@ import android.app.Activity
 import android.content.Context
 import android.content.pm.ActivityInfo
 import android.media.AudioManager
-import android.view.OrientationEventListener
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
@@ -146,36 +145,15 @@ fun PlayerScreen(
         }
     }
 
-    // Aggressive rotation: use OrientationEventListener with a lower threshold
-    // (~40°) than the system default (~55°), so the player responds more
-    // eagerly to device rotation.
+    // Follow the device sensor for rotation in all four orientations,
+    // regardless of the system auto-rotate toggle.
     DisposableEffect(context) {
         val activity = context as? Activity
-        val listener = object : OrientationEventListener(context) {
-            private var current = -1
-            override fun onOrientationChanged(deg: Int) {
-                val act = activity ?: return
-                if (deg == ORIENTATION_UNKNOWN) return
-                val target = when {
-                    deg in 320..360 || deg in 0..40 -> 0  // portrait
-                    deg in 40..140 -> 1                   // landscape
-                    deg in 220..320 -> 2                  // reverse landscape
-                    else -> current                       // dead zone (upside-down area)
-                }
-                if (target != current) {
-                    current = target
-                    act.requestedOrientation = when (target) {
-                        0 -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-                        1 -> ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
-                        else -> ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE
-                    }
-                }
-            }
-        }
-        listener.enable()
+        val original = activity?.requestedOrientation
+        activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
         onDispose {
-            listener.disable()
-            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            activity?.requestedOrientation = original
+                ?: ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         }
     }
 

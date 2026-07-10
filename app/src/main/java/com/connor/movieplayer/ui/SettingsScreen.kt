@@ -160,8 +160,8 @@ private fun PlaybackSyncSection(settings: SettingsStore, roots: List<String>) {
         Spacer(Modifier.height(16.dp))
         Text("Sync folder", style = MaterialTheme.typography.titleSmall)
         Text(
-            "Pick the folder whose structure mirrors your Jellyfin library " +
-                "(/server/jf_videos). Files outside it stay local-only.",
+            "Pick the folder whose structure mirrors your video library " +
+                "(/server/videos). Files outside it stay local-only.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )

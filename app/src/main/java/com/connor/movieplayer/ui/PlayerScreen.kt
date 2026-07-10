@@ -2,7 +2,9 @@ package com.connor.movieplayer.ui
 
 import android.app.Activity
 import android.content.Context
+import android.content.pm.ActivityInfo
 import android.media.AudioManager
+import android.view.OrientationEventListener
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
@@ -10,6 +12,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -68,6 +72,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -138,6 +143,39 @@ fun PlayerScreen(
         controller?.hide(WindowInsetsCompat.Type.statusBars())
         onDispose {
             controller?.show(WindowInsetsCompat.Type.statusBars())
+        }
+    }
+
+    // Aggressive rotation: use OrientationEventListener with a lower threshold
+    // (~40°) than the system default (~55°), so the player responds more
+    // eagerly to device rotation.
+    DisposableEffect(context) {
+        val activity = context as? Activity
+        val listener = object : OrientationEventListener(context) {
+            private var current = -1
+            override fun onOrientationChanged(deg: Int) {
+                val act = activity ?: return
+                if (deg == ORIENTATION_UNKNOWN) return
+                val target = when {
+                    deg in 320..360 || deg in 0..40 -> 0  // portrait
+                    deg in 40..140 -> 1                   // landscape
+                    deg in 220..320 -> 2                  // reverse landscape
+                    else -> current                       // dead zone (upside-down area)
+                }
+                if (target != current) {
+                    current = target
+                    act.requestedOrientation = when (target) {
+                        0 -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                        1 -> ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+                        else -> ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE
+                    }
+                }
+            }
+        }
+        listener.enable()
+        onDispose {
+            listener.disable()
+            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         }
     }
 
@@ -242,10 +280,26 @@ fun PlayerScreen(
                     }
                 )
             }
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null
-            ) { controlsVisible = !controlsVisible }
+            .pointerInput(locked, c) {
+                if (locked) return@pointerInput
+                awaitEachGesture {
+                    awaitFirstDown()
+                    var maxPointers = 1
+                    var moved = false
+                    do {
+                        val event = awaitPointerEvent()
+                        maxPointers = maxOf(maxPointers, event.changes.count { it.pressed })
+                        event.changes.forEach { ch ->
+                            val d = ch.positionChange()
+                            if (kotlin.math.abs(d.x) + kotlin.math.abs(d.y) > viewConfiguration.touchSlop)
+                                moved = true
+                        }
+                    } while (event.changes.any { it.pressed })
+                    if (moved) return@awaitEachGesture
+                    if (maxPointers >= 2) c?.togglePlayPause()
+                    else controlsVisible = !controlsVisible
+                }
+            }
     ) {
         AndroidView(
             modifier = Modifier.fillMaxSize(),

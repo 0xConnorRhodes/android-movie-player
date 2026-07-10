@@ -39,7 +39,7 @@ class App : Application() {
             pickDefaultSyncRoot(library.roots())?.let { settings.setSyncRoot(it) }
         }
         sync = PlaybackSync(settings, PlaybackApi(settings.apiBase))
-        recentsRepo = RecentsRepository(this, recents, sync)
+        recentsRepo = RecentsRepository(this, recents, positions, sync)
         player = PlayerConnection(this, positions, recents, sync)
         player.connect()
     }

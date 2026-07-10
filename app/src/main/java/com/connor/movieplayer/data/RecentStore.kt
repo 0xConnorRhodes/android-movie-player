@@ -8,7 +8,8 @@ import org.json.JSONObject
 data class RecentEntry(
     val uri: String,
     val title: String,
-    val timestampMs: Long
+    val timestampMs: Long,
+    val positionMs: Long = 0L
 )
 
 class RecentStore(context: Context) {

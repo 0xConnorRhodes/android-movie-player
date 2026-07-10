@@ -19,11 +19,21 @@ import java.time.format.DateTimeParseException
 class RecentsRepository(
     private val context: Context,
     private val recents: RecentStore,
+    private val positions: PositionStore,
     private val sync: PlaybackSync
 ) {
+    /** Fast local-only load — no network. For showing cached data immediately. */
+    suspend fun loadLocal(): List<RecentEntry> = withContext(Dispatchers.IO) {
+        recents.all().map { e ->
+            RecentEntry(e.uri, e.title, e.timestampMs, positions.get(e.uri))
+        }
+    }
+
     suspend fun load(): List<RecentEntry> = withContext(Dispatchers.IO) {
         val byUri = LinkedHashMap<String, RecentEntry>()
-        for (e in recents.all()) byUri[e.uri] = e
+        for (e in recents.all()) {
+            byUri[e.uri] = RecentEntry(e.uri, e.title, e.timestampMs, positions.get(e.uri))
+        }
 
         val hidden = recents.hidden()
         for (s in sync.recent()) {
@@ -33,9 +43,12 @@ class RecentsRepository(
             val ts = parseIsoMillis(s.updatedAt).takeIf { it > 0 } ?: System.currentTimeMillis()
             val existing = byUri[uriStr]
             if (existing == null) {
-                byUri[uriStr] = RecentEntry(uriStr, titleOf(s.relpath), ts)
-            } else if (ts > existing.timestampMs) {
-                byUri[uriStr] = existing.copy(timestampMs = ts)
+                byUri[uriStr] = RecentEntry(uriStr, titleOf(s.relpath), ts, s.positionMs)
+            } else {
+                byUri[uriStr] = existing.copy(
+                    timestampMs = if (ts > existing.timestampMs) ts else existing.timestampMs,
+                    positionMs = s.positionMs,
+                )
             }
         }
 

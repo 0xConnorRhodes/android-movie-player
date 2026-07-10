@@ -45,6 +45,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -171,8 +172,11 @@ private fun RecentsPage(
         refreshKey++
         onPauseOrDispose { }
     }
-    val list by produceState<List<RecentEntry>>(emptyList(), refreshKey) {
-        value = App.get().recentsRepo.load()
+    var list by remember { mutableStateOf<List<RecentEntry>>(emptyList()) }
+    // Show cached local data immediately, then refresh from server in background.
+    LaunchedEffect(refreshKey) {
+        list = App.get().recentsRepo.loadLocal()
+        list = App.get().recentsRepo.load()
     }
 
     var pendingRemove by remember { mutableStateOf<String?>(null) }
@@ -244,8 +248,7 @@ private fun RecentRow(
     onClick: () -> Unit,
     onRemove: () -> Unit
 ) {
-    val positions = App.get().positions
-    val ms = remember(entry.uri) { positions.get(entry.uri) }
+    val ms = entry.positionMs
     Row(
         modifier = Modifier
             .fillMaxWidth()

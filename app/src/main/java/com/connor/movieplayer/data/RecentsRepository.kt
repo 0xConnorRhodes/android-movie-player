@@ -30,7 +30,7 @@ class RecentsRepository(
             val uriStr = sync.uriForRelpath(s.relpath) ?: continue
             if (uriStr in hidden) continue
             if (!exists(Uri.parse(uriStr))) continue
-            val ts = parseIsoMillis(s.updatedAt)
+            val ts = parseIsoMillis(s.updatedAt).takeIf { it > 0 } ?: System.currentTimeMillis()
             val existing = byUri[uriStr]
             if (existing == null) {
                 byUri[uriStr] = RecentEntry(uriStr, titleOf(s.relpath), ts)

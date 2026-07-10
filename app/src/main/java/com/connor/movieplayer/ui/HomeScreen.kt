@@ -272,11 +272,11 @@ private fun RecentRow(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
-            val when_ = DateUtils.getRelativeTimeSpanString(
+            val when_ = if (entry.timestampMs > 0) DateUtils.getRelativeTimeSpanString(
                 entry.timestampMs,
                 System.currentTimeMillis(),
                 DateUtils.MINUTE_IN_MILLIS
-            )
+            ) else ""
             val subtitle = if (ms > 1000) "$when_  •  Resume at ${formatTime(ms)}" else "$when_"
             Text(
                 subtitle,

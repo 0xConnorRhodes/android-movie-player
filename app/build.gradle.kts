@@ -13,13 +13,23 @@ android {
         applicationId = "com.connor.movieplayer"
         minSdk = 26
         targetSdk = 35
-        versionCode = 25
-        versionName = "25"
+        versionCode = 26
+        versionName = "26"
         vectorDrawables { useSupportLibrary = true }
         buildConfigField(
             "String",
-            "PLAYBACK_API_KEY",
-            "\"5AyCpUaoNIdrNfX8Zq6cnsj2rtjD8k4UKHo36p30PcEBeCvc22V8gWOMBi26qZw\""
+            "COUCH_URL",
+            "\"https://db.example.com\""
+        )
+        buildConfigField(
+            "String",
+            "COUCH_USER",
+            "\"connor\""
+        )
+        buildConfigField(
+            "String",
+            "COUCH_PASSWORD",
+            "\"***REDACTED***\""
         )
     }
 
@@ -52,7 +62,7 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
     implementation("androidx.documentfile:documentfile:1.0.1")
 
-    // HTTP client for the cross-device playback sync gateway
+    // HTTP client for direct CouchDB (db.example.com) playback sync
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
 
     implementation("androidx.compose.ui:ui")

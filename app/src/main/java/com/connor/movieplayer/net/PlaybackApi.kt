@@ -3,6 +3,7 @@ package com.connor.movieplayer.net
 import com.connor.movieplayer.BuildConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.Credentials
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -10,6 +11,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URLEncoder
+import java.time.Instant
 import java.util.concurrent.TimeUnit
 
 /** Playback state read back from the server. */
@@ -31,41 +33,61 @@ data class ServerRecent(
 )
 
 /**
- * Thin HTTP client for the playback gateway at api.example.com.
+ * Thin CouchDB REST client for the `media-playback_history` database at
+ * db.example.com. Replaces the former api.example.com/playback
+ * gateway: all reads/writes go directly to CouchDB over HTTP Basic auth.
+ *
+ * Mirrors the upsert / history-append semantics that the gateway implemented
+ * (last-writer-wins on updatedAt, snapshots capped at 50, newest first).
+ *
  * All calls are best-effort: failures return null/false so playback never
  * breaks on a network error.
  */
 class PlaybackApi(baseOverride: String? = null) {
-    private val base = (baseOverride ?: DEFAULT_BASE).trimEnd('/')
+    private val base = (baseOverride ?: BuildConfig.COUCH_URL).trimEnd('/')
+    private val dbPath = "$base/$DB_NAME"
     private val client = OkHttpClient.Builder()
         .connectTimeout(5, TimeUnit.SECONDS)
         .readTimeout(8, TimeUnit.SECONDS)
         .writeTimeout(8, TimeUnit.SECONDS)
         .build()
 
+    private val authHeader = Credentials.basic(
+        BuildConfig.COUCH_USER,
+        BuildConfig.COUCH_PASSWORD,
+    )
+
     suspend fun recent(limit: Int = 50): List<ServerRecent> = withContext(Dispatchers.IO) {
         try {
+            val n = limit.coerceIn(1, 500)
             val req = Request.Builder()
-                .url("$base/playback/recent?limit=$limit")
-                .header("x-api-key", BuildConfig.PLAYBACK_API_KEY)
+                .url("$dbPath/_all_docs?include_docs=true&limit=$n")
+                .header("Authorization", authHeader)
                 .get()
                 .build()
             client.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) return@use emptyList()
                 val body = resp.body?.string() ?: return@use emptyList()
-                val arr = JSONArray(body)
+                val rows = JSONObject(body).optJSONArray("rows") ?: return@use emptyList()
+                val docs = ArrayList<JSONObject>()
+                for (i in 0 until rows.length()) {
+                    val row = rows.optJSONObject(i) ?: continue
+                    val doc = row.optJSONObject("doc") ?: continue
+                    if (doc.optString("_id").startsWith("_design")) continue
+                    docs.add(doc)
+                }
+                docs.sortByDescending { it.optString("updatedAt", "") }
                 buildList {
-                    for (i in 0 until arr.length()) {
-                        val o = arr.optJSONObject(i) ?: continue
-                        val rp = o.optString("relpath", "")
+                    for (d in docs) {
+                        val rp = d.optString("relpath", "")
                         if (rp.isEmpty()) continue
                         add(
                             ServerRecent(
                                 relpath = rp,
-                                positionMs = o.optLong("positionMs", 0L),
-                                durationMs = o.optLong("durationMs", 0L),
-                                updatedAt = o.optString("updatedAt", ""),
-                                finished = o.optBoolean("finished", false)
+                                positionMs = d.optLong("positionMs", 0L),
+                                durationMs = d.optLong("durationMs", 0L),
+                                updatedAt = d.optString("updatedAt", ""),
+                                finished = d.optBoolean("finished", false)
                             )
                         )
                     }
@@ -76,17 +98,10 @@ class PlaybackApi(baseOverride: String? = null) {
         }
     }
 
-    suspend fun get(relpath: String): PlaybackState? = withContext(Dispatchers.IO) {        try {
-            val req = Request.Builder()
-                .url("${base}/playback?relpath=${enc(relpath)}")
-                .header("x-api-key", BuildConfig.PLAYBACK_API_KEY)
-                .get()
-                .build()
-            client.newCall(req).execute().use { resp ->
-                if (resp.code == 404 || !resp.isSuccessful) return@use null
-                val body = resp.body?.string() ?: return@use null
-                parse(JSONObject(body))
-            }
+    suspend fun get(relpath: String): PlaybackState? = withContext(Dispatchers.IO) {
+        try {
+            val doc = findByRelpath(relpath) ?: return@withContext null
+            parse(doc)
         } catch (_: Exception) {
             null
         }
@@ -101,21 +116,47 @@ class PlaybackApi(baseOverride: String? = null) {
         finished: Boolean
     ): Boolean = withContext(Dispatchers.IO) {
         try {
-            val json = JSONObject().apply {
-                put("relpath", relpath)
-                put("positionMs", positionMs)
-                put("speed", speed)
-                if (durationMs > 0) put("durationMs", durationMs)
-                put("device", device)
-                if (finished) put("finished", true)
+            val rp = relpath.strip().trim('/')
+            if (rp.isEmpty()) return@withContext false
+            val now = Instant.now().toString()
+
+            val existing = findByRelpath(rp)
+            if (existing != null) {
+                existing.put("positionMs", positionMs)
+                existing.put("updatedAt", now)
+                existing.put("speed", speed)
+                existing.put("device", device)
+                if (durationMs > 0) existing.put("durationMs", durationMs)
+                if (finished) existing.put("finished", true)
+                if (!existing.has("snapshots") || existing.optJSONArray("snapshots") == null) {
+                    existing.put("snapshots", JSONArray())
+                }
+                val req = Request.Builder()
+                    .url("$dbPath/${enc(existing.getString("_id"))}")
+                    .header("Authorization", authHeader)
+                    .header("Content-Type", "application/json")
+                    .put(existing.toString().toRequestBody(JSON))
+                    .build()
+                client.newCall(req).execute().use { it.isSuccessful }
+            } else {
+                val doc = JSONObject().apply {
+                    put("relpath", rp)
+                    put("positionMs", positionMs)
+                    put("updatedAt", now)
+                    put("speed", speed)
+                    put("device", device)
+                    if (durationMs > 0) put("durationMs", durationMs)
+                    if (finished) put("finished", true)
+                    put("snapshots", JSONArray())
+                }
+                val req = Request.Builder()
+                    .url(dbPath)
+                    .header("Authorization", authHeader)
+                    .header("Content-Type", "application/json")
+                    .post(doc.toString().toRequestBody(JSON))
+                    .build()
+                client.newCall(req).execute().use { it.isSuccessful }
             }
-            val req = Request.Builder()
-                .url("$base/playback")
-                .header("x-api-key", BuildConfig.PLAYBACK_API_KEY)
-                .header("Content-Type", "application/json")
-                .put(json.toString().toRequestBody(JSON))
-                .build()
-            client.newCall(req).execute().use { it.isSuccessful }
         } catch (_: Exception) {
             false
         }
@@ -128,21 +169,66 @@ class PlaybackApi(baseOverride: String? = null) {
         device: String
     ): Boolean = withContext(Dispatchers.IO) {
         try {
-            val json = JSONObject().apply {
-                put("relpath", relpath)
+            if (kind !in VALID_KINDS) return@withContext false
+            val rp = relpath.strip().trim('/')
+            if (rp.isEmpty()) return@withContext false
+
+            val snap = JSONObject().apply {
                 put("positionMs", positionMs)
                 put("kind", kind)
-                put("device", device)
+                put("at", Instant.now().toString())
+                if (device.isNotEmpty()) put("device", device)
             }
-            val req = Request.Builder()
-                .url("$base/playback/history")
-                .header("x-api-key", BuildConfig.PLAYBACK_API_KEY)
-                .header("Content-Type", "application/json")
-                .post(json.toString().toRequestBody(JSON))
-                .build()
-            client.newCall(req).execute().use { it.isSuccessful }
+
+            val existing = findByRelpath(rp)
+            if (existing != null) {
+                val arr = existing.optJSONArray("snapshots") ?: JSONArray()
+                val combined = JSONArray()
+                combined.put(snap)
+                val keep = minOf(arr.length(), SNAPSHOT_LIMIT - 1)
+                for (i in 0 until keep) combined.put(arr.opt(i) ?: continue)
+                existing.put("snapshots", combined)
+                val req = Request.Builder()
+                    .url("$dbPath/${enc(existing.getString("_id"))}")
+                    .header("Authorization", authHeader)
+                    .header("Content-Type", "application/json")
+                    .put(existing.toString().toRequestBody(JSON))
+                    .build()
+                client.newCall(req).execute().use { it.isSuccessful }
+            } else {
+                val doc = JSONObject().apply {
+                    put("relpath", rp)
+                    put("snapshots", JSONArray().put(snap))
+                }
+                val req = Request.Builder()
+                    .url(dbPath)
+                    .header("Authorization", authHeader)
+                    .header("Content-Type", "application/json")
+                    .post(doc.toString().toRequestBody(JSON))
+                    .build()
+                client.newCall(req).execute().use { it.isSuccessful }
+            }
         } catch (_: Exception) {
             false
+        }
+    }
+
+    /** Mango _find by relpath, returns the raw CouchDB doc or null. */
+    private fun findByRelpath(relpath: String): JSONObject? {
+        val rp = relpath.strip().trim('/')
+        if (rp.isEmpty()) return null
+        val selector = JSONObject().put("relpath", rp)
+        val body = JSONObject().put("selector", selector).put("limit", 1)
+        val req = Request.Builder()
+            .url("$dbPath/_find")
+            .header("Authorization", authHeader)
+            .header("Content-Type", "application/json")
+            .post(body.toString().toRequestBody(JSON))
+            .build()
+        client.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) return null
+            val docs = JSONObject(resp.body!!.string()).optJSONArray("docs") ?: return null
+            return if (docs.length() == 0) null else docs.optJSONObject(0)
         }
     }
 
@@ -167,6 +253,8 @@ class PlaybackApi(baseOverride: String? = null) {
 
     companion object {
         private val JSON = "application/json; charset=utf-8".toMediaType()
-        const val DEFAULT_BASE = "https://api.example.com"
+        private const val DB_NAME = "media-playback_history"
+        private const val SNAPSHOT_LIMIT = 50
+        private val VALID_KINDS = setOf("seek", "pause", "stop")
     }
 }

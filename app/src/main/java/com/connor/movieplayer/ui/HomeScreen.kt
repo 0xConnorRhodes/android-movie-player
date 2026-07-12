@@ -25,13 +25,12 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
@@ -52,19 +51,15 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.documentfile.provider.DocumentFile
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.connor.movieplayer.App
 import com.connor.movieplayer.data.RecentEntry
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
@@ -89,6 +84,14 @@ fun HomeScreen(
     LifecycleResumeEffect(Unit) {
         scope.launch { pagerState.scrollToPage(0) }
         onPauseOrDispose { }
+    }
+
+    // The Folders tab shows the contents of the Movies folder directly:
+    // open it automatically as soon as that tab becomes active.
+    LaunchedEffect(pagerState.currentPage) {
+        if (pagerState.currentPage == 1) {
+            pickMoviesRoot(library.roots())?.let { onOpenFolder(it, displayNameOf(it)) }
+        }
     }
 
     Scaffold(
@@ -120,8 +123,10 @@ fun HomeScreen(
             }
         },
         floatingActionButton = {
-            // Only show "add folder" while on the Folders page.
-            if (pagerState.currentPage == 1) {
+            // Only offer "add folder" while on the Folders page and the
+            // library is empty (first-time setup). Once a folder exists the
+            // Folders tab auto-opens it.
+            if (pagerState.currentPage == 1 && library.roots().isEmpty()) {
                 FloatingActionButton(onClick = { pickFolder.launch(null) }) {
                     Icon(Icons.Filled.Add, contentDescription = "Add folder")
                 }
@@ -145,7 +150,6 @@ fun HomeScreen(
                         }
                     )
                     1 -> FoldersPage(
-                        onOpenFolder = onOpenFolder,
                         onAddFolder = { pickFolder.launch(null) }
                     )
                 }
@@ -292,111 +296,23 @@ private fun RecentRow(
 
 @Composable
 private fun FoldersPage(
-    onOpenFolder: (rootUri: String, rootName: String) -> Unit,
     onAddFolder: () -> Unit
 ) {
     val library = App.get().library
-    var refreshKey by remember { mutableIntStateOf(0) }
-    val roots = remember(refreshKey) { library.roots() }
-    var pendingRemove by remember { mutableStateOf<String?>(null) }
-
-    if (roots.isEmpty()) {
+    if (library.roots().isEmpty()) {
         EmptyLibrary(
             modifier = Modifier.fillMaxSize(),
             onAdd = onAddFolder
         )
     } else {
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 8.dp)
-        ) {
-            items(roots, key = { it }) { root ->
-                FolderRow(
-                    rootUri = root,
-                    onOpen = { onOpenFolder(root, displayNameOf(root)) },
-                    onRemove = { pendingRemove = root }
-                )
-            }
-        }
-    }
-
-    pendingRemove?.let { uri ->
-        AlertDialog(
-            onDismissRequest = { pendingRemove = null },
-            title = { Text("Remove folder?") },
-            text = { Text("This removes the folder from your library. The files are not deleted.") },
-            confirmButton = {
-                TextButton(onClick = {
-                    library.remove(uri)
-                    pendingRemove = null
-                    refreshKey++
-                }) { Text("Remove") }
-            },
-            dismissButton = {
-                TextButton(onClick = { pendingRemove = null }) { Text("Cancel") }
-            }
-        )
-    }
-}
-
-@Composable
-private fun FolderRow(rootUri: String, onOpen: () -> Unit, onRemove: () -> Unit) {
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val info by produceState<Pair<String, String>?>(
-        initialValue = null,
-        rootUri
-    ) {
-        value = withContext(Dispatchers.IO) {
-            val doc = DocumentFile.fromTreeUri(context, Uri.parse(rootUri))
-            val name = doc?.name ?: "Folder"
-            val sub = decodeTreePath(rootUri)
-            name to sub
-        }
-    }
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onOpen)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
+        // A folder exists; HomeScreen auto-opens the Movies folder when this
+        // tab becomes active. Show a spinner while that navigation completes.
         Box(
-            modifier = Modifier
-                .size(44.dp)
-                .background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
+            modifier = Modifier.fillMaxSize(),
             contentAlignment = Alignment.Center
         ) {
-            Icon(Icons.Filled.Folder, contentDescription = null,
-                tint = MaterialTheme.colorScheme.onPrimaryContainer)
+            CircularProgressIndicator()
         }
-        Column(modifier = Modifier
-            .weight(1f)
-            .padding(horizontal = 12.dp)) {
-            Text(
-                text = info?.first ?: "Loading…",
-                style = MaterialTheme.typography.bodyLarge,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            val sub = info?.second
-            if (!sub.isNullOrBlank()) {
-                Text(
-                    text = sub,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-        Icon(
-            imageVector = Icons.Filled.Delete,
-            contentDescription = "Remove",
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier
-                .clickable(onClick = onRemove)
-                .padding(8.dp)
-        )
     }
 }
 
@@ -428,6 +344,16 @@ private fun EmptyLibrary(modifier: Modifier = Modifier, onAdd: () -> Unit) {
 private fun displayNameOf(rootUri: String): String {
     val decoded = decodeTreePath(rootUri)
     return decoded.substringAfterLast('/').ifBlank { "Folder" }
+}
+
+/**
+ * Picks the root to auto-open from the Folders tab: prefer one whose name is
+ * "Movies", otherwise fall back to the first root.
+ */
+private fun pickMoviesRoot(roots: List<String>): String? {
+    if (roots.isEmpty()) return null
+    return roots.firstOrNull { displayNameOf(it).equals("Movies", ignoreCase = true) }
+        ?: roots.first()
 }
 
 /** Best-effort human path from a SAF tree uri (e.g. primary:Movies/Foo -> Movies/Foo). */

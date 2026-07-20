@@ -116,7 +116,7 @@ class PlaybackApi(baseOverride: String? = null) {
         finished: Boolean
     ): Boolean = withContext(Dispatchers.IO) {
         try {
-            val rp = relpath.strip().trim('/')
+            val rp = relpath.trim().trim('/')
             if (rp.isEmpty()) return@withContext false
             val now = Instant.now().toString()
 
@@ -170,7 +170,7 @@ class PlaybackApi(baseOverride: String? = null) {
     ): Boolean = withContext(Dispatchers.IO) {
         try {
             if (kind !in VALID_KINDS) return@withContext false
-            val rp = relpath.strip().trim('/')
+            val rp = relpath.trim().trim('/')
             if (rp.isEmpty()) return@withContext false
 
             val snap = JSONObject().apply {
@@ -215,7 +215,7 @@ class PlaybackApi(baseOverride: String? = null) {
 
     /** Mango _find by relpath, returns the raw CouchDB doc or null. */
     private fun findByRelpath(relpath: String): JSONObject? {
-        val rp = relpath.strip().trim('/')
+        val rp = relpath.trim().trim('/')
         if (rp.isEmpty()) return null
         val selector = JSONObject().put("relpath", rp)
         val body = JSONObject().put("selector", selector).put("limit", 1)
@@ -253,6 +253,9 @@ class PlaybackApi(baseOverride: String? = null) {
 
     companion object {
         private val JSON = "application/json; charset=utf-8".toMediaType()
+        /** Default API base when the user hasn't overridden it. Since the
+         *  gateway migration this is the CouchDB URL baked into BuildConfig. */
+        val DEFAULT_BASE: String = BuildConfig.COUCH_URL
         private const val DB_NAME = "media-playback_history"
         private const val SNAPSHOT_LIMIT = 50
         private val VALID_KINDS = setOf("seek", "pause", "stop")

@@ -62,7 +62,7 @@ class PlayerConnection(
                         if (playbackState == Player.STATE_READY) {
                             pendingServerSeekMs?.let { target ->
                                 pendingServerSeekMs = null
-                                _controller.value?.seekTo(target)
+                                _controller.value?.seekInCurrentItem(target)
                             }
                         }
                         if (playbackState == Player.STATE_ENDED) {
@@ -162,7 +162,7 @@ class PlayerConnection(
                     }
                     if (server.finished) {
                         positions.clear(uri)
-                        ctrl.seekTo(0)
+                        ctrl.seekInCurrentItem(0)
                         Log.i(TAG, "reconcile: finished -> seekTo(0)")
                     } else if (server.positionMs > 1000) {
                         // Apply the server position only once the player is
@@ -170,7 +170,7 @@ class PlayerConnection(
                         // when the player resets to the media item's start
                         // position upon reaching READY.
                         if (ctrl.playbackState == Player.STATE_READY) {
-                            ctrl.seekTo(server.positionMs)
+                            ctrl.seekInCurrentItem(server.positionMs)
                             Log.i(TAG, "reconcile: seekTo(${server.positionMs}) (READY)")
                         } else {
                             pendingServerSeekMs = server.positionMs

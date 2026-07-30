@@ -86,6 +86,7 @@ import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.connor.movieplayer.App
 import com.connor.movieplayer.data.MediaSupport
+import com.connor.movieplayer.player.seekInCurrentItem
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -417,7 +418,7 @@ fun PlayerScreen(
                         onValueChangeFinished = { v ->
                             if (duration > 0) {
                                 val target = (v * duration).toLong()
-                                c?.seekTo(target)
+                                c?.seekInCurrentItem(target)
                                 position = target
                                 connection.seekedTo(target)
                             }
@@ -496,7 +497,7 @@ fun PlayerScreen(
                                         DropdownMenuItem(
                                             text = { Text(formatTime(ms)) },
                                             onClick = {
-                                                c?.seekTo(ms)
+                                                c?.seekInCurrentItem(ms)
                                                 position = ms
                                                 showHistory = false
                                             }

@@ -14,18 +14,20 @@ class PlaybackService : MediaSessionService() {
 
     override fun onCreate() {
         super.onCreate()
-        val player = ExoPlayer.Builder(this)
-            .setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setUsage(C.USAGE_MEDIA)
-                    .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
-                    .build(),
-                /* handleAudioFocus = */ true
-            )
-            .setHandleAudioBecomingNoisy(true)
-            .setSeekBackIncrementMs(30_000)
-            .setSeekForwardIncrementMs(30_000)
-            .build()
+        val player = NoSeekBarPlayer(
+            ExoPlayer.Builder(this)
+                .setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(C.USAGE_MEDIA)
+                        .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+                        .build(),
+                    /* handleAudioFocus = */ true
+                )
+                .setHandleAudioBecomingNoisy(true)
+                .setSeekBackIncrementMs(30_000)
+                .setSeekForwardIncrementMs(30_000)
+                .build()
+        )
 
         val sessionActivity = Intent(this, MainActivity::class.java)
             .apply { flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP }

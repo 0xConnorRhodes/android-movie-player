@@ -27,6 +27,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.connor.movieplayer.App
 import com.connor.movieplayer.player.PlayerConnection
+import com.connor.movieplayer.player.seekInCurrentItem
 import androidx.media3.common.Player
 
 @Composable
@@ -92,7 +93,7 @@ fun NowPlayingBar(
 
 internal fun Player.togglePlayPause() {
     if (isPlaying) pause() else {
-        if (playbackState == Player.STATE_ENDED) seekTo(0)
+        if (playbackState == Player.STATE_ENDED) seekInCurrentItem(0)
         play()
     }
 }

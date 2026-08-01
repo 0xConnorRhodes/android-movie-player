@@ -65,8 +65,8 @@ private fun AppRoot() {
 
     when (val screen = current) {
         is Screen.Home -> HomeScreen(
-            onOpenFolder = { rootUri, rootName ->
-                backStack.add(Screen.Browse(rootUri, rootName))
+            onOpenFolder = { rootUri, rootName, childPath ->
+                backStack.add(Screen.Browse(rootUri, rootName, childPath))
             },
             onPlayRecent = { uri, title ->
                 App.get().player.play(uri, title)

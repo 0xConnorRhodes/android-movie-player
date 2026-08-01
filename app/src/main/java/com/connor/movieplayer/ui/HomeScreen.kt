@@ -64,7 +64,7 @@ import kotlinx.coroutines.launch
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun HomeScreen(
-    onOpenFolder: (rootUri: String, rootName: String) -> Unit,
+    onOpenFolder: (rootUri: String, rootName: String, childPath: List<String>) -> Unit,
     onPlayRecent: (uri: String, title: String) -> Unit,
     onShowPlayer: () -> Unit,
     onOpenSettings: () -> Unit
@@ -86,11 +86,13 @@ fun HomeScreen(
         onPauseOrDispose { }
     }
 
-    // The Folders tab shows the contents of the Movies folder directly:
-    // open it automatically as soon as that tab becomes active.
+    // The Folders tab opens the Movies folder automatically as soon as it
+    // becomes active, descending into the default vidsync subfolder.
     LaunchedEffect(pagerState.currentPage) {
         if (pagerState.currentPage == 1) {
-            pickMoviesRoot(library.roots())?.let { onOpenFolder(it, displayNameOf(it)) }
+            pickMoviesRoot(library.roots())?.let {
+                onOpenFolder(it, displayNameOf(it), listOf(DEFAULT_SUBFOLDER))
+            }
         }
     }
 
@@ -340,6 +342,9 @@ private fun EmptyLibrary(modifier: Modifier = Modifier, onAdd: () -> Unit) {
         )
     }
 }
+
+/** Default subfolder to open inside the Movies root from the Folders tab. */
+private const val DEFAULT_SUBFOLDER = "vidsync"
 
 private fun displayNameOf(rootUri: String): String {
     val decoded = decodeTreePath(rootUri)

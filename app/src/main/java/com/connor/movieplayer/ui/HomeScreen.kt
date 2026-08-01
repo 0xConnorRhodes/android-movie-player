@@ -1,6 +1,5 @@
 package com.connor.movieplayer.ui
 
-import android.net.Uri
 import android.text.format.DateUtils
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -90,8 +89,8 @@ fun HomeScreen(
     // becomes active, descending into the default vidsync subfolder.
     LaunchedEffect(pagerState.currentPage) {
         if (pagerState.currentPage == 1) {
-            pickMoviesRoot(library.roots())?.let {
-                onOpenFolder(it, displayNameOf(it), listOf(DEFAULT_SUBFOLDER))
+            defaultBrowseTarget(library.roots())?.let {
+                onOpenFolder(it.rootUri, it.rootName, it.childPath)
             }
         }
     }
@@ -343,32 +342,4 @@ private fun EmptyLibrary(modifier: Modifier = Modifier, onAdd: () -> Unit) {
     }
 }
 
-/** Default subfolder to open inside the Movies root from the Folders tab. */
-private const val DEFAULT_SUBFOLDER = "vidsync"
 
-private fun displayNameOf(rootUri: String): String {
-    val decoded = decodeTreePath(rootUri)
-    return decoded.substringAfterLast('/').ifBlank { "Folder" }
-}
-
-/**
- * Picks the root to auto-open from the Folders tab: prefer one whose name is
- * "Movies", otherwise fall back to the first root.
- */
-private fun pickMoviesRoot(roots: List<String>): String? {
-    if (roots.isEmpty()) return null
-    return roots.firstOrNull { displayNameOf(it).equals("Movies", ignoreCase = true) }
-        ?: roots.first()
-}
-
-/** Best-effort human path from a SAF tree uri (e.g. primary:Movies/Foo -> Movies/Foo). */
-fun decodeTreePath(uri: String): String {
-    return try {
-        val tree = Uri.parse(uri)
-        val seg = tree.lastPathSegment ?: return ""
-        // seg looks like "primary:Movies/Sub" or "1234-5678:Movies"
-        seg.substringAfter(':').replace("/", " / ")
-    } catch (_: Exception) {
-        ""
-    }
-}

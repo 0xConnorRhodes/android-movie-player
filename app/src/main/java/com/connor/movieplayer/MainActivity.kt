@@ -20,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.activity.compose.BackHandler
 import androidx.core.content.ContextCompat
 import com.connor.movieplayer.ui.BrowserScreen
+import com.connor.movieplayer.ui.defaultBrowseTarget
 import com.connor.movieplayer.ui.HomeScreen
 import com.connor.movieplayer.ui.PlayerScreen
 import com.connor.movieplayer.ui.Screen
@@ -56,9 +57,14 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun AppRoot() {
-    // Initial back stack: just Home. The user picks something to resume from
-    // the Recents tab rather than auto-opening the last-played file.
-    val backStack = remember { mutableStateListOf<Screen>(Screen.Home) }
+    // Initial back stack: open directly into the default folder (Movies/vidsync)
+    // when one is configured, so the app lands on its files. Back returns to
+    // Home, whose default page is Recents.
+    val backStack = remember {
+        val screens = mutableListOf(Screen.Home)
+        defaultBrowseTarget(App.get().library.roots())?.let(screens::add)
+        mutableStateListOf(*screens.toTypedArray())
+    }
     val current = backStack.last()
 
     BackHandler(enabled = backStack.size > 1) { backStack.removeAt(backStack.lastIndex) }

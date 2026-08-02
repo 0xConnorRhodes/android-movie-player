@@ -61,7 +61,7 @@ private fun AppRoot() {
     // when one is configured, so the app lands on its files. Back returns to
     // Home, whose default page is Recents.
     val backStack = remember {
-        val screens = mutableListOf(Screen.Home)
+        val screens = mutableListOf<Screen>(Screen.Home)
         defaultBrowseTarget(App.get().library.roots())?.let(screens::add)
         mutableStateListOf(*screens.toTypedArray())
     }

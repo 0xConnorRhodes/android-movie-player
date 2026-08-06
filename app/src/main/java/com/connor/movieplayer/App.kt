@@ -11,6 +11,7 @@ import com.connor.movieplayer.data.SettingsStore
 import com.connor.movieplayer.net.PlaybackApi
 import com.connor.movieplayer.player.PlayerConnection
 import com.connor.movieplayer.sync.PlaybackSync
+import com.connor.movieplayer.ui.isMoviesRoot
 
 class App : Application() {
     lateinit var library: LibraryStore
@@ -49,13 +50,17 @@ class App : Application() {
         fun get(): App = instance
 
         private fun pickDefaultSyncRoot(roots: List<String>): String? {
-            fun name(uri: String): String =
-                runCatching {
-                    DocumentsContract.getTreeDocumentId(Uri.parse(uri))
-                }.getOrDefault("").substringAfterLast(':')
-
-            return roots.firstOrNull { name(it).equals("Movies", ignoreCase = true) }
-                ?: roots.firstOrNull { name(it).contains("movie", ignoreCase = true) }
+            // Prefer the primary Movies root (primary:Movies) by full tree id
+            // so a folder like sync/movies isn't picked by its last segment.
+            return roots.firstOrNull { isMoviesRoot(it) }
+                ?: roots.firstOrNull {
+                    treeIdOf(it).contains("movie", ignoreCase = true)
+                }
         }
+
+        private fun treeIdOf(uri: String): String =
+            runCatching {
+                DocumentsContract.getTreeDocumentId(Uri.parse(uri))
+            }.getOrDefault("")
     }
 }

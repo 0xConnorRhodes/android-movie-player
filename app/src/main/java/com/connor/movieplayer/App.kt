@@ -1,17 +1,17 @@
 package com.connor.movieplayer
 
 import android.app.Application
-import android.net.Uri
-import android.provider.DocumentsContract
 import com.connor.movieplayer.data.LibraryStore
 import com.connor.movieplayer.data.PositionStore
 import com.connor.movieplayer.data.RecentsRepository
 import com.connor.movieplayer.data.RecentStore
 import com.connor.movieplayer.data.SettingsStore
 import com.connor.movieplayer.net.PlaybackApi
+import com.connor.movieplayer.net.Telemetry
 import com.connor.movieplayer.player.PlayerConnection
 import com.connor.movieplayer.sync.PlaybackSync
 import com.connor.movieplayer.ui.isMoviesRoot
+import com.connor.movieplayer.ui.treeIdOf
 
 class App : Application() {
     lateinit var library: LibraryStore
@@ -25,6 +25,8 @@ class App : Application() {
     lateinit var settings: SettingsStore
         private set
     lateinit var sync: PlaybackSync
+        private set
+    lateinit var telemetry: Telemetry
         private set
     lateinit var player: PlayerConnection
         private set
@@ -40,6 +42,19 @@ class App : Application() {
             pickDefaultSyncRoot(library.roots())?.let { settings.setSyncRoot(it) }
         }
         sync = PlaybackSync(settings, PlaybackApi(settings.apiBase))
+        telemetry = Telemetry().also {
+            it.ensureDb()
+            val roots = library.roots().map { uri ->
+                "uri=$uri | treeId=${treeIdOf(uri)} | moviesRoot=${isMoviesRoot(uri)}"
+            }
+            it.event(
+                "app_start",
+                mapOf(
+                    "rootCount" to roots.size,
+                    "roots" to roots,
+                ),
+            )
+        }
         recentsRepo = RecentsRepository(this, recents, positions, sync)
         player = PlayerConnection(this, positions, recents, sync)
         player.connect()
@@ -57,10 +72,5 @@ class App : Application() {
                     treeIdOf(it).contains("movie", ignoreCase = true)
                 }
         }
-
-        private fun treeIdOf(uri: String): String =
-            runCatching {
-                DocumentsContract.getTreeDocumentId(Uri.parse(uri))
-            }.getOrDefault("")
     }
 }

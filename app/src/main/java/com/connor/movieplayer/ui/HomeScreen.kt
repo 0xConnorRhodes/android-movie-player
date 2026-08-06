@@ -80,6 +80,15 @@ fun HomeScreen(
         if (uri != null) {
             library.add(uri)
             rootsVersion++
+            val uriStr = uri.toString()
+            App.get().telemetry.event(
+                "folder_grant",
+                mapOf(
+                    "uri" to uriStr,
+                    "treeId" to treeIdOf(uriStr),
+                    "moviesRoot" to isMoviesRoot(uriStr),
+                ),
+            )
         }
     }
 

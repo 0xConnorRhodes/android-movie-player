@@ -322,7 +322,6 @@ private fun FoldersPage(
     if (defaultBrowseTarget(roots) == null) {
         EmptyLibrary(
             modifier = Modifier.fillMaxSize(),
-            roots = roots,
             onAdd = onAddFolder
         )
     } else {
@@ -338,11 +337,7 @@ private fun FoldersPage(
 }
 
 @Composable
-private fun EmptyLibrary(
-    modifier: Modifier = Modifier,
-    roots: List<String> = emptyList(),
-    onAdd: () -> Unit
-) {
+private fun EmptyLibrary(modifier: Modifier = Modifier, onAdd: () -> Unit) {
     Column(
         modifier = modifier.clickable(onClick = onAdd),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -358,27 +353,11 @@ private fun EmptyLibrary(
         Text("Movies folder needed", style = MaterialTheme.typography.titleMedium)
         Spacer(Modifier.height(8.dp))
         Text(
-            "Grant access to the Movies folder on this device.\nThe app reads /storage/emulated/0/Movies/vidsync.",
+            "Grant access to the Movies/vidsync folder on this device.\nThe app reads /storage/emulated/0/Movies/vidsync.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center
         )
-        // Diagnostics: surface exactly what the picker granted so we can see
-        // why it isn't matching primary:Movies. (Remove once fixed.)
-        Spacer(Modifier.height(16.dp))
-        Text(
-            "[diagnostics] roots=${roots.size}",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        roots.forEach { uri ->
-            Text(
-                "treeId=${treeIdOf(uri)}\nmoviesRoot=${isMoviesRoot(uri)}\nuri=$uri",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center
-            )
-        }
     }
 }
 

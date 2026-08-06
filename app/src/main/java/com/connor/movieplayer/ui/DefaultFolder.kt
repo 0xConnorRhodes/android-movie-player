@@ -7,25 +7,25 @@ import android.provider.DocumentsContract
 const val DEFAULT_SUBFOLDER = "vidsync"
 
 /**
- * Canonical SAF tree URI for the primary-storage Movies folder, which on
- * device maps to `/storage/emulated/0/Movies`. The app browses
- * [DEFAULT_SUBFOLDER] inside it, i.e. `/storage/emulated/0/Movies/vidsync`.
- *
- * Passed as the initial location to the folder picker so the user grants
- * exactly this folder.
+ * Best-effort SAF tree URI for the primary-storage Movies/vidsync folder,
+ * used as the initial location when launching the folder picker. On device
+ * this is `/storage/emulated/0/Movies/vidsync`; the user grants this folder
+ * directly and the app browses it as-is.
  */
 val DEFAULT_ROOT_URI: Uri =
-    Uri.parse("content://com.android.externalstorage.documents/tree/primary:Movies")
+    Uri.parse("content://com.android.externalstorage.documents/tree/primary:Movies/vidsync")
 
-/** Tree document id of [DEFAULT_ROOT_URI]. */
+/** Tree document id of the primary Movies root. */
 private const val MOVIES_TREE_ID = "primary:Movies"
+
+/** Tree document id of the primary Movies/vidsync folder. */
+private const val VIDSINC_TREE_ID = "primary:Movies/vidsync"
 
 /**
  * True iff [rootUri] is the primary-storage Movies root (`primary:Movies`).
- *
- * Matched precisely (by full tree id, not by display name) so a differently
- * located granted folder — e.g. `primary:sync/movies` — is never mistaken
- * for the Movies root.
+ * Used to pick a default playback-sync root. Matched by full tree id (not
+ * display name) so a folder like `primary:sync/movies` isn't picked by its
+ * last segment.
  */
 fun isMoviesRoot(rootUri: String): Boolean =
     treeIdOf(rootUri).equals(MOVIES_TREE_ID, ignoreCase = true)
@@ -37,12 +37,18 @@ fun treeIdOf(rootUri: String): String =
     }.getOrDefault("")
 
 /**
- * The default browse target: `Movies/vidsync` on primary storage
- * (`/storage/emulated/0/Movies/vidsync`). Returns null until the user has
- * granted access to the Movies root, so callers can prompt for it instead of
- * browsing some other folder by mistake.
+ * The default browse target: `/storage/emulated/0/Movies/vidsync`. The user
+ * grants the `Movies/vidsync` folder directly (tree id `primary:Movies/vidsync`),
+ * so browse it as-is; falls back to a `primary:Movies` grant by descending
+ * into [DEFAULT_SUBFOLDER]. Returns null until one of those is granted, so a
+ * different granted folder (e.g. `primary:sync/movies`) is never browsed.
  */
 fun defaultBrowseTarget(roots: List<String>): Screen.Browse? {
-    val movies = roots.firstOrNull(::isMoviesRoot) ?: return null
-    return Screen.Browse(movies, "Movies", listOf(DEFAULT_SUBFOLDER))
+    val vidsync = roots.firstOrNull {
+        treeIdOf(it).equals(VIDSINC_TREE_ID, ignoreCase = true)
+    }
+    if (vidsync != null) return Screen.Browse(vidsync, "vidsync", emptyList())
+    val movies = roots.firstOrNull(::isMoviesRoot)
+    if (movies != null) return Screen.Browse(movies, "Movies", listOf(DEFAULT_SUBFOLDER))
+    return null
 }

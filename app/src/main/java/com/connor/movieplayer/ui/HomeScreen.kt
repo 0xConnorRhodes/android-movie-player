@@ -71,11 +71,16 @@ fun HomeScreen(
     val pagerState = rememberPagerState(pageCount = { 2 })
     val scope = rememberCoroutineScope()
     val library = App.get().library
+    // Bumped after a grant so the Folders page (and diagnostics) refresh.
+    var rootsVersion by remember { mutableIntStateOf(0) }
 
     val pickFolder = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocumentTree()
     ) { uri ->
-        if (uri != null) library.add(uri)
+        if (uri != null) {
+            library.add(uri)
+            rootsVersion++
+        }
     }
 
     // Whenever Home becomes visible again (e.g. backing out of the player),
@@ -85,11 +90,13 @@ fun HomeScreen(
         onPauseOrDispose { }
     }
 
+    val roots = remember(rootsVersion) { library.roots() }
+
     // The Folders tab opens the Movies folder automatically as soon as it
     // becomes active, descending into the default vidsync subfolder.
-    LaunchedEffect(pagerState.currentPage) {
+    LaunchedEffect(pagerState.currentPage, rootsVersion) {
         if (pagerState.currentPage == 1) {
-            defaultBrowseTarget(library.roots())?.let {
+            defaultBrowseTarget(roots)?.let {
                 onOpenFolder(it.rootUri, it.rootName, it.childPath)
             }
         }
@@ -127,7 +134,7 @@ fun HomeScreen(
             // Offer "add folder" while on the Folders page and the primary
             // Movies root isn't granted yet. Once it is, the Folders tab
             // auto-opens Movies/vidsync.
-            if (pagerState.currentPage == 1 && defaultBrowseTarget(library.roots()) == null) {
+            if (pagerState.currentPage == 1 && defaultBrowseTarget(roots) == null) {
                 FloatingActionButton(onClick = { pickFolder.launch(DEFAULT_ROOT_URI) }) {
                     Icon(Icons.Filled.Add, contentDescription = "Add folder")
                 }
@@ -151,6 +158,7 @@ fun HomeScreen(
                         }
                     )
                     1 -> FoldersPage(
+                        roots = roots,
                         onAddFolder = { pickFolder.launch(DEFAULT_ROOT_URI) }
                     )
                 }
@@ -297,14 +305,15 @@ private fun RecentRow(
 
 @Composable
 private fun FoldersPage(
+    roots: List<String>,
     onAddFolder: () -> Unit
 ) {
-    val library = App.get().library
     // Need the primary Movies root specifically; any other granted folder
     // (e.g. sync/movies) is treated as "not set up" so we keep prompting.
-    if (defaultBrowseTarget(library.roots()) == null) {
+    if (defaultBrowseTarget(roots) == null) {
         EmptyLibrary(
             modifier = Modifier.fillMaxSize(),
+            roots = roots,
             onAdd = onAddFolder
         )
     } else {
@@ -320,7 +329,11 @@ private fun FoldersPage(
 }
 
 @Composable
-private fun EmptyLibrary(modifier: Modifier = Modifier, onAdd: () -> Unit) {
+private fun EmptyLibrary(
+    modifier: Modifier = Modifier,
+    roots: List<String> = emptyList(),
+    onAdd: () -> Unit
+) {
     Column(
         modifier = modifier.clickable(onClick = onAdd),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -341,6 +354,22 @@ private fun EmptyLibrary(modifier: Modifier = Modifier, onAdd: () -> Unit) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center
         )
+        // Diagnostics: surface exactly what the picker granted so we can see
+        // why it isn't matching primary:Movies. (Remove once fixed.)
+        Spacer(Modifier.height(16.dp))
+        Text(
+            "[diagnostics] roots=${roots.size}",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        roots.forEach { uri ->
+            Text(
+                "treeId=${treeIdOf(uri)}\nmoviesRoot=${isMoviesRoot(uri)}\nuri=$uri",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center
+            )
+        }
     }
 }
 

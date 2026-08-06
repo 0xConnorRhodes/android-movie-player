@@ -30,7 +30,8 @@ private const val MOVIES_TREE_ID = "primary:Movies"
 fun isMoviesRoot(rootUri: String): Boolean =
     treeIdOf(rootUri).equals(MOVIES_TREE_ID, ignoreCase = true)
 
-private fun treeIdOf(rootUri: String): String =
+/** Tree document id of a SAF root uri (e.g. `primary:Movies`), or "" if unparseable. */
+fun treeIdOf(rootUri: String): String =
     runCatching {
         DocumentsContract.getTreeDocumentId(Uri.parse(rootUri))
     }.getOrDefault("")

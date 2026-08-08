@@ -88,6 +88,7 @@ fun PlayerScreen(
     val connection = App.get().player
     val controller by connection.controller.collectAsState()
     val c = controller
+    val uri = c?.currentMediaItem?.mediaId
 
     var position by remember { mutableLongStateOf(0L) }
     var duration by remember { mutableLongStateOf(0L) }
@@ -120,15 +121,17 @@ fun PlayerScreen(
     val window = remember { (context as? Activity)?.window }
     val view = LocalView.current
 
-    // Hide the status bar only while in the player; restore it on exit so the
-    // library/browser file manager keeps its normal status bar.
+    // Full immersive mode while in the player: hide both the status bar and
+    // the navigation/gesture bar so neither overlays the video. They reappear
+    // transiently on a swipe (systemBarsBehavior) and are restored on exit so
+    // the library/browser file manager keeps its normal system bars.
     DisposableEffect(window) {
         val controller = window?.let { WindowCompat.getInsetsController(it, it.decorView) }
         controller?.systemBarsBehavior =
             WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        controller?.hide(WindowInsetsCompat.Type.statusBars())
+        controller?.hide(WindowInsetsCompat.Type.systemBars())
         onDispose {
-            controller?.show(WindowInsetsCompat.Type.statusBars())
+            controller?.show(WindowInsetsCompat.Type.systemBars())
         }
     }
 
@@ -144,13 +147,14 @@ fun PlayerScreen(
         }
     }
 
-    // Keep the screen awake while a video is actively playing. When paused or
-    // on any other screen, the system's normal screen-off timeout applies.
+    // Keep the screen awake while a video file is open in the player, even
+    // when paused — the system screen-off timeout is disabled for the whole
+    // player session and restored on exit.
     DisposableEffect(view) {
         onDispose { view.keepScreenOn = false }
     }
-    LaunchedEffect(isPlaying, view) {
-        view.keepScreenOn = isPlaying
+    LaunchedEffect(uri, view) {
+        view.keepScreenOn = uri != null
     }
 
     LaunchedEffect(c) {
@@ -176,8 +180,6 @@ fun PlayerScreen(
     LaunchedEffect(controlsVisible) {
         if (!controlsVisible) speedExpanded = false
     }
-
-    val uri = c?.currentMediaItem?.mediaId
 
     // Reset zoom/pan whenever the media item changes so a stale zoom from a
     // previous video doesn't carry over.
@@ -211,6 +213,7 @@ fun PlayerScreen(
                     var prevDist = 0f
                     var prevCentroid = first.position
                     var singlePrev = first.position
+                    var panning = false
 
                     do {
                         val event = awaitPointerEvent()
@@ -252,12 +255,22 @@ fun PlayerScreen(
                             active.forEach { it.consume() }
                         } else if (active.size == 1) {
                             val p = active[0]
-                            // Any movement past touch-slop turns this from a
-                            // tap into a no-op swipe (single-finger swipes do
-                            // nothing; only taps and two-finger gestures act).
-                            if ((p.position - singlePrev).getDistance() >
-                                viewConfiguration.touchSlop
-                            ) significantMove = true
+                            val moved = (p.position - singlePrev).getDistance()
+                            // Movement past touch-slop turns this from a tap
+                            // into a drag. When zoomed in, that drag pans the
+                            // video; at 1x it's a no-op.
+                            if (moved > viewConfiguration.touchSlop) {
+                                significantMove = true
+                                panning = true
+                            }
+                            if (panning && zoom > 1f) {
+                                val dx = p.position.x - singlePrev.x
+                                val dy = p.position.y - singlePrev.y
+                                val maxX = (zoom - 1f) * w / 2f
+                                val maxY = (zoom - 1f) * h / 2f
+                                panX = (panX + dx).coerceIn(-maxX, maxX)
+                                panY = (panY + dy).coerceIn(-maxY, maxY)
+                            }
                             singlePrev = p.position
                         }
                         prevCount = active.size

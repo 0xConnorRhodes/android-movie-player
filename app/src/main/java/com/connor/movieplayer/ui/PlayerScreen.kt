@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.pm.ActivityInfo
 import android.media.AudioManager
+import android.view.LayoutInflater
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
@@ -13,8 +14,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitPointerEvent
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -69,9 +70,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -82,9 +83,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.PlaybackParameters
-import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.connor.movieplayer.App
+import com.connor.movieplayer.R
 import com.connor.movieplayer.data.MediaSupport
 import com.connor.movieplayer.player.seekInCurrentItem
 import kotlinx.coroutines.delay
@@ -127,6 +128,13 @@ fun PlayerScreen(
     val scope = rememberCoroutineScope()
     var hud by remember { mutableStateOf<AdjustHud?>(null) }
     var hudNonce by remember { mutableIntStateOf(0) }
+    // Pinch-to-zoom / two-finger pan state. Applied to the PlayerView via
+    // scaleX/scaleY/translation so the TextureView-surfaced video actually
+    // scales (a SurfaceView would ignore these transforms).
+    var zoom by remember { mutableFloatStateOf(1f) }
+    var panX by remember { mutableFloatStateOf(0f) }
+    var panY by remember { mutableFloatStateOf(0f) }
+    var playerView by remember { mutableStateOf<PlayerView?>(null) }
     var topBarHeightPx by remember { mutableIntStateOf(0) }
     var bottomBarHeightPx by remember { mutableIntStateOf(0) }
 
@@ -210,41 +218,69 @@ fun PlayerScreen(
 
     val uri = c?.currentMediaItem?.mediaId
 
+    // Reset zoom/pan whenever the media item changes so a stale zoom from a
+    // previous video doesn't carry over.
+    LaunchedEffect(uri) {
+        zoom = 1f
+        panX = 0f
+        panY = 0f
+    }
+
+    LaunchedEffect(zoom, panX, panY, playerView) {
+        val v = playerView ?: return@LaunchedEffect
+        v.scaleX = zoom
+        v.scaleY = zoom
+        v.translationX = panX
+        v.translationY = panY
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Black)
-            .pointerInput(locked) {
+            .pointerInput(locked, c) {
                 if (locked) return@pointerInput
-                detectVerticalDragGestures(
-                    onVerticalDrag = { change, dragAmount ->
-                        val y = change.position.y
+                awaitEachGesture {
+                    val first = awaitFirstDown()
+                    val w = size.width.toFloat()
+                    val h = size.height.toFloat()
+                    var maxPointers = 1
+                    var significantMove = false
+                    // Once a second finger has been seen this gesture is a
+                    // transform (zoom/pan); vol/brightness is disabled.
+                    var transformMode = false
+                    var prevCount = 1
+                    var prevDist = 0f
+                    var prevCentroid = first.position
+                    // Single-pointer vertical adjust (vol/brightness) tracking.
+                    var adjusting = false
+                    var singlePrev = first.position
+
+                    fun applyAdjust(pos: Offset, dy: Float) {
+                        val y = pos.y
                         // Ignore the top 15% (notification shade) and bottom 15%
                         // (system swipe-up home/recents) so those gestures don't
                         // fight vol/brightness controls.
-                        if (y <= size.height * 0.15f || y >= size.height * 0.85f) {
-                            return@detectVerticalDragGestures
-                        }
+                        if (y <= h * 0.15f || y >= h * 0.85f) return
                         if (controlsVisible) {
                             if (y <= topBarHeightPx.toFloat() ||
-                                y >= (size.height - bottomBarHeightPx).toFloat()
-                            ) {
-                                return@detectVerticalDragGestures
-                            }
+                                y >= (h - bottomBarHeightPx).toFloat()
+                            ) return
                         }
-                        val am = audioManager ?: return@detectVerticalDragGestures
-                        val delta = (-dragAmount / size.height).coerceIn(-0.25f, 0.25f)
-                        if (change.position.x < size.width / 2f) {
+                        val am = audioManager ?: return
+                        val delta = (-dy / h).coerceIn(-0.25f, 0.25f)
+                        if (pos.x < w / 2f) {
                             brightness = (brightness + delta * GestureSensitivity)
                                 .coerceIn(MinBrightness, 1f)
-                            window?.let { w ->
-                                w.attributes = w.attributes.apply {
+                            window?.let { win ->
+                                win.attributes = win.attributes.apply {
                                     screenBrightness = brightness
                                 }
                             }
                             hud = AdjustHud.Brightness(brightness)
                         } else {
-                            volumeFrac = (volumeFrac + delta * GestureSensitivity).coerceIn(0f, 1f)
+                            volumeFrac = (volumeFrac + delta * GestureSensitivity)
+                                .coerceIn(0f, 1f)
                             val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
                                 .coerceAtLeast(1)
                             am.setStreamVolume(
@@ -255,26 +291,68 @@ fun PlayerScreen(
                             hud = AdjustHud.Volume(volumeFrac)
                         }
                         hudNonce++
-                        change.consume()
                     }
-                )
-            }
-            .pointerInput(locked, c) {
-                if (locked) return@pointerInput
-                awaitEachGesture {
-                    awaitFirstDown()
-                    var maxPointers = 1
-                    var moved = false
+
                     do {
                         val event = awaitPointerEvent()
-                        maxPointers = maxOf(maxPointers, event.changes.count { it.pressed })
-                        event.changes.forEach { ch ->
-                            val d = ch.positionChange()
-                            if (kotlin.math.abs(d.x) + kotlin.math.abs(d.y) > viewConfiguration.touchSlop)
-                                moved = true
+                        val active = event.changes.filter { it.pressed }
+                        maxPointers = maxOf(maxPointers, active.size)
+
+                        if (active.size >= 2) {
+                            // Two-finger transform: pinch to zoom, drag to pan.
+                            transformMode = true
+                            adjusting = false
+                            val a = active[0]
+                            val b = active[1]
+                            val dist = (a.position - b.position).getDistance()
+                            val centroid = (a.position + b.position) / 2f
+                            if (prevCount >= 2 && prevDist > 1f) {
+                                val movedNow =
+                                    (centroid - prevCentroid).getDistance() +
+                                        kotlin.math.abs(dist - prevDist)
+                                if (movedNow > viewConfiguration.touchSlop)
+                                    significantMove = true
+                                val scaleFactor = (dist / prevDist).coerceIn(0.5f, 2f)
+                                val target = (zoom * scaleFactor).coerceIn(1f, MaxZoom)
+                                if (target <= 1f) {
+                                    zoom = 1f
+                                    panX = 0f
+                                    panY = 0f
+                                } else {
+                                    zoom = target
+                                    val panDX = centroid.x - prevCentroid.x
+                                    val panDY = centroid.y - prevCentroid.y
+                                    // With a center pivot, translation can wander
+                                    // at most (zoom-1)*size/2 before edges show.
+                                    val maxX = (target - 1f) * w / 2f
+                                    val maxY = (target - 1f) * h / 2f
+                                    panX = (panX + panDX).coerceIn(-maxX, maxX)
+                                    panY = (panY + panDY).coerceIn(-maxY, maxY)
+                                }
+                            }
+                            prevDist = dist
+                            prevCentroid = centroid
+                            active.forEach { it.consume() }
+                        } else if (active.size == 1) {
+                            val p = active[0]
+                            val dy = p.position.y - singlePrev.y
+                            val totalMove = (p.position - singlePrev).getDistance()
+                            if (totalMove > viewConfiguration.touchSlop)
+                                significantMove = true
+                            if (!transformMode) {
+                                if (!adjusting &&
+                                    kotlin.math.abs(dy) > viewConfiguration.touchSlop
+                                ) {
+                                    adjusting = true
+                                }
+                                if (adjusting) applyAdjust(p.position, dy)
+                            }
+                            singlePrev = p.position
                         }
+                        prevCount = active.size
                     } while (event.changes.any { it.pressed })
-                    if (moved) return@awaitEachGesture
+
+                    if (significantMove) return@awaitEachGesture
                     if (maxPointers >= 2) c?.togglePlayPause()
                     else controlsVisible = !controlsVisible
                 }
@@ -283,11 +361,8 @@ fun PlayerScreen(
         AndroidView(
             modifier = Modifier.fillMaxSize(),
             factory = { ctx ->
-                PlayerView(ctx).apply {
-                    useController = false
-                    resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
-                    setShutterBackgroundColor(android.graphics.Color.BLACK)
-                }
+                (LayoutInflater.from(ctx).inflate(R.layout.player_view, null) as PlayerView)
+                    .also { playerView = it }
             },
             update = { view -> view.player = c }
         )
@@ -585,3 +660,4 @@ fun PlayerScreen(
 private val GestureSensitivity = 1.5f
 private const val MinBrightness = 0.05f
 private const val HoldMs = 600
+private const val MaxZoom = 6f

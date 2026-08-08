@@ -1,9 +1,7 @@
 package com.connor.movieplayer.ui
 
 import android.app.Activity
-import android.content.Context
 import android.content.pm.ActivityInfo
-import android.media.AudioManager
 import android.view.LayoutInflater
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
@@ -16,8 +14,6 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitPointerEvent
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -35,10 +31,6 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.VolumeDown
-import androidx.compose.material.icons.automirrored.filled.VolumeOff
-import androidx.compose.material.icons.automirrored.filled.VolumeUp
-import androidx.compose.material.icons.filled.BrightnessHigh
 import androidx.compose.material.icons.filled.Forward30
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Lock
@@ -61,7 +53,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -70,10 +61,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
@@ -90,13 +79,6 @@ import com.connor.movieplayer.data.MediaSupport
 import com.connor.movieplayer.player.seekInCurrentItem
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlin.math.roundToInt
-
-private sealed interface AdjustHud {
-    val level: Float
-    data class Volume(override val level: Float) : AdjustHud
-    data class Brightness(override val level: Float) : AdjustHud
-}
 
 @Composable
 fun PlayerScreen(
@@ -126,8 +108,6 @@ fun PlayerScreen(
     var locked by remember { mutableStateOf(false) }
     val holdProgress = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
-    var hud by remember { mutableStateOf<AdjustHud?>(null) }
-    var hudNonce by remember { mutableIntStateOf(0) }
     // Pinch-to-zoom / two-finger pan state. Applied to the PlayerView via
     // scaleX/scaleY/translation so the TextureView-surfaced video actually
     // scales (a SurfaceView would ignore these transforms).
@@ -135,8 +115,6 @@ fun PlayerScreen(
     var panX by remember { mutableFloatStateOf(0f) }
     var panY by remember { mutableFloatStateOf(0f) }
     var playerView by remember { mutableStateOf<PlayerView?>(null) }
-    var topBarHeightPx by remember { mutableIntStateOf(0) }
-    var bottomBarHeightPx by remember { mutableIntStateOf(0) }
 
     val context = LocalContext.current
     val window = remember { (context as? Activity)?.window }
@@ -175,16 +153,6 @@ fun PlayerScreen(
         view.keepScreenOn = isPlaying
     }
 
-    val audioManager = remember {
-        context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
-    }
-    var brightness by remember { mutableFloatStateOf(0.5f) }
-    var volumeFrac by remember {
-        val max = audioManager?.getStreamMaxVolume(AudioManager.STREAM_MUSIC) ?: 1
-        val cur = audioManager?.getStreamVolume(AudioManager.STREAM_MUSIC) ?: 0
-        mutableFloatStateOf((cur.toFloat() / max.coerceAtLeast(1)).coerceIn(0f, 1f))
-    }
-
     LaunchedEffect(c) {
         speed = c?.playbackParameters?.speed ?: 1.0f
         while (true) {
@@ -207,13 +175,6 @@ fun PlayerScreen(
 
     LaunchedEffect(controlsVisible) {
         if (!controlsVisible) speedExpanded = false
-    }
-
-    LaunchedEffect(hudNonce) {
-        if (hud != null) {
-            delay(1200)
-            hud = null
-        }
     }
 
     val uri = c?.currentMediaItem?.mediaId
@@ -246,52 +207,10 @@ fun PlayerScreen(
                     val h = size.height.toFloat()
                     var maxPointers = 1
                     var significantMove = false
-                    // Once a second finger has been seen this gesture is a
-                    // transform (zoom/pan); vol/brightness is disabled.
-                    var transformMode = false
                     var prevCount = 1
                     var prevDist = 0f
                     var prevCentroid = first.position
-                    // Single-pointer vertical adjust (vol/brightness) tracking.
-                    var adjusting = false
                     var singlePrev = first.position
-
-                    fun applyAdjust(pos: Offset, dy: Float) {
-                        val y = pos.y
-                        // Ignore the top 15% (notification shade) and bottom 15%
-                        // (system swipe-up home/recents) so those gestures don't
-                        // fight vol/brightness controls.
-                        if (y <= h * 0.15f || y >= h * 0.85f) return
-                        if (controlsVisible) {
-                            if (y <= topBarHeightPx.toFloat() ||
-                                y >= (h - bottomBarHeightPx).toFloat()
-                            ) return
-                        }
-                        val am = audioManager ?: return
-                        val delta = (-dy / h).coerceIn(-0.25f, 0.25f)
-                        if (pos.x < w / 2f) {
-                            brightness = (brightness + delta * GestureSensitivity)
-                                .coerceIn(MinBrightness, 1f)
-                            window?.let { win ->
-                                win.attributes = win.attributes.apply {
-                                    screenBrightness = brightness
-                                }
-                            }
-                            hud = AdjustHud.Brightness(brightness)
-                        } else {
-                            volumeFrac = (volumeFrac + delta * GestureSensitivity)
-                                .coerceIn(0f, 1f)
-                            val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
-                                .coerceAtLeast(1)
-                            am.setStreamVolume(
-                                AudioManager.STREAM_MUSIC,
-                                (volumeFrac * max).roundToInt().coerceIn(0, max),
-                                0
-                            )
-                            hud = AdjustHud.Volume(volumeFrac)
-                        }
-                        hudNonce++
-                    }
 
                     do {
                         val event = awaitPointerEvent()
@@ -300,8 +219,6 @@ fun PlayerScreen(
 
                         if (active.size >= 2) {
                             // Two-finger transform: pinch to zoom, drag to pan.
-                            transformMode = true
-                            adjusting = false
                             val a = active[0]
                             val b = active[1]
                             val dist = (a.position - b.position).getDistance()
@@ -335,18 +252,12 @@ fun PlayerScreen(
                             active.forEach { it.consume() }
                         } else if (active.size == 1) {
                             val p = active[0]
-                            val dy = p.position.y - singlePrev.y
-                            val totalMove = (p.position - singlePrev).getDistance()
-                            if (totalMove > viewConfiguration.touchSlop)
-                                significantMove = true
-                            if (!transformMode) {
-                                if (!adjusting &&
-                                    kotlin.math.abs(dy) > viewConfiguration.touchSlop
-                                ) {
-                                    adjusting = true
-                                }
-                                if (adjusting) applyAdjust(p.position, dy)
-                            }
+                            // Any movement past touch-slop turns this from a
+                            // tap into a no-op swipe (single-finger swipes do
+                            // nothing; only taps and two-finger gestures act).
+                            if ((p.position - singlePrev).getDistance() >
+                                viewConfiguration.touchSlop
+                            ) significantMove = true
                             singlePrev = p.position
                         }
                         prevCount = active.size
@@ -368,35 +279,6 @@ fun PlayerScreen(
         )
 
         AnimatedVisibility(
-            visible = hud != null,
-            enter = fadeIn(),
-            exit = fadeOut(),
-            modifier = Modifier.align(Alignment.Center)
-        ) {
-            val h = hud
-            Row(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(Color(0x88000000))
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                val icon = when (h) {
-                    is AdjustHud.Volume -> when {
-                        h.level <= 0f -> Icons.AutoMirrored.Filled.VolumeOff
-                        h.level < 0.5f -> Icons.AutoMirrored.Filled.VolumeDown
-                        else -> Icons.AutoMirrored.Filled.VolumeUp
-                    }
-                    is AdjustHud.Brightness -> Icons.Filled.BrightnessHigh
-                    null -> Icons.Filled.BrightnessHigh
-                }
-                Icon(icon, contentDescription = null, tint = Color.White)
-                Spacer(Modifier.size(8.dp))
-                Text("${((h?.level ?: 0f) * 100).toInt()}%", color = Color.White)
-            }
-        }
-
-        AnimatedVisibility(
             visible = controlsVisible && !locked,
             enter = fadeIn(),
             exit = fadeOut(),
@@ -407,8 +289,7 @@ fun PlayerScreen(
                     .fillMaxWidth()
                     .background(Color(0x88000000))
                     .windowInsetsPadding(WindowInsets.displayCutout)
-                    .padding(horizontal = 4.dp, vertical = 8.dp)
-                    .onGloballyPositioned { topBarHeightPx = it.size.height },
+                    .padding(horizontal = 4.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IconButton(onClick = onBack) {
@@ -441,7 +322,6 @@ fun PlayerScreen(
                     .background(Color(0x88000000))
                     .windowInsetsPadding(WindowInsets.navigationBars)
                     .padding(horizontal = 16.dp, vertical = 12.dp)
-                    .onGloballyPositioned { bottomBarHeightPx = it.size.height }
             ) {
                 AnimatedVisibility(visible = speedExpanded) {
                     Row(
@@ -657,7 +537,5 @@ fun PlayerScreen(
     }
 }
 
-private val GestureSensitivity = 1.5f
-private const val MinBrightness = 0.05f
 private const val HoldMs = 600
 private const val MaxZoom = 6f

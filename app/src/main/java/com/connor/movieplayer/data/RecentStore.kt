@@ -50,6 +50,16 @@ class RecentStore(context: Context) {
         hide(uri)
     }
 
+    /**
+     * Drop entries whose files are gone. Unlike [remove], does not mark them
+     * hidden — a later re-download / sync can show them again via the server.
+     */
+    fun pruneAbsent(exists: (String) -> Boolean) {
+        val current = all()
+        val kept = current.filter { exists(it.uri) }
+        if (kept.size != current.size) write(kept)
+    }
+
     fun clear() = write(emptyList())
 
     /** Uris the user dismissed; used to suppress server-synced recents. */

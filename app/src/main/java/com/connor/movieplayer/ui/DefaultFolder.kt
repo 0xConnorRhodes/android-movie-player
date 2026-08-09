@@ -43,12 +43,12 @@ fun treeIdOf(rootUri: String): String =
  * into [DEFAULT_SUBFOLDER]. Returns null until one of those is granted, so a
  * different granted folder (e.g. `primary:sync/movies`) is never browsed.
  */
-fun defaultBrowseTarget(roots: List<String>): Screen.Browse? {
+fun defaultBrowseTarget(roots: List<String>): BrowseTarget? {
     val vidsync = roots.firstOrNull {
         treeIdOf(it).equals(VIDSINC_TREE_ID, ignoreCase = true)
     }
-    if (vidsync != null) return Screen.Browse(vidsync, "vidsync", emptyList())
+    if (vidsync != null) return BrowseTarget(vidsync, "vidsync", emptyList())
     val movies = roots.firstOrNull(::isMoviesRoot)
-    if (movies != null) return Screen.Browse(movies, "Movies", listOf(DEFAULT_SUBFOLDER))
+    if (movies != null) return BrowseTarget(movies, "Movies", listOf(DEFAULT_SUBFOLDER))
     return null
 }

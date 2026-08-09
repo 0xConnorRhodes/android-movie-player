@@ -1,6 +1,7 @@
 package com.connor.movieplayer.ui
 
 import android.text.format.DateUtils
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -29,7 +30,6 @@ import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
@@ -63,8 +63,7 @@ import kotlinx.coroutines.launch
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun HomeScreen(
-    onOpenFolder: (rootUri: String, rootName: String, childPath: List<String>) -> Unit,
-    onPlayRecent: (uri: String, title: String) -> Unit,
+    onPlay: (uri: String, title: String) -> Unit,
     onShowPlayer: () -> Unit,
     onOpenSettings: () -> Unit
 ) {
@@ -100,15 +99,11 @@ fun HomeScreen(
     }
 
     val roots = remember(rootsVersion) { library.roots() }
-
-    // The Folders tab opens the Movies folder automatically as soon as it
-    // becomes active, descending into the default vidsync subfolder.
-    LaunchedEffect(pagerState.currentPage, rootsVersion) {
-        if (pagerState.currentPage == 1) {
-            defaultBrowseTarget(roots)?.let {
-                onOpenFolder(it.rootUri, it.rootName, it.childPath)
-            }
-        }
+    val browseRoot = remember(roots) { defaultBrowseTarget(roots) }
+    // Kept on Home (not inside the pager page) so descending into a subfolder
+    // survives swiping away to Recents and back. Reset when the grant changes.
+    var folderChildPath by remember(browseRoot?.rootUri, browseRoot?.rootName) {
+        mutableStateOf(browseRoot?.childPath.orEmpty())
     }
 
     Scaffold(
@@ -141,9 +136,8 @@ fun HomeScreen(
         },
         floatingActionButton = {
             // Offer "add folder" while on the Folders page and the primary
-            // Movies root isn't granted yet. Once it is, the Folders tab
-            // auto-opens Movies/vidsync.
-            if (pagerState.currentPage == 1 && defaultBrowseTarget(roots) == null) {
+            // Movies root isn't granted yet.
+            if (pagerState.currentPage == 1 && browseRoot == null) {
                 FloatingActionButton(onClick = { pickFolder.launch(DEFAULT_ROOT_URI) }) {
                     Icon(Icons.Filled.Add, contentDescription = "Add folder")
                 }
@@ -161,14 +155,18 @@ fun HomeScreen(
             ) { page ->
                 when (page) {
                     0 -> RecentsPage(
-                        onPlay = onPlayRecent,
+                        onPlay = onPlay,
                         onOpenFolders = {
                             scope.launch { pagerState.animateScrollToPage(1) }
                         }
                     )
                     1 -> FoldersPage(
-                        roots = roots,
-                        onAddFolder = { pickFolder.launch(DEFAULT_ROOT_URI) }
+                        target = browseRoot,
+                        childPath = folderChildPath,
+                        onChildPathChange = { folderChildPath = it },
+                        isActive = pagerState.currentPage == 1,
+                        onAddFolder = { pickFolder.launch(DEFAULT_ROOT_URI) },
+                        onPlay = onPlay,
                     )
                 }
             }
@@ -314,26 +312,40 @@ private fun RecentRow(
 
 @Composable
 private fun FoldersPage(
-    roots: List<String>,
-    onAddFolder: () -> Unit
+    target: BrowseTarget?,
+    childPath: List<String>,
+    onChildPathChange: (List<String>) -> Unit,
+    isActive: Boolean,
+    onAddFolder: () -> Unit,
+    onPlay: (uri: String, title: String) -> Unit,
 ) {
-    // Need the primary Movies root specifically; any other granted folder
-    // (e.g. sync/movies) is treated as "not set up" so we keep prompting.
-    if (defaultBrowseTarget(roots) == null) {
+    if (target == null) {
         EmptyLibrary(
             modifier = Modifier.fillMaxSize(),
             onAdd = onAddFolder
         )
-    } else {
-        // A folder exists; HomeScreen auto-opens the Movies folder when this
-        // tab becomes active. Show a spinner while that navigation completes.
-        Box(
-            modifier = Modifier.fillMaxSize(),
-            contentAlignment = Alignment.Center
-        ) {
-            CircularProgressIndicator()
-        }
+        return
     }
+
+    val rootPath = target.childPath
+    val canNavigateUp = childPath.size > rootPath.size
+    BackHandler(enabled = isActive && canNavigateUp) {
+        onChildPathChange(childPath.dropLast(1))
+    }
+
+    val browse = remember(target.rootUri, target.rootName, childPath) {
+        BrowseTarget(target.rootUri, target.rootName, childPath)
+    }
+
+    FolderBrowser(
+        screen = browse,
+        canNavigateUp = canNavigateUp,
+        onNavigateUp = {
+            if (canNavigateUp) onChildPathChange(childPath.dropLast(1))
+        },
+        onOpenSubfolder = { onChildPathChange(childPath + it) },
+        onPlayFile = onPlay,
+    )
 }
 
 @Composable
@@ -360,5 +372,3 @@ private fun EmptyLibrary(modifier: Modifier = Modifier, onAdd: () -> Unit) {
         )
     }
 }
-
-

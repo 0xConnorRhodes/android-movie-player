@@ -3,7 +3,9 @@ package com.connor.movieplayer.ui
 import android.app.Activity
 import android.content.pm.ActivityInfo
 import android.os.SystemClock
+import android.provider.Settings
 import android.view.LayoutInflater
+import android.view.WindowManager
 import android.widget.OverScroller
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
@@ -32,11 +34,10 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.BrightnessHigh
 import androidx.compose.material.icons.filled.Forward30
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Replay30
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material3.Icon
@@ -104,11 +105,12 @@ fun PlayerScreen(
     var speed by remember { mutableStateOf(c?.playbackParameters?.speed ?: 1.0f) }
     var controlsVisible by remember { mutableStateOf(true) }
     var speedExpanded by remember { mutableStateOf(false) }
+    var brightnessExpanded by remember { mutableStateOf(false) }
     var dragging by remember { mutableStateOf(false) }
     var dragValue by remember { mutableFloatStateOf(0f) }
-    // True while the user is actively dragging the speed slider (or any other
-    // control that should pause the auto-hide timer). The seek bar has its own
-    // `dragging` flag for the same purpose.
+    // True while the user is actively dragging the speed/brightness slider (or
+    // any other control that should pause the auto-hide timer). The seek bar
+    // has its own `dragging` flag for the same purpose.
     var interacting by remember { mutableStateOf(false) }
 
     var showHistory by remember { mutableStateOf(false) }
@@ -123,6 +125,9 @@ fun PlayerScreen(
     var zoom by remember { mutableFloatStateOf(1f) }
     var panX by remember { mutableFloatStateOf(0f) }
     var panY by remember { mutableFloatStateOf(0f) }
+    // Double-tap zoom target. Updated whenever a pinch ends above 1x;
+    // session-only (resets to DefaultDoubleTapZoom on process death).
+    var savedZoom by remember { mutableFloatStateOf(DefaultDoubleTapZoom) }
     var playerView by remember { mutableStateOf<PlayerView?>(null) }
 
     val context = LocalContext.current
@@ -133,18 +138,44 @@ fun PlayerScreen(
     val telemetry = remember { App.get().telemetry }
     val window = remember { (context as? Activity)?.window }
     val view = LocalView.current
+    // Per-activity screen brightness override (0..1). Restored on exit so the
+    // rest of the app keeps the system setting. BRIGHTNESS_OVERRIDE_NONE (-1)
+    // means "follow system"; seed the slider from the system value in that case.
+    val systemBrightness = remember {
+        runCatching {
+            Settings.System.getInt(
+                context.contentResolver,
+                Settings.System.SCREEN_BRIGHTNESS,
+            ) / 255f
+        }.getOrDefault(0.5f).coerceIn(0.01f, 1f)
+    }
+    var brightness by remember {
+        mutableFloatStateOf(
+            window?.attributes?.screenBrightness
+                ?.takeIf { it in 0f..1f }
+                ?: systemBrightness
+        )
+    }
 
     // Full immersive mode while in the player: hide both the status bar and
     // the navigation/gesture bar so neither overlays the video. They reappear
     // transiently on a swipe (systemBarsBehavior) and are restored on exit so
-    // the library/browser file manager keeps its normal system bars.
+    // the library/browser file manager keeps its normal system bars. Also
+    // restore the pre-player screen-brightness override on exit.
     DisposableEffect(window) {
         val controller = window?.let { WindowCompat.getInsetsController(it, it.decorView) }
         controller?.systemBarsBehavior =
             WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         controller?.hide(WindowInsetsCompat.Type.systemBars())
+        val originalBrightness = window?.attributes?.screenBrightness
+            ?: WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
         onDispose {
             controller?.show(WindowInsetsCompat.Type.systemBars())
+            window?.let { w ->
+                val lp = w.attributes
+                lp.screenBrightness = originalBrightness
+                w.attributes = lp
+            }
         }
     }
 
@@ -190,10 +221,6 @@ fun PlayerScreen(
         }
     }
 
-    LaunchedEffect(controlsVisible) {
-        if (!controlsVisible) speedExpanded = false
-    }
-
     // Reset zoom/pan whenever the media item changes so a stale zoom from a
     // previous video doesn't carry over.
     LaunchedEffect(uri) {
@@ -228,6 +255,7 @@ fun PlayerScreen(
                     var maxPointers = 1
                     var significantMove = false
                     var singleFingerPanned = false
+                    var longPressFired = false
                     var prevCount = 1
                     var prevDist = 0f
                     var prevFocal = first.position
@@ -242,6 +270,16 @@ fun PlayerScreen(
                     }
                     velocity.addPosition(SystemClock.uptimeMillis(), first.position)
 
+                    // Tap-and-hold toggles playback controls. Cancelled if the
+                    // finger moves past slop or a second finger joins.
+                    val longPressJob = scope.launch {
+                        delay(viewConfiguration.longPressTimeoutMillis.toLong())
+                        if (!significantMove && maxPointers < 2) {
+                            longPressFired = true
+                            controlsVisible = !controlsVisible
+                        }
+                    }
+
                     do {
                         val event = awaitPointerEvent()
                         val active = event.changes.filter { it.pressed }
@@ -249,6 +287,8 @@ fun PlayerScreen(
                         maxPointers = maxOf(maxPointers, count)
                         val now = SystemClock.uptimeMillis()
                         val transitioned = count != prevCount
+
+                        if (count >= 2) longPressJob.cancel()
 
                         if (count >= 2) {
                             // Two-finger transform: pinch to zoom, drag to pan.
@@ -260,8 +300,10 @@ fun PlayerScreen(
                                 val movedNow =
                                     (focal - prevFocal).getDistance() +
                                         abs(dist - prevDist)
-                                if (movedNow > viewConfiguration.touchSlop)
+                                if (movedNow > viewConfiguration.touchSlop) {
                                     significantMove = true
+                                    longPressJob.cancel()
+                                }
                                 val scaleFactor =
                                     (dist / prevDist).coerceIn(0.5f, 2.5f)
                                 val target = (zoom * scaleFactor).coerceIn(1f, MaxZoom)
@@ -324,8 +366,10 @@ fun PlayerScreen(
                                 // Movement past touch-slop turns this from a
                                 // tap into a drag. When zoomed in, that drag
                                 // pans the video; at 1x it's a no-op.
-                                if (moved > viewConfiguration.touchSlop)
+                                if (moved > viewConfiguration.touchSlop) {
                                     significantMove = true
+                                    longPressJob.cancel()
+                                }
                                 if (zoom > 1f) {
                                     singleFingerPanned = true
                                     val maxX = (zoom - 1f) * w / 2f
@@ -341,6 +385,8 @@ fun PlayerScreen(
                         prevCount = count
                     } while (event.changes.any { it.pressed })
 
+                    longPressJob.cancel()
+
                     // ---- all fingers up: gesture complete ----
                     trace.endT = SystemClock.uptimeMillis()
                     trace.maxPointers = maxPointers
@@ -350,6 +396,11 @@ fun PlayerScreen(
 
                     if (significantMove) {
                         trace.type = if (maxPointers >= 2) "pinch" else "pan"
+                        // A completed pinch overrides the single-tap zoom
+                        // target so the next tap restores this level.
+                        // Pinching all the way out leaves the previous target
+                        // alone so tap can still zoom back in.
+                        if (maxPointers >= 2 && zoom > 1f) savedZoom = zoom
                         // A single-finger pan (whether or not it followed a
                         // pinch) with enough speed gets inertia. Two-finger
                         // zoom/pan never feeds the velocity tracker, so a pure
@@ -386,9 +437,32 @@ fun PlayerScreen(
                         return@awaitEachGesture
                     }
 
-                    // No significant movement -> it's a tap.
-                    if (maxPointers >= 2) c?.togglePlayPause()
-                    else controlsVisible = !controlsVisible
+                    // No significant movement -> it's a tap / long-press.
+                    if (maxPointers >= 2) {
+                        c?.togglePlayPause()
+                        return@awaitEachGesture
+                    }
+                    if (longPressFired) return@awaitEachGesture
+
+                    // Single-finger tap: toggle zoom, centered on the tap.
+                    val tapPos = first.position
+                    if (zoom > 1f) {
+                        zoom = 1f
+                        panX = 0f
+                        panY = 0f
+                    } else {
+                        val target = savedZoom.coerceIn(1.01f, MaxZoom)
+                        // Center the saved zoom on the tap point (same closed
+                        // form as focal-point pinch, from Z=1/T=0):
+                        //   T = (tap - C) * (1 - Z').
+                        val maxX = (target - 1f) * w / 2f
+                        val maxY = (target - 1f) * h / 2f
+                        panX = ((tapPos.x - center.x) * (1f - target))
+                            .coerceIn(-maxX, maxX)
+                        panY = ((tapPos.y - center.y) * (1f - target))
+                            .coerceIn(-maxY, maxY)
+                        zoom = target
+                    }
                 }
             }
     ) {
@@ -446,6 +520,48 @@ fun PlayerScreen(
                     .windowInsetsPadding(WindowInsets.navigationBars)
                     .padding(horizontal = 16.dp, vertical = 12.dp)
             ) {
+                AnimatedVisibility(visible = brightnessExpanded) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            Icons.Filled.BrightnessHigh,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Slider(
+                            value = brightness,
+                            valueRange = 0.01f..1f,
+                            onValueChange = { v ->
+                                brightness = v
+                                window?.let { w ->
+                                    val lp = w.attributes
+                                    lp.screenBrightness = v
+                                    w.attributes = lp
+                                }
+                                interacting = true
+                            },
+                            onValueChangeFinished = { interacting = false },
+                            colors = SliderDefaults.colors(
+                                thumbColor = MaterialTheme.colorScheme.primary,
+                                activeTrackColor = MaterialTheme.colorScheme.primary
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(horizontal = 12.dp)
+                        )
+                        Text(
+                            "${(brightness * 100).toInt()}%",
+                            color = Color.White,
+                            modifier = Modifier.width(48.dp)
+                        )
+                    }
+                }
+
                 AnimatedVisibility(visible = speedExpanded) {
                     Row(
                         modifier = Modifier
@@ -521,23 +637,7 @@ fun PlayerScreen(
                         IconButton(onClick = { c?.seekBack() }) {
                             Icon(Icons.Filled.Replay30, contentDescription = "Back 30s", tint = Color.White)
                         }
-                        Spacer(Modifier.size(24.dp))
-                        Box(
-                            modifier = Modifier
-                                .size(64.dp)
-                                .background(Color.White, RoundedCornerShape(50)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            IconButton(onClick = { c?.togglePlayPause() }) {
-                                Icon(
-                                    if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                                    contentDescription = if (isPlaying) "Pause" else "Play",
-                                    tint = Color.Black,
-                                    modifier = Modifier.size(36.dp)
-                                )
-                            }
-                        }
-                        Spacer(Modifier.size(24.dp))
+                        Spacer(Modifier.size(48.dp))
                         IconButton(onClick = { c?.seekForward() }) {
                             Icon(Icons.Filled.Forward30, contentDescription = "Forward 30s", tint = Color.White)
                         }
@@ -590,13 +690,34 @@ fun PlayerScreen(
                         }) {
                             Icon(Icons.Filled.Lock, contentDescription = "Lock", tint = Color.White)
                         }
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(Color(0x33FFFFFF))
+                                .clickable {
+                                    brightnessExpanded = !brightnessExpanded
+                                    if (brightnessExpanded) speedExpanded = false
+                                }
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                Icons.Filled.BrightnessHigh,
+                                contentDescription = "Brightness",
+                                tint = Color.White,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
                     }
 
                     Row(
                         modifier = Modifier
                             .clip(RoundedCornerShape(50))
                             .background(Color(0x33FFFFFF))
-                            .clickable { speedExpanded = !speedExpanded }
+                            .clickable {
+                                speedExpanded = !speedExpanded
+                                if (speedExpanded) brightnessExpanded = false
+                            }
                             .padding(horizontal = 12.dp, vertical = 6.dp)
                             .align(Alignment.CenterEnd),
                         verticalAlignment = Alignment.CenterVertically
@@ -663,6 +784,7 @@ fun PlayerScreen(
 private const val HoldMs = 600
 private const val MaxZoom = 6f
 private const val MinFlingSpeed = 50f
+private const val DefaultDoubleTapZoom = 2.5f
 
 /**
  * Drives [OverScroller] (Android's native scroll / fling physics) to

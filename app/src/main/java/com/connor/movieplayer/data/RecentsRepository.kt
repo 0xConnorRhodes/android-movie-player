@@ -24,14 +24,14 @@ class RecentsRepository(
 ) {
     /** Fast local-only load — no network. For showing cached data immediately. */
     suspend fun loadLocal(): List<RecentEntry> = withContext(Dispatchers.IO) {
-        recents.all().map { e ->
+        presentLocal().map { e ->
             RecentEntry(e.uri, e.title, e.timestampMs, positions.get(e.uri))
         }
     }
 
     suspend fun load(): List<RecentEntry> = withContext(Dispatchers.IO) {
         val byUri = LinkedHashMap<String, RecentEntry>()
-        for (e in recents.all()) {
+        for (e in presentLocal()) {
             byUri[e.uri] = RecentEntry(e.uri, e.title, e.timestampMs, positions.get(e.uri))
         }
 
@@ -53,6 +53,12 @@ class RecentsRepository(
         }
 
         byUri.values.sortedByDescending { it.timestampMs }
+    }
+
+    /** Local recents whose files still exist on device; prunes ghosts from the store. */
+    private fun presentLocal(): List<RecentEntry> {
+        recents.pruneAbsent { uri -> exists(Uri.parse(uri)) }
+        return recents.all()
     }
 
     private fun exists(uri: Uri): Boolean = try {

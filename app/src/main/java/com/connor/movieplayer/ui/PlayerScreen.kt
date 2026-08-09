@@ -2,7 +2,9 @@ package com.connor.movieplayer.ui
 
 import android.app.Activity
 import android.content.pm.ActivityInfo
+import android.os.SystemClock
 import android.view.LayoutInflater
+import android.widget.OverScroller
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
@@ -57,10 +59,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.VelocityTracker
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -76,8 +81,11 @@ import com.connor.movieplayer.App
 import com.connor.movieplayer.R
 import com.connor.movieplayer.data.MediaSupport
 import com.connor.movieplayer.player.seekInCurrentItem
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.abs
+import kotlin.math.hypot
 
 @Composable
 fun PlayerScreen(
@@ -117,6 +125,11 @@ fun PlayerScreen(
     var playerView by remember { mutableStateOf<PlayerView?>(null) }
 
     val context = LocalContext.current
+    // Native over-scroll driver for inertial panning (same physics Android
+    // uses for lists / scroll views), ticked per display frame from a coroutine.
+    val flingScroller = remember { OverScroller(context) }
+    var flingJob by remember { mutableStateOf<Job?>(null) }
+    val telemetry = remember { App.get().telemetry }
     val window = remember { (context as? Activity)?.window }
     val view = LocalView.current
 
@@ -204,78 +217,175 @@ fun PlayerScreen(
                 if (locked) return@pointerInput
                 awaitEachGesture {
                     val first = awaitFirstDown()
+                    // A new touch interrupts any in-flight inertial pan.
+                    flingJob?.cancel()
+                    flingJob = null
+
                     val w = size.width.toFloat()
                     val h = size.height.toFloat()
+                    val center = Offset(w / 2f, h / 2f)
                     var maxPointers = 1
                     var significantMove = false
+                    var singleFingerPanned = false
                     var prevCount = 1
                     var prevDist = 0f
-                    var prevCentroid = first.position
+                    var prevFocal = first.position
                     var singlePrev = first.position
-                    var panning = false
+                    val velocity = VelocityTracker()
+
+                    val trace = GestureTrace().apply {
+                        startT = SystemClock.uptimeMillis()
+                        startZoom = zoom
+                        startPanX = panX
+                        startPanY = panY
+                    }
+                    velocity.addPosition(SystemClock.uptimeMillis(), first.position)
 
                     do {
                         val event = awaitPointerEvent()
                         val active = event.changes.filter { it.pressed }
-                        maxPointers = maxOf(maxPointers, active.size)
+                        val count = active.size
+                        maxPointers = maxOf(maxPointers, count)
+                        val now = SystemClock.uptimeMillis()
+                        val transitioned = count != prevCount
 
-                        if (active.size >= 2) {
+                        if (count >= 2) {
                             // Two-finger transform: pinch to zoom, drag to pan.
                             val a = active[0]
                             val b = active[1]
                             val dist = (a.position - b.position).getDistance()
-                            val centroid = (a.position + b.position) / 2f
-                            if (prevCount >= 2 && prevDist > 1f) {
+                            val focal = (a.position + b.position) / 2f
+                            if (!transitioned && prevDist > 1f) {
                                 val movedNow =
-                                    (centroid - prevCentroid).getDistance() +
-                                        kotlin.math.abs(dist - prevDist)
+                                    (focal - prevFocal).getDistance() +
+                                        abs(dist - prevDist)
                                 if (movedNow > viewConfiguration.touchSlop)
                                     significantMove = true
-                                val scaleFactor = (dist / prevDist).coerceIn(0.5f, 2f)
+                                val scaleFactor =
+                                    (dist / prevDist).coerceIn(0.5f, 2.5f)
                                 val target = (zoom * scaleFactor).coerceIn(1f, MaxZoom)
                                 if (target <= 1f) {
                                     zoom = 1f
                                     panX = 0f
                                     panY = 0f
                                 } else {
-                                    zoom = target
-                                    val panDX = centroid.x - prevCentroid.x
-                                    val panDY = centroid.y - prevCentroid.y
-                                    // With a center pivot, translation can wander
-                                    // at most (zoom-1)*size/2 before edges show.
+                                    // Focal-point zoom: keep the content under
+                                    // the pinch midpoint fixed while the zoom
+                                    // changes, and follow the midpoint as it
+                                    // moves (two-finger drag). Derived by
+                                    // solving for T' that keeps the world point
+                                    // under prevFocal pinned to focal:
+                                    //   T' = focal - C - (Z'/Z)*(prevFocal - C - T)
+                                    val ratio = target / zoom
+                                    val newPanX =
+                                        focal.x - center.x -
+                                            ratio * (prevFocal.x - center.x - panX)
+                                    val newPanY =
+                                        focal.y - center.y -
+                                            ratio * (prevFocal.y - center.y - panY)
+                                    // With a center pivot, translation can
+                                    // wander at most (zoom-1)*size/2 before
+                                    // edges show.
                                     val maxX = (target - 1f) * w / 2f
                                     val maxY = (target - 1f) * h / 2f
-                                    panX = (panX + panDX).coerceIn(-maxX, maxX)
-                                    panY = (panY + panDY).coerceIn(-maxY, maxY)
+                                    zoom = target
+                                    panX = newPanX.coerceIn(-maxX, maxX)
+                                    panY = newPanY.coerceIn(-maxY, maxY)
                                 }
+                                trace.sample(now, 2, focal, zoom, panX, panY)
                             }
                             prevDist = dist
-                            prevCentroid = centroid
+                            prevFocal = focal
                             active.forEach { it.consume() }
-                        } else if (active.size == 1) {
+                        } else if (count == 1) {
                             val p = active[0]
-                            val moved = (p.position - singlePrev).getDistance()
-                            // Movement past touch-slop turns this from a tap
-                            // into a drag. When zoomed in, that drag pans the
-                            // video; at 1x it's a no-op.
-                            if (moved > viewConfiguration.touchSlop) {
-                                significantMove = true
-                                panning = true
-                            }
-                            if (panning && zoom > 1f) {
+                            if (transitioned && prevCount >= 2) {
+                                // Dropped from two fingers to one. The old code
+                                // compared the remaining finger against a stale
+                                // `singlePrev` (last set *before* the pinch),
+                                // which fed a large delta into panX/panY on the
+                                // first post-pinch frame -> the "video jumps
+                                // after I lift my fingers" bug. Record the
+                                // magnitude that bug *would* have produced
+                                // (telemetry), then re-anchor so the next move
+                                // is zero-delta.
+                                trace.jumpOnRelease =
+                                    (p.position - singlePrev).getDistance()
+                                trace.note(
+                                    "2to1 wouldJump=${fmt(trace.jumpOnRelease)}"
+                                )
+                                singlePrev = p.position
+                                velocity.addPosition(now, p.position)
+                            } else {
                                 val dx = p.position.x - singlePrev.x
                                 val dy = p.position.y - singlePrev.y
-                                val maxX = (zoom - 1f) * w / 2f
-                                val maxY = (zoom - 1f) * h / 2f
-                                panX = (panX + dx).coerceIn(-maxX, maxX)
-                                panY = (panY + dy).coerceIn(-maxY, maxY)
+                                val moved = (p.position - singlePrev).getDistance()
+                                // Movement past touch-slop turns this from a
+                                // tap into a drag. When zoomed in, that drag
+                                // pans the video; at 1x it's a no-op.
+                                if (moved > viewConfiguration.touchSlop)
+                                    significantMove = true
+                                if (zoom > 1f) {
+                                    singleFingerPanned = true
+                                    val maxX = (zoom - 1f) * w / 2f
+                                    val maxY = (zoom - 1f) * h / 2f
+                                    panX = (panX + dx).coerceIn(-maxX, maxX)
+                                    panY = (panY + dy).coerceIn(-maxY, maxY)
+                                }
+                                velocity.addPosition(now, p.position)
+                                trace.sample(now, 1, p.position, zoom, panX, panY)
                             }
                             singlePrev = p.position
                         }
-                        prevCount = active.size
+                        prevCount = count
                     } while (event.changes.any { it.pressed })
 
-                    if (significantMove) return@awaitEachGesture
+                    // ---- all fingers up: gesture complete ----
+                    trace.endT = SystemClock.uptimeMillis()
+                    trace.maxPointers = maxPointers
+                    trace.endZoom = zoom
+                    trace.endPanX = panX
+                    trace.endPanY = panY
+
+                    if (significantMove) {
+                        trace.type = if (maxPointers >= 2) "pinch" else "pan"
+                        // A single-finger pan (whether or not it followed a
+                        // pinch) with enough speed gets inertia. Two-finger
+                        // zoom/pan never feeds the velocity tracker, so a pure
+                        // pinch can't spuriously fling.
+                        if (singleFingerPanned) {
+                            val v = velocity.calculateVelocity()
+                            trace.releaseVelX = v.x
+                            trace.releaseVelY = v.y
+                            if (hypot(v.x, v.y) > MinFlingSpeed) {
+                                trace.flung = true
+                                val maxX = ((zoom - 1f) * w / 2f).toInt()
+                                val maxY = ((zoom - 1f) * h / 2f).toInt()
+                                val sx = panX.toInt()
+                                val sy = panY.toInt()
+                                flingJob = scope.launch {
+                                    try {
+                                        runFling(
+                                            flingScroller, sx, sy,
+                                            v.x.toInt(), v.y.toInt(),
+                                            maxX, maxY,
+                                        ) { x, y -> panX = x; panY = y }
+                                    } finally {
+                                        trace.flingEndX = panX
+                                        trace.flingEndY = panY
+                                        trace.flingDurationMs =
+                                            SystemClock.uptimeMillis() - trace.endT
+                                        telemetry.event("gesture", trace.toPayload())
+                                    }
+                                }
+                                return@awaitEachGesture
+                            }
+                        }
+                        telemetry.event("gesture", trace.toPayload())
+                        return@awaitEachGesture
+                    }
+
+                    // No significant movement -> it's a tap.
                     if (maxPointers >= 2) c?.togglePlayPause()
                     else controlsVisible = !controlsVisible
                 }
@@ -551,3 +661,124 @@ fun PlayerScreen(
 
 private const val HoldMs = 600
 private const val MaxZoom = 6f
+private const val MinFlingSpeed = 50f
+
+/**
+ * Drives [OverScroller] (Android's native scroll / fling physics) to
+ * completion, emitting pan updates per display frame. Cancels cleanly if the
+ * coroutine is cancelled (e.g. a new touch lands mid-fling).
+ */
+private suspend fun runFling(
+    scroller: OverScroller,
+    startX: Int, startY: Int,
+    velX: Int, velY: Int,
+    maxX: Int, maxY: Int,
+    onUpdate: (Float, Float) -> Unit,
+) {
+    scroller.abortAnimation()
+    scroller.fling(startX, startY, velX, velY, -maxX, maxX, -maxY, maxY)
+    while (coroutineContext[Job]?.isActive == true) {
+        val more = scroller.computeScrollOffset()
+        onUpdate(scroller.currX.toFloat(), scroller.currY.toFloat())
+        if (!more) break
+        withFrameNanos { }
+    }
+}
+
+private fun fmt(f: Float): String =
+    if (f.isNaN()) "NaN" else "%.0f".format(f)
+
+/**
+ * Lightweight per-gesture accumulator. One of these is serialized into a single
+ * telemetry document when a gesture ends, so high-frequency pointer motion is
+ * never posted frame-by-frame — only one fire-and-forget doc per gesture,
+ * dispatched on the IO scope in [Telemetry].
+ */
+private class GestureTrace {
+    var type = ""
+    var startT = 0L
+    var endT = 0L
+    var maxPointers = 1
+    var startZoom = 1f
+    var endZoom = 1f
+    var startPanX = 0f
+    var startPanY = 0f
+    var endPanX = 0f
+    var endPanY = 0f
+    // The pan delta the stale-singlePrev bug *would* have injected at the
+    // 2->1 finger transition. Should stay ~0 now that we re-anchor; a spike
+    // here flags a regression of the "jumps after lifting fingers" bug.
+    var jumpOnRelease = 0f
+    var releaseVelX = 0f
+    var releaseVelY = 0f
+    var flung = false
+    var flingEndX = 0f
+    var flingEndY = 0f
+    var flingDurationMs = 0L
+    private val notes = ArrayList<String>()
+    private val frames = ArrayList<FloatArray>()
+    private var lastSampleT = 0L
+
+    fun sample(
+        now: Long,
+        pointers: Int,
+        pos: Offset,
+        z: Float,
+        px: Float,
+        py: Float,
+    ) {
+        if (frames.isNotEmpty() && now - lastSampleT < SAMPLE_MS) return
+        if (frames.size >= CAP) decimate()
+        frames.add(
+            floatArrayOf(
+                (now - startT).toFloat(),
+                pointers.toFloat(),
+                pos.x,
+                pos.y,
+                z,
+                px,
+                py,
+            )
+        )
+        lastSampleT = now
+    }
+
+    private fun decimate() {
+        var i = 0
+        val it = frames.iterator()
+        while (it.hasNext()) {
+            it.next()
+            if (i % 2 == 1) it.remove()
+            i++
+        }
+    }
+
+    fun note(s: String) {
+        if (notes.size < 16) notes.add(s)
+    }
+
+    fun toPayload(): Map<String, Any?> = buildMap {
+        put("type", type)
+        put("maxPointers", maxPointers)
+        put("durationMs", endT - startT)
+        put("startZoom", startZoom)
+        put("endZoom", endZoom)
+        put("startPan", listOf(startPanX, startPanY))
+        put("endPan", listOf(endPanX, endPanY))
+        put("jumpOnRelease", jumpOnRelease)
+        put("releaseVel", listOf(releaseVelX, releaseVelY))
+        put("flung", flung)
+        put("flingEndPan", listOf(flingEndX, flingEndY))
+        put("flingDurationMs", flingDurationMs)
+        put(
+            "frames",
+            frames.map { listOf(it[0], it[1], it[2], it[3], it[4], it[5], it[6]) }
+        )
+        put("notes", notes)
+    }
+
+    private companion object {
+        const val SAMPLE_MS = 40L
+        const val CAP = 80
+    }
+}

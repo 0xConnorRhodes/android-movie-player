@@ -17,7 +17,6 @@ import com.connor.movieplayer.ui.treeIdOf
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
 class App : Application() {
@@ -62,7 +61,7 @@ class App : Application() {
         // Offline-first replay: deliver any positions queued while offline as
         // soon as there's a usable network (including right now, if online).
         syncScope.launch {
-            network.online.distinctUntilChanged().collect { online ->
+            network.online.collect { online ->
                 if (online) sync.flush()
             }
         }

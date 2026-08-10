@@ -129,16 +129,21 @@ class PlayerConnection(
         recents.record(uri, title)
         // Suppress pushes until the server reconcile resolves, so opening a
         // file doesn't overwrite its server position with a stale local 0.
+        // Skipped entirely while offline: there's nothing to reconcile and the
+        // local position above already resumes playback.
         pendingServerSeekMs = null
-        if (sync.isActive(uri)) reconcilingUri = uri
-        saveCurrent()
-        // Last-writer-wins: if the server has a newer position (from another
-        // device or the Jellyfin sync), jump there shortly after playback starts.
-        reconcileWithServer(c, uri)
+        if (sync.isActive(uri) && sync.isOnline) {
+            reconcilingUri = uri
+            saveCurrent()
+            reconcileWithServer(c, uri)
+        } else {
+            reconcilingUri = null
+            saveCurrent()
+        }
     }
 
     private fun reconcileWithServer(c: MediaController, uri: String) {
-        if (!sync.isActive(uri)) return
+        if (!sync.isActive(uri) || !sync.isOnline) return
         scope.launch {
             try {
                 val server = sync.pull(uri)

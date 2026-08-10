@@ -1,21 +1,37 @@
 package com.connor.movieplayer.sync
 
+import com.connor.movieplayer.data.PendingPush
+import com.connor.movieplayer.data.PendingSyncStore
 import com.connor.movieplayer.data.Relpath
 import com.connor.movieplayer.data.SettingsStore
+import com.connor.movieplayer.net.NetworkMonitor
 import com.connor.movieplayer.net.PlaybackApi
 import com.connor.movieplayer.net.PlaybackState
 import com.connor.movieplayer.net.ServerRecent
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
  * Coordinates cross-device playback sync via the gateway. Knows whether a given
  * file uri participates in sync (it must live under the configured sync root)
- * and exposes pull / push / pushHistory. All network errors are swallowed by
- * [PlaybackApi]; this layer never throws.
+ * and exposes pull / push / pushHistory / flush.
+ *
+ * Offline-first: while offline, pulls return null instantly (so local playback
+ * never blocks on a connect timeout) and pushes are written to [pending] so they
+ * survive until [flush] replays them once [network] reports connectivity. All
+ * network errors are swallowed by [PlaybackApi]; this layer never throws.
  */
 class PlaybackSync(
     private val settings: SettingsStore,
-    private val api: PlaybackApi
+    private val api: PlaybackApi,
+    private val pending: PendingSyncStore,
+    private val network: NetworkMonitor
 ) {
+    /** Current connectivity snapshot — safe to read from any thread. */
+    val isOnline: Boolean get() = network.online.value
+
+    private val flushMutex = Mutex()
+
     /** Relative path for [uri] under the sync root, or null if sync is off / uri is outside the root. */
     fun relpath(uri: String): String? {
         if (!settings.syncEnabled) return null
@@ -37,14 +53,27 @@ class PlaybackSync(
 
     suspend fun recent(limit: Int = 50): List<ServerRecent> {
         if (syncRoot() == null) return emptyList()
+        if (!isOnline) return emptyList()
         return api.recent(limit)
     }
 
+    /**
+     * Server playback state for [uri], or null when sync is off, the file is
+     * outside the root, or the device is offline. Offline returns null at once
+     * so the player resumes from the locally-saved position without delay.
+     */
     suspend fun pull(uri: String): PlaybackState? {
         val rp = relpath(uri) ?: return null
+        if (!isOnline) return null
         return api.get(rp)
     }
 
+    /**
+     * Record a position. Local-first: always writes to [pending] so the value
+     * is never lost, then — only while online — attempts the immediate put and
+     * clears the pending entry on success. While offline the call returns at
+     * once and [flush] delivers the position later.
+     */
     suspend fun push(
         uri: String,
         positionMs: Long,
@@ -53,11 +82,43 @@ class PlaybackSync(
         finished: Boolean
     ) {
         val rp = relpath(uri) ?: return
-        api.put(rp, positionMs, speed, durationMs, settings.deviceName, finished)
+        pending.enqueue(
+            PendingPush(rp, positionMs, speed, durationMs, settings.deviceName, finished)
+        )
+        if (!isOnline) return
+        if (api.put(rp, positionMs, speed, durationMs, settings.deviceName, finished)) {
+            pending.remove(rp)
+        }
     }
 
+    /**
+     * Append a seek/pause/stop snapshot. Best-effort (not queued): the position
+     * itself is already durable via [push]; these event snapshots are secondary.
+     * Skipped entirely while offline.
+     */
     suspend fun pushHistory(uri: String, positionMs: Long, kind: String) {
         val rp = relpath(uri) ?: return
+        if (!isOnline) return
         api.postHistory(rp, positionMs, kind, settings.deviceName)
+    }
+
+    /**
+     * Drain every pending push to CouchDB. Called on app start (when online)
+     * and whenever connectivity is regained. Stops on the first failure so a
+     * still-down server doesn't burn through the queue; surviving entries stay
+     * pending for the next attempt.
+     */
+    suspend fun flush() {
+        if (!settings.syncEnabled) return
+        if (!isOnline) return
+        flushMutex.withLock {
+            for (p in pending.all()) {
+                if (!network.online.value) break
+                val ok = api.put(
+                    p.relpath, p.positionMs, p.speed, p.durationMs, p.device, p.finished
+                )
+                if (ok) pending.remove(p.relpath) else break
+            }
+        }
     }
 }

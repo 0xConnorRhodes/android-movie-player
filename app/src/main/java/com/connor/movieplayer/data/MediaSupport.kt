@@ -1,5 +1,8 @@
 package com.connor.movieplayer.data
 
+import android.content.Context
+import android.net.Uri
+import android.provider.DocumentsContract
 import androidx.documentfile.provider.DocumentFile
 
 object MediaSupport {
@@ -62,28 +65,78 @@ object FolderListing {
      * Recursively walk [root] and return every supported media file (no
      * directories), so the "New" tab can surface the files most recently
      * synced to the device ordered by filesystem mtime.
+     *
+     * Uses a single [ContentResolver.query] per folder with a full column
+     * projection, rather than [DocumentFile] per-attribute calls (each of
+     * which is its own SAF query). A naive recursive listFiles() walk costs
+     * ~5 queries per child and never finishes on a real library; this is one
+     * query per folder.
+     *
+     * [treeUri] is the granted tree URI (the SAF grant); child queries are
+     * built against it. [root] is the folder to start from (may be the tree
+     * root or a descendant reached via childPath navigation) — its document id
+     * is resolved in a way that works for both forms.
      */
-    fun listMediaRecursive(root: DocumentFile): List<BrowseItem.Media> {
+    fun listMediaRecursive(
+        context: Context,
+        treeUri: Uri,
+        root: DocumentFile,
+    ): List<BrowseItem.Media> {
+        val resolver = context.contentResolver
         val out = ArrayList<BrowseItem.Media>()
-        val stack = ArrayDeque<DocumentFile>()
-        stack.addLast(root)
+        val startParent = folderDocumentId(root.uri) ?: return out
+        // document ids still to visit; guard against alias cycles.
+        val stack = ArrayDeque<String>()
+        val seen = HashSet<String>()
+        stack.addLast(startParent)
+        seen.add(startParent)
         while (stack.isNotEmpty()) {
-            val dir = stack.removeLast()
-            dir.listFiles().forEach { child ->
-                if (!child.exists() || !child.canRead() || child.name == null) return@forEach
-                if (child.isDirectory) {
-                    stack.addLast(child)
-                } else if (child.isFile && MediaSupport.isMedia(child.name!!)) {
-                    out += BrowseItem.Media(
-                        name = child.name!!,
-                        uri = child.uri.toString(),
-                        isVideo = MediaSupport.isVideo(child.name!!),
-                        size = child.length(),
-                        lastModified = child.lastModified()
-                    )
+            val parent = stack.removeLast()
+            val childrenUri =
+                DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parent)
+            val cursor = runCatching { resolver.query(childrenUri, PROJECTION, null, null, null) }
+                .getOrNull() ?: continue
+            cursor.use { c ->
+                while (c.moveToNext()) {
+                    val id = c.getString(0) ?: continue
+                    val name = c.getString(1) ?: continue
+                    val mime = c.getString(2)
+                    val lm = if (c.isNull(3)) 0L else c.getLong(3)
+                    val size = if (c.isNull(4)) 0L else c.getLong(4)
+                    if (mime == DocumentsContract.Document.MIME_TYPE_DIR) {
+                        if (seen.add(id)) stack.addLast(id)
+                    } else if (MediaSupport.isMedia(name)) {
+                        val childUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, id)
+                        out += BrowseItem.Media(
+                            name = name,
+                            uri = childUri.toString(),
+                            isVideo = MediaSupport.isVideo(name),
+                            size = size,
+                            lastModified = lm,
+                        )
+                    }
                 }
             }
         }
         return out
     }
+
+    /**
+     * Document id of a tree folder [DocumentFile], whether it is the tree root
+     * (`/tree/<id>`) or a descendant reached by navigation
+     * (`/tree/<treeId>/document/<docId>`). Try the document form first: for a
+     * descendant, [DocumentsContract.getTreeDocumentId] would wrongly return
+     * the grant's tree id rather than the folder's own id.
+     */
+    private fun folderDocumentId(uri: Uri): String? =
+        runCatching { DocumentsContract.getDocumentId(uri) }.getOrNull()
+            ?: runCatching { DocumentsContract.getTreeDocumentId(uri) }.getOrNull()
+
+    private val PROJECTION = arrayOf(
+        DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+        DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+        DocumentsContract.Document.COLUMN_MIME_TYPE,
+        DocumentsContract.Document.COLUMN_LAST_MODIFIED,
+        DocumentsContract.Document.COLUMN_SIZE,
+    )
 }

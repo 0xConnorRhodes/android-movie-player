@@ -305,10 +305,19 @@ private fun NewPage(
 
     val result by produceState<List<BrowseItem.Media>?>(initialValue = null, target, refreshKey) {
         value = withContext(Dispatchers.IO) {
+            // treeUri is the SAF grant (always a tree uri); root may be the
+            // tree root or a descendant reached via childPath navigation.
+            val treeUri = target?.let { android.net.Uri.parse(it.rootUri) }
             val doc = target?.let { resolveFolder(context, it) }
-            doc?.let { FolderListing.listMediaRecursive(it) }
-                ?.sortedByDescending { it.lastModified }
-                ?: emptyList()
+            // Guard the walk so a flaky SAF provider can never strand the tab
+            // on the spinner — any failure (or a vanished folder) surfaces as
+            // an empty list instead of a never-ending null.
+            val media = runCatching {
+                if (treeUri != null && doc != null)
+                    FolderListing.listMediaRecursive(context, treeUri, doc)
+                else null
+            }.getOrDefault(null)
+            media?.sortedByDescending { it.lastModified } ?: emptyList()
         }
     }
 

@@ -57,4 +57,33 @@ object FolderListing {
             .sortedBy { it.name.lowercase() }
         return dirs + files
     }
+
+    /**
+     * Recursively walk [root] and return every supported media file (no
+     * directories), so the "New" tab can surface the files most recently
+     * synced to the device ordered by filesystem mtime.
+     */
+    fun listMediaRecursive(root: DocumentFile): List<BrowseItem.Media> {
+        val out = ArrayList<BrowseItem.Media>()
+        val stack = ArrayDeque<DocumentFile>()
+        stack.addLast(root)
+        while (stack.isNotEmpty()) {
+            val dir = stack.removeLast()
+            dir.listFiles().forEach { child ->
+                if (!child.exists() || !child.canRead() || child.name == null) return@forEach
+                if (child.isDirectory) {
+                    stack.addLast(child)
+                } else if (child.isFile && MediaSupport.isMedia(child.name!!)) {
+                    out += BrowseItem.Media(
+                        name = child.name!!,
+                        uri = child.uri.toString(),
+                        isVideo = MediaSupport.isVideo(child.name!!),
+                        size = child.length(),
+                        lastModified = child.lastModified()
+                    )
+                }
+            }
+        }
+        return out
+    }
 }

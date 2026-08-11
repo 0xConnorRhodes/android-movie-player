@@ -55,6 +55,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -112,6 +113,9 @@ fun PlayerScreen(
     // any other control that should pause the auto-hide timer). The seek bar
     // has its own `dragging` flag for the same purpose.
     var interacting by remember { mutableStateOf(false) }
+    // Bumped on every interaction with the on-screen controls so the auto-hide
+    // timer restarts — each tap on a control refreshes the 3s countdown.
+    var controlsActivity by remember { mutableIntStateOf(0) }
 
     var showHistory by remember { mutableStateOf(false) }
     var historyList by remember { mutableStateOf<List<Long>>(emptyList()) }
@@ -214,7 +218,7 @@ fun PlayerScreen(
         }
     }
 
-    LaunchedEffect(controlsVisible, isPlaying, dragging, interacting, locked) {
+    LaunchedEffect(controlsVisible, isPlaying, dragging, interacting, locked, controlsActivity) {
         if (controlsVisible && isPlaying && !dragging && !interacting) {
             delay(3000)
             controlsVisible = false
@@ -444,6 +448,13 @@ fun PlayerScreen(
                     }
                     if (longPressFired) return@awaitEachGesture
 
+                    // Single-finger tap. If the on-screen controls are up,
+                    // the tap only dismisses them — it never toggles zoom. Zoom
+                    // toggle fires solely when the controls are already hidden.
+                    if (controlsVisible) {
+                        controlsVisible = false
+                        return@awaitEachGesture
+                    }
                     // Single-finger tap: toggle zoom, centered on the tap.
                     val tapPos = first.position
                     if (zoom > 1f) {
@@ -489,7 +500,7 @@ fun PlayerScreen(
                     .padding(horizontal = 4.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                IconButton(onClick = onBack) {
+                IconButton(onClick = { controlsActivity++; onBack() }) {
                     Icon(
                         Icons.AutoMirrored.Filled.ArrowBack,
                         contentDescription = "Back",
@@ -634,11 +645,11 @@ fun PlayerScreen(
                     contentAlignment = Alignment.Center
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(onClick = { c?.seekBack() }) {
+                        IconButton(onClick = { controlsActivity++; c?.seekBack() }) {
                             Icon(Icons.Filled.Replay30, contentDescription = "Back 30s", tint = Color.White)
                         }
                         Spacer(Modifier.size(48.dp))
-                        IconButton(onClick = { c?.seekForward() }) {
+                        IconButton(onClick = { controlsActivity++; c?.seekForward() }) {
                             Icon(Icons.Filled.Forward30, contentDescription = "Forward 30s", tint = Color.White)
                         }
                     }
@@ -649,6 +660,7 @@ fun PlayerScreen(
                     ) {
                         Box {
                             IconButton(onClick = {
+                                controlsActivity++
                                 val id = c?.currentMediaItem?.mediaId
                                 historyList = if (!id.isNullOrEmpty()) App.get().positions.mergedHistory(id)
                                 else emptyList()
@@ -675,6 +687,7 @@ fun PlayerScreen(
                                         DropdownMenuItem(
                                             text = { Text(formatTime(ms)) },
                                             onClick = {
+                                                controlsActivity++
                                                 c?.seekInCurrentItem(ms)
                                                 position = ms
                                                 showHistory = false
@@ -685,6 +698,7 @@ fun PlayerScreen(
                             }
                         }
                         IconButton(onClick = {
+                            controlsActivity++
                             locked = true
                             controlsVisible = false
                         }) {
@@ -695,6 +709,7 @@ fun PlayerScreen(
                                 .clip(RoundedCornerShape(50))
                                 .background(Color(0x33FFFFFF))
                                 .clickable {
+                                    controlsActivity++
                                     brightnessExpanded = !brightnessExpanded
                                     if (brightnessExpanded) speedExpanded = false
                                 }
@@ -715,6 +730,7 @@ fun PlayerScreen(
                             .clip(RoundedCornerShape(50))
                             .background(Color(0x33FFFFFF))
                             .clickable {
+                                controlsActivity++
                                 speedExpanded = !speedExpanded
                                 if (speedExpanded) brightnessExpanded = false
                             }

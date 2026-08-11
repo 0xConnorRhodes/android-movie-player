@@ -216,7 +216,7 @@ fun PlayerScreen(
 
     LaunchedEffect(controlsVisible, isPlaying, dragging, interacting, locked) {
         if (controlsVisible && isPlaying && !dragging && !interacting) {
-            delay(2000)
+            delay(3000)
             controlsVisible = false
         }
     }

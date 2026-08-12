@@ -70,6 +70,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -520,7 +521,7 @@ fun PlayerScreen(
                     .fillMaxWidth()
                     .background(Color(0x88000000))
                     .windowInsetsPadding(WindowInsets.displayCutout)
-                    .onGloballyPositioned { topBarBounds = it.boundsInWindow() }
+                    .onGloballyPositioned { topBarBounds = it.boundsInRoot() }
                     .padding(horizontal = 4.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -553,7 +554,7 @@ fun PlayerScreen(
                     .fillMaxWidth()
                     .background(Color(0x88000000))
                     .windowInsetsPadding(WindowInsets.navigationBars)
-                    .onGloballyPositioned { bottomBarBounds = it.boundsInWindow() }
+                    .onGloballyPositioned { bottomBarBounds = it.boundsInRoot() }
                     .padding(horizontal = 16.dp, vertical = 12.dp)
             ) {
                 AnimatedVisibility(visible = brightnessExpanded) {
@@ -738,14 +739,14 @@ fun PlayerScreen(
                                     brightnessExpanded = !brightnessExpanded
                                     if (brightnessExpanded) speedExpanded = false
                                 }
-                                .padding(horizontal = 20.dp, vertical = 12.dp),
+                                .padding(horizontal = 15.dp, vertical = 9.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(
                                 Icons.Filled.BrightnessHigh,
                                 contentDescription = "Brightness",
                                 tint = Color.White,
-                                modifier = Modifier.size(36.dp)
+                                modifier = Modifier.size(27.dp)
                             )
                         }
                     }

@@ -66,9 +66,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
@@ -133,6 +135,11 @@ fun PlayerScreen(
     // session-only (resets to DefaultDoubleTapZoom on process death).
     var savedZoom by remember { mutableFloatStateOf(DefaultDoubleTapZoom) }
     var playerView by remember { mutableStateOf<PlayerView?>(null) }
+    // Bounds of the on-screen-display overlays, captured at layout time, so
+    // taps that land on the frosted-glass chrome don't dismiss the controls —
+    // only taps on the video itself dismiss them.
+    var topBarBounds by remember { mutableStateOf<Rect?>(null) }
+    var bottomBarBounds by remember { mutableStateOf<Rect?>(null) }
 
     val context = LocalContext.current
     // Native over-scroll driver for inertial panning (same physics Android
@@ -256,6 +263,10 @@ fun PlayerScreen(
                     val w = size.width.toFloat()
                     val h = size.height.toFloat()
                     val center = Offset(w / 2f, h / 2f)
+                    // Reserve the bottom 5% as a no-pan dead zone so the system
+                    // swipe-up-from-bottom gesture (reveal nav bar) doesn't also
+                    // drag the zoomed video.
+                    val deadZone = first.position.y >= h * 0.95f
                     var maxPointers = 1
                     var significantMove = false
                     var singleFingerPanned = false
@@ -279,6 +290,12 @@ fun PlayerScreen(
                     val longPressJob = scope.launch {
                         delay(viewConfiguration.longPressTimeoutMillis.toLong())
                         if (!significantMove && maxPointers < 2) {
+                            // Don't toggle from a hold that lands on the OSD
+                            // chrome — only holds on the video toggle controls.
+                            val overOsd =
+                                topBarBounds?.contains(first.position) == true ||
+                                    bottomBarBounds?.contains(first.position) == true
+                            if (overOsd) return@launch
                             longPressFired = true
                             controlsVisible = !controlsVisible
                         }
@@ -374,7 +391,7 @@ fun PlayerScreen(
                                     significantMove = true
                                     longPressJob.cancel()
                                 }
-                                if (zoom > 1f) {
+                                if (zoom > 1f && !deadZone) {
                                     singleFingerPanned = true
                                     val maxX = (zoom - 1f) * w / 2f
                                     val maxY = (zoom - 1f) * h / 2f
@@ -448,11 +465,17 @@ fun PlayerScreen(
                     }
                     if (longPressFired) return@awaitEachGesture
 
-                    // Single-finger tap. If the on-screen controls are up,
-                    // the tap only dismisses them — it never toggles zoom. Zoom
-                    // toggle fires solely when the controls are already hidden.
+                    // Single-finger tap. If the on-screen controls are up, the
+                    // tap only dismisses them when it lands on the video — a tap
+                    // on the frosted-glass OSD chrome just refreshes the
+                    // auto-hide timer. Zoom toggle only fires when the controls
+                    // are already hidden.
                     if (controlsVisible) {
-                        controlsVisible = false
+                        val overOsd =
+                            topBarBounds?.contains(first.position) == true ||
+                                bottomBarBounds?.contains(first.position) == true
+                        if (overOsd) controlsActivity++
+                        else controlsVisible = false
                         return@awaitEachGesture
                     }
                     // Single-finger tap: toggle zoom, centered on the tap.
@@ -497,6 +520,7 @@ fun PlayerScreen(
                     .fillMaxWidth()
                     .background(Color(0x88000000))
                     .windowInsetsPadding(WindowInsets.displayCutout)
+                    .onGloballyPositioned { topBarBounds = it.boundsInWindow() }
                     .padding(horizontal = 4.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -529,6 +553,7 @@ fun PlayerScreen(
                     .fillMaxWidth()
                     .background(Color(0x88000000))
                     .windowInsetsPadding(WindowInsets.navigationBars)
+                    .onGloballyPositioned { bottomBarBounds = it.boundsInWindow() }
                     .padding(horizontal = 16.dp, vertical = 12.dp)
             ) {
                 AnimatedVisibility(visible = brightnessExpanded) {
@@ -713,14 +738,14 @@ fun PlayerScreen(
                                     brightnessExpanded = !brightnessExpanded
                                     if (brightnessExpanded) speedExpanded = false
                                 }
-                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                                .padding(horizontal = 20.dp, vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(
                                 Icons.Filled.BrightnessHigh,
                                 contentDescription = "Brightness",
                                 tint = Color.White,
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier.size(36.dp)
                             )
                         }
                     }

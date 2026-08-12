@@ -1,5 +1,6 @@
 package com.connor.movieplayer.sync
 
+import com.connor.movieplayer.App
 import com.connor.movieplayer.data.PendingPush
 import com.connor.movieplayer.data.PendingSyncStore
 import com.connor.movieplayer.data.Relpath
@@ -31,6 +32,11 @@ class PlaybackSync(
     val isOnline: Boolean get() = network.online.value
 
     private val flushMutex = Mutex()
+
+    // Per-relpath dedupe so the first push success/failure per file is logged
+    // once, not every PUSH_INTERVAL_MS tick while watching.
+    private val loggedPushOk = HashSet<String>()
+    private val loggedPushFail = HashSet<String>()
 
     /** Relative path for [uri] under the sync root, or null if sync is off / uri is outside the root. */
     fun relpath(uri: String): String? {
@@ -88,8 +94,16 @@ class PlaybackSync(
         if (!isOnline) return
         if (api.put(rp, positionMs, speed, durationMs, settings.deviceName, finished)) {
             pending.remove(rp)
+            if (loggedPushOk.add(rp)) {
+                App.get().telemetry.event("push_ok", mapOf("relpath" to rp))
+            }
+        } else if (loggedPushFail.add(rp)) {
+            App.get().telemetry.event("push_fail", mapOf("relpath" to rp))
         }
     }
+
+    /** Number of positions queued locally that haven't reached CouchDB yet. */
+    fun pendingCount(): Int = pending.all().size
 
     /**
      * Append a seek/pause/stop snapshot. Best-effort (not queued): the position
@@ -112,12 +126,28 @@ class PlaybackSync(
         if (!settings.syncEnabled) return
         if (!isOnline) return
         flushMutex.withLock {
-            for (p in pending.all()) {
+            val queued = pending.all()
+            if (queued.isEmpty()) return@withLock
+            var ok = 0
+            var failed = 0
+            for (p in queued) {
                 if (!network.online.value) break
-                val ok = api.put(
+                val success = api.put(
                     p.relpath, p.positionMs, p.speed, p.durationMs, p.device, p.finished
                 )
-                if (ok) pending.remove(p.relpath) else break
+                if (success) {
+                    pending.remove(p.relpath)
+                    ok++
+                } else {
+                    failed++
+                    break
+                }
+            }
+            if (ok > 0 || failed > 0) {
+                App.get().telemetry.event(
+                    "flush",
+                    mapOf("pending" to queued.size, "ok" to ok, "failed" to failed)
+                )
             }
         }
     }

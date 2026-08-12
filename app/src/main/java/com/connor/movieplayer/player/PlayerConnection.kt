@@ -12,6 +12,7 @@ import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
+import com.connor.movieplayer.App
 import com.connor.movieplayer.data.PositionStore
 import com.connor.movieplayer.data.RecentStore
 import com.connor.movieplayer.sync.PlaybackSync
@@ -107,6 +108,24 @@ class PlayerConnection(
         if (c == null) {
             pendingPlay = uri to title
             return
+        }
+        // Diagnostic: capture whether this played file participates in sync.
+        // The resolved relpath (or null) is the key signal — a null relpath
+        // means the file lives outside the configured sync root, so no push
+        // ever happens and CouchDB never learns about it.
+        runCatching {
+            val a = App.get()
+            a.telemetry.event(
+                "play",
+                mapOf(
+                    "uri" to uri,
+                    "isActive" to sync.isActive(uri),
+                    "relpath" to (sync.relpath(uri) ?: "null"),
+                    "syncEnabled" to a.settings.syncEnabled,
+                    "syncRoot" to (a.settings.syncRoot ?: "null"),
+                    "online" to sync.isOnline
+                )
+            )
         }
         val resume = positions.get(uri)
         val startMs = if (resume > 1000) resume else 0L

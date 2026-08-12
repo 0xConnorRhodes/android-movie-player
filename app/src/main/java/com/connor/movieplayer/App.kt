@@ -75,6 +75,12 @@ class App : Application() {
                 mapOf(
                     "rootCount" to roots.size,
                     "roots" to roots,
+                    "syncEnabled" to settings.syncEnabled,
+                    "syncRoot" to (settings.syncRoot ?: "null"),
+                    "syncRootTreeId" to (settings.syncRoot?.let { u -> treeIdOf(u) }
+                        ?: "null"),
+                    "online" to network.online.value,
+                    "pending" to sync.pendingCount(),
                 ),
             )
         }

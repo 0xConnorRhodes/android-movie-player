@@ -26,7 +26,12 @@ class PlaybackSync(
     private val settings: SettingsStore,
     private val api: PlaybackApi,
     private val pending: PendingSyncStore,
-    private val network: NetworkMonitor
+    private val network: NetworkMonitor,
+    /** Resolves the current sync-root tree uri — the granted folder that
+     *  mirrors the video library (/server/videos), i.e. the browse target.
+     *  Sourced live from defaultBrowseTarget so it stays locked to the folder
+     *  the user browses/plays from; never persisted, so it can't drift. */
+    private val rootProvider: () -> String?
 ) {
     /** Current connectivity snapshot — safe to read from any thread. */
     val isOnline: Boolean get() = network.online.value
@@ -41,15 +46,16 @@ class PlaybackSync(
     /** Relative path for [uri] under the sync root, or null if sync is off / uri is outside the root. */
     fun relpath(uri: String): String? {
         if (!settings.syncEnabled) return null
-        val root = settings.syncRoot ?: return null
+        val root = rootProvider() ?: return null
         if (root.isEmpty()) return null
         return Relpath.of(root, uri)
     }
 
     fun isActive(uri: String): Boolean = relpath(uri) != null
 
-    /** Sync root tree uri, or null if sync is off / unconfigured. */
-    fun syncRoot(): String? = if (!settings.syncEnabled) null else settings.syncRoot?.takeIf { it.isNotEmpty() }
+    /** Sync root tree uri, or null if sync is off / no mirror folder is granted. */
+    fun syncRoot(): String? =
+        if (!settings.syncEnabled) null else rootProvider()?.takeIf { it.isNotEmpty() }
 
     /** Resolve a server relpath back to an on-device SAF uri, or null if sync is off. */
     fun uriForRelpath(relpath: String): String? {

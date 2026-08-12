@@ -25,27 +25,18 @@ class SettingsStore(context: Context) {
     // --- Cross-device playback sync ---
 
     val syncEnabledState = mutableStateOf(prefs.getBoolean(KEY_SYNC_ENABLED, true))
-    val syncRootState = mutableStateOf(prefs.getString(KEY_SYNC_ROOT, null))
     val deviceNameState =
         mutableStateOf(prefs.getString(KEY_DEVICE, null) ?: defaultDeviceName())
     val apiBaseState =
         mutableStateOf(prefs.getString(KEY_API_BASE, null) ?: PlaybackApi.DEFAULT_BASE)
 
     val syncEnabled: Boolean get() = syncEnabledState.value
-    val syncRoot: String? get() = syncRootState.value
     val deviceName: String get() = deviceNameState.value
     val apiBase: String get() = apiBaseState.value
 
     fun setSyncEnabled(enabled: Boolean) {
         prefs.edit { putBoolean(KEY_SYNC_ENABLED, enabled) }
         syncEnabledState.value = enabled
-    }
-
-    fun setSyncRoot(uri: String?) {
-        prefs.edit {
-            if (uri == null) remove(KEY_SYNC_ROOT) else putString(KEY_SYNC_ROOT, uri)
-        }
-        syncRootState.value = uri
     }
 
     fun setDeviceName(name: String) {
@@ -61,7 +52,6 @@ class SettingsStore(context: Context) {
     companion object {
         private const val KEY_ACCENT = "accent"
         private const val KEY_SYNC_ENABLED = "sync_enabled"
-        private const val KEY_SYNC_ROOT = "sync_root"
         private const val KEY_DEVICE = "device_name"
         private const val KEY_API_BASE = "api_base"
 

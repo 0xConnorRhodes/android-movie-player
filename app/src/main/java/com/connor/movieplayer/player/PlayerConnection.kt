@@ -122,7 +122,7 @@ class PlayerConnection(
                     "isActive" to sync.isActive(uri),
                     "relpath" to (sync.relpath(uri) ?: "null"),
                     "syncEnabled" to a.settings.syncEnabled,
-                    "syncRoot" to (a.settings.syncRoot ?: "null"),
+                    "syncRoot" to (sync.syncRoot() ?: "null"),
                     "online" to sync.isOnline
                 )
             )

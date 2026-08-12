@@ -1,6 +1,5 @@
 package com.connor.movieplayer.ui
 
-import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -25,7 +24,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -44,13 +42,11 @@ import androidx.compose.ui.unit.dp
 import com.connor.movieplayer.App
 import com.connor.movieplayer.data.SettingsStore
 import com.connor.movieplayer.ui.theme.contentOn
-import java.net.URLDecoder
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(onBack: () -> Unit) {
     val settings = App.get().settings
-    val library = App.get().library
     val selected = settings.accentState.value
 
     Scaffold(
@@ -118,15 +114,14 @@ fun SettingsScreen(onBack: () -> Unit) {
             HorizontalDivider()
             Spacer(Modifier.height(24.dp))
 
-            PlaybackSyncSection(settings, library.roots())
+            PlaybackSyncSection(settings)
         }
     }
 }
 
 @Composable
-private fun PlaybackSyncSection(settings: SettingsStore, roots: List<String>) {
+private fun PlaybackSyncSection(settings: SettingsStore) {
     var enabled by settings.syncEnabledState
-    var root by settings.syncRootState
     var device by settings.deviceNameState
     var apiBase by settings.apiBaseState
     var showAdvanced by remember { mutableStateOf(false) }
@@ -158,36 +153,12 @@ private fun PlaybackSyncSection(settings: SettingsStore, roots: List<String>) {
 
     if (enabled) {
         Spacer(Modifier.height(16.dp))
-        Text("Sync folder", style = MaterialTheme.typography.titleSmall)
         Text(
-            "Pick the folder whose structure mirrors your video library " +
-                "(/server/videos). Files outside it stay local-only.",
+            "Sync folder is selected automatically (the granted folder that " +
+                "mirrors your video library).",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        Spacer(Modifier.height(8.dp))
-
-        if (roots.isEmpty()) {
-            Text(
-                "No folders added yet. Add one from the Folders tab first.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.error
-            )
-        } else {
-            roots.forEach { uri ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { root = if (root == uri) null else uri }
-                        .padding(vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    RadioButton(selected = root == uri, onClick = { root = if (root == uri) null else uri })
-                    Spacer(Modifier.size(8.dp))
-                    Text(friendlyRoot(uri))
-                }
-            }
-        }
 
         Spacer(Modifier.height(16.dp))
         OutlinedTextField(
@@ -216,19 +187,4 @@ private fun PlaybackSyncSection(settings: SettingsStore, roots: List<String>) {
             )
         }
     }
-}
-
-/** Best-effort human label for a SAF tree URI (e.g. "primary:Movies" -> "Movies"). */
-private fun friendlyRoot(uri: String): String {
-    val raw = try {
-        Uri.parse(uri).lastPathSegment ?: uri
-    } catch (_: Exception) {
-        uri
-    }
-    val decoded = try {
-        URLDecoder.decode(raw, "UTF-8")
-    } catch (_: Exception) {
-        raw
-    }
-    return decoded.substringAfterLast(':').ifEmpty { decoded }
 }

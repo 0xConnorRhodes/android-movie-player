@@ -49,15 +49,20 @@ class App : Application() {
         positions = PositionStore(this)
         recents = RecentStore(this)
         settings = SettingsStore(this)
-        if (settings.syncEnabled && settings.syncRoot == null) {
-            pickDefaultSyncRoot(library.roots())?.let { settings.setSyncRoot(it) }
-        }
         network = NetworkMonitor(this).also { it.register() }
+        // The sync root is auto-derived, never persisted: it's the granted
+        // folder that mirrors the video library (/server/videos) — the same
+        // folder we browse (defaultBrowseTarget). Resolved live so it stays
+        // locked to where the user actually browses/plays, can't drift out of
+        // sync with the browse root, and a folder granted mid-session (e.g. on
+        // first run) takes effect without a restart.
+        val browseRoot: () -> String? = { defaultBrowseTarget(library.roots())?.rootUri }
         sync = PlaybackSync(
             settings,
             PlaybackApi(settings.apiBase),
             PendingSyncStore(this),
             network,
+            browseRoot,
         )
         // Offline-first replay: deliver any positions queued while offline as
         // soon as there's a usable network (including right now, if online).
@@ -71,15 +76,15 @@ class App : Application() {
             val roots = library.roots().map { uri ->
                 "uri=$uri | treeId=${treeIdOf(uri)} | moviesRoot=${isMoviesRoot(uri)}"
             }
+            val root = browseRoot()
             it.event(
                 "app_start",
                 mapOf(
                     "rootCount" to roots.size,
                     "roots" to roots,
                     "syncEnabled" to settings.syncEnabled,
-                    "syncRoot" to (settings.syncRoot ?: "null"),
-                    "syncRootTreeId" to (settings.syncRoot?.let { u -> treeIdOf(u) }
-                        ?: "null"),
+                    "syncRoot" to (root ?: "null"),
+                    "syncRootTreeId" to (root?.let { u -> treeIdOf(u) } ?: "null"),
                     "online" to network.online.value,
                     "pending" to sync.pendingCount(),
                 ),
@@ -93,18 +98,5 @@ class App : Application() {
     companion object {
         private lateinit var instance: App
         fun get(): App = instance
-
-        private fun pickDefaultSyncRoot(roots: List<String>): String? {
-            // The sync root must be the granted folder that mirrors /server/videos
-            // — the same folder we browse (defaultBrowseTarget). Locking them
-            // together prevents the silent relpath-null failure mode where sync
-            // points at one granted folder (e.g. sync/movies) while the user
-            // browses/plays from another (Movies/vidsync): every relpath nulls
-            // and no progress ever reaches CouchDB. The old `contains("movie")`
-            // heuristic was order-dependent and picked sync/movies on some
-            // builds, persisting a wrong root the fixed pick never re-runs over.
-            defaultBrowseTarget(roots)?.rootUri
-                ?: roots.firstOrNull { isMoviesRoot(it) }
-        }
     }
 }

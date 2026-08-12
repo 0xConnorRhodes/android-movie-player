@@ -12,6 +12,7 @@ import com.connor.movieplayer.net.PlaybackApi
 import com.connor.movieplayer.net.Telemetry
 import com.connor.movieplayer.player.PlayerConnection
 import com.connor.movieplayer.sync.PlaybackSync
+import com.connor.movieplayer.ui.defaultBrowseTarget
 import com.connor.movieplayer.ui.isMoviesRoot
 import com.connor.movieplayer.ui.treeIdOf
 import kotlinx.coroutines.CoroutineScope
@@ -94,12 +95,16 @@ class App : Application() {
         fun get(): App = instance
 
         private fun pickDefaultSyncRoot(roots: List<String>): String? {
-            // Prefer the primary Movies root (primary:Movies) by full tree id
-            // so a folder like sync/movies isn't picked by its last segment.
-            return roots.firstOrNull { isMoviesRoot(it) }
-                ?: roots.firstOrNull {
-                    treeIdOf(it).contains("movie", ignoreCase = true)
-                }
+            // The sync root must be the granted folder that mirrors /server/videos
+            // — the same folder we browse (defaultBrowseTarget). Locking them
+            // together prevents the silent relpath-null failure mode where sync
+            // points at one granted folder (e.g. sync/movies) while the user
+            // browses/plays from another (Movies/vidsync): every relpath nulls
+            // and no progress ever reaches CouchDB. The old `contains("movie")`
+            // heuristic was order-dependent and picked sync/movies on some
+            // builds, persisting a wrong root the fixed pick never re-runs over.
+            defaultBrowseTarget(roots)?.rootUri
+                ?: roots.firstOrNull { isMoviesRoot(it) }
         }
     }
 }

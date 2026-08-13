@@ -83,6 +83,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.ui.PlayerView
 import com.connor.movieplayer.App
+import com.connor.movieplayer.PlayerConfig
 import com.connor.movieplayer.R
 import com.connor.movieplayer.data.MediaSupport
 import com.connor.movieplayer.player.seekInCurrentItem
@@ -134,7 +135,7 @@ fun PlayerScreen(
     var panY by remember { mutableFloatStateOf(0f) }
     // Double-tap zoom target. Updated whenever a pinch ends above 1x;
     // session-only (resets to DefaultDoubleTapZoom on process death).
-    var savedZoom by remember { mutableFloatStateOf(DefaultDoubleTapZoom) }
+    var savedZoom by remember { mutableFloatStateOf(PlayerConfig.DefaultDoubleTapZoom) }
     var playerView by remember { mutableStateOf<PlayerView?>(null) }
     // Bounds of the on-screen-display overlays, captured at layout time, so
     // taps that land on the frosted-glass chrome don't dismiss the controls —
@@ -228,7 +229,7 @@ fun PlayerScreen(
 
     LaunchedEffect(controlsVisible, isPlaying, dragging, interacting, locked, controlsActivity) {
         if (controlsVisible && isPlaying && !dragging && !interacting) {
-            delay(3000)
+            delay(PlayerConfig.ControlsAutoHideMs)
             controlsVisible = false
         }
     }
@@ -264,10 +265,13 @@ fun PlayerScreen(
                     val w = size.width.toFloat()
                     val h = size.height.toFloat()
                     val center = Offset(w / 2f, h / 2f)
-                    // Reserve the bottom 5% as a no-pan dead zone so the system
-                    // swipe-up-from-bottom gesture (reveal nav bar) doesn't also
-                    // drag the zoomed video.
-                    val deadZone = first.position.y >= h * 0.95f
+                    // Reserve the top and bottom edges as no-pan dead zones so
+                    // a system swipe (notifications from the top, nav bar from
+                    // the bottom) doesn't also drag the zoomed video.
+                    val dead = PlayerConfig.PanDeadZoneFraction
+                    val deadZone =
+                        first.position.y <= h * dead ||
+                            first.position.y >= h * (1f - dead)
                     var maxPointers = 1
                     var significantMove = false
                     var singleFingerPanned = false
@@ -289,7 +293,7 @@ fun PlayerScreen(
                     // Tap-and-hold toggles playback controls. Cancelled if the
                     // finger moves past slop or a second finger joins.
                     val longPressJob = scope.launch {
-                        delay(viewConfiguration.longPressTimeoutMillis.toLong())
+                        delay(PlayerConfig.ControlsLongPressMs)
                         if (!significantMove && maxPointers < 2) {
                             // Don't toggle from a hold that lands on the OSD
                             // chrome — only holds on the video toggle controls.
@@ -328,7 +332,7 @@ fun PlayerScreen(
                                 }
                                 val scaleFactor =
                                     (dist / prevDist).coerceIn(0.5f, 2.5f)
-                                val target = (zoom * scaleFactor).coerceIn(1f, MaxZoom)
+                                val target = (zoom * scaleFactor).coerceIn(1f, PlayerConfig.MaxZoom)
                                 if (target <= 1f) {
                                     zoom = 1f
                                     panX = 0f
@@ -431,7 +435,7 @@ fun PlayerScreen(
                             val v = velocity.calculateVelocity()
                             trace.releaseVelX = v.x
                             trace.releaseVelY = v.y
-                            if (hypot(v.x, v.y) > MinFlingSpeed) {
+                            if (hypot(v.x, v.y) > PlayerConfig.MinFlingSpeed) {
                                 trace.flung = true
                                 val maxX = ((zoom - 1f) * w / 2f).toInt()
                                 val maxY = ((zoom - 1f) * h / 2f).toInt()
@@ -486,7 +490,7 @@ fun PlayerScreen(
                         panX = 0f
                         panY = 0f
                     } else {
-                        val target = savedZoom.coerceIn(1.01f, MaxZoom)
+                        val target = savedZoom.coerceIn(1.01f, PlayerConfig.MaxZoom)
                         // Center the saved zoom on the tap point (same closed
                         // form as focal-point pinch, from Z=1/T=0):
                         //   T = (tap - C) * (1 - Z').
@@ -795,7 +799,7 @@ fun PlayerScreen(
                             onPress = {
                                 val job = scope.launch {
                                     holdProgress.snapTo(0f)
-                                    holdProgress.animateTo(1f, tween(HoldMs))
+                                    holdProgress.animateTo(1f, tween(PlayerConfig.UnlockHoldMs))
                                     locked = false
                                     controlsVisible = true
                                 }
@@ -822,11 +826,6 @@ fun PlayerScreen(
         }
     }
 }
-
-private const val HoldMs = 600
-private const val MaxZoom = 6f
-private const val MinFlingSpeed = 50f
-private const val DefaultDoubleTapZoom = 2.5f
 
 /**
  * Drives [OverScroller] (Android's native scroll / fling physics) to

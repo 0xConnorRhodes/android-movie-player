@@ -280,6 +280,13 @@ fun PlayerScreen(
                     var prevDist = 0f
                     var prevFocal = first.position
                     var singlePrev = first.position
+                    // Two-finger slop is measured from where the second finger
+                    // landed, not per-frame. Per-frame deltas on a 120Hz
+                    // display are often only a few pixels — well under
+                    // touchSlop — so a real pan would otherwise look like a
+                    // two-finger tap and toggle play/pause on lift.
+                    var twoFingerOriginFocal = Offset.Zero
+                    var twoFingerOriginDist = 0f
                     val velocity = VelocityTracker()
 
                     val trace = GestureTrace().apply {
@@ -322,11 +329,15 @@ fun PlayerScreen(
                             val b = active[1]
                             val dist = (a.position - b.position).getDistance()
                             val focal = (a.position + b.position) / 2f
-                            if (!transitioned && prevDist > 1f) {
-                                val movedNow =
-                                    (focal - prevFocal).getDistance() +
-                                        abs(dist - prevDist)
-                                if (movedNow > viewConfiguration.touchSlop) {
+                            if (transitioned) {
+                                twoFingerOriginFocal = focal
+                                twoFingerOriginDist = dist
+                            } else if (prevDist > 1f) {
+                                val traveled =
+                                    (focal - twoFingerOriginFocal).getDistance() +
+                                        abs(dist - twoFingerOriginDist)
+                                trace.twoFingerTravel = traveled
+                                if (traveled > viewConfiguration.touchSlop) {
                                     significantMove = true
                                     longPressJob.cancel()
                                 }
@@ -465,6 +476,8 @@ fun PlayerScreen(
 
                     // No significant movement -> it's a tap / long-press.
                     if (maxPointers >= 2) {
+                        trace.type = "twoFingerTap"
+                        telemetry.event("gesture", trace.toPayload())
                         c?.togglePlayPause()
                         return@awaitEachGesture
                     }
@@ -879,6 +892,11 @@ private class GestureTrace {
     var flingEndX = 0f
     var flingEndY = 0f
     var flingDurationMs = 0L
+    // Cumulative two-finger travel from the second-finger-down origin
+    // (focal displacement + pinch-span change). Used to tell a pan/pinch
+    // from a two-finger tap; a spike here on type=twoFingerTap means the
+    // slop check failed to classify a real pan.
+    var twoFingerTravel = 0f
     private val notes = ArrayList<String>()
     private val frames = ArrayList<FloatArray>()
     private var lastSampleT = 0L
@@ -934,6 +952,7 @@ private class GestureTrace {
         put("flung", flung)
         put("flingEndPan", listOf(flingEndX, flingEndY))
         put("flingDurationMs", flingDurationMs)
+        put("twoFingerTravel", twoFingerTravel)
         put(
             "frames",
             frames.map { listOf(it[0], it[1], it[2], it[3], it[4], it[5], it[6]) }

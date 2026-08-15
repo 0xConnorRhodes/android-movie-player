@@ -256,16 +256,17 @@ class PlayerConnection(
         if (uri.isEmpty()) return
         val pos = c.currentPosition.coerceAtLeast(0L)
         val speed = c.playbackParameters.speed
-        positions.set(uri, pos)
-        positions.setSpeed(uri, speed)
+        val dur = c.duration.coerceAtLeast(0L)
         // Debounced server push: no more often than PUSH_INTERVAL_MS, and not
         // at all while a reconcile is in flight (avoids clobbering a newer
         // server position with a stale local one right after open).
         val now = SystemClock.elapsedRealtime()
-        if (sync.isActive(uri) && reconcilingUri != uri && now - lastPushAt > PUSH_INTERVAL_MS) {
-            lastPushAt = now
-            val dur = c.duration.coerceAtLeast(0L)
-            scope.launch { sync.push(uri, pos, speed, dur, finished = false) }
+        val shouldPush = sync.isActive(uri) && reconcilingUri != uri && now - lastPushAt > PUSH_INTERVAL_MS
+        if (shouldPush) lastPushAt = now
+        scope.launch(Dispatchers.IO) {
+            positions.set(uri, pos)
+            positions.setSpeed(uri, speed)
+            if (shouldPush) sync.push(uri, pos, speed, dur, finished = false)
         }
     }
 
@@ -277,12 +278,13 @@ class PlayerConnection(
         val pos = c.currentPosition.coerceAtLeast(0L)
         val speed = c.playbackParameters.speed
         val dur = c.duration.coerceAtLeast(0L)
-        positions.set(uri, pos)
-        positions.setSpeed(uri, speed)
-        if (!sync.isActive(uri)) return
-        if (reconcilingUri == uri) return  // suppressed during reconcile
-        lastPushAt = SystemClock.elapsedRealtime()
-        scope.launch {
+        val active = sync.isActive(uri)
+        val reconciling = reconcilingUri == uri
+        if (active && !reconciling) lastPushAt = SystemClock.elapsedRealtime()
+        scope.launch(Dispatchers.IO) {
+            positions.set(uri, pos)
+            positions.setSpeed(uri, speed)
+            if (!active || reconciling) return@launch
             sync.push(uri, pos, speed, dur, finished)
             val kind = if (finished) "stop" else "pause"
             if (pos > 1000 || finished) sync.pushHistory(uri, pos, kind)

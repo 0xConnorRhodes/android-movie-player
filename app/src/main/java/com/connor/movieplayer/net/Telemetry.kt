@@ -1,82 +1,216 @@
 package com.connor.movieplayer.net
 
+import android.content.Context
+import android.util.Log
 import com.connor.movieplayer.BuildConfig
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import okhttp3.Credentials
+import okhttp3.Dispatcher
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 import java.security.SecureRandom
 import java.time.Instant
+import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Best-effort telemetry into a dedicated CouchDB database
- * (`telemetry-movie_player_android`), separate from the playback DB. Fire-and-
- * forget on a private IO scope with short timeouts so it can never affect the
- * UI or playback. Added to diagnose which SAF folder the user grants and why
- * it isn't matching primary:Movies.
+ * Best-effort telemetry + crash reporting into `telemetry-movie_player_android`.
+ *
+ * [event] only enqueues on the caller — including the pinch/pan gesture path —
+ * so JSON + CouchDB `_bulk_docs` never run on the UI thread or steal
+ * Dispatchers.IO from playback sync.
  */
-class Telemetry {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+class Telemetry(context: Context) {
+    private val scope = CoroutineScope(SupervisorJob() + dispatcher)
     private val rng = SecureRandom()
+    private val queue = ConcurrentLinkedQueue<PendingEvent>()
+    private val wake = Channel<Unit>(Channel.CONFLATED)
+    private val workerStarted = AtomicBoolean(false)
 
     private val endpoint = "${BuildConfig.COUCH_URL.trimEnd('/')}/$DB_NAME"
     private val auth = Credentials.basic(BuildConfig.COUCH_USER, BuildConfig.COUCH_PASSWORD)
     private val device: String = android.os.Build.MODEL ?: "android-device"
     private val session: String = newId()
+    private val filesDir: File = context.applicationContext.filesDir
+    private val sourceHash: String = BuildConfig.SOURCE_HASH
 
     private val client by lazy {
         OkHttpClient.Builder()
             .connectTimeout(4, TimeUnit.SECONDS)
             .readTimeout(6, TimeUnit.SECONDS)
             .writeTimeout(6, TimeUnit.SECONDS)
+            .dispatcher(
+                Dispatcher().apply {
+                    maxRequests = 2
+                    maxRequestsPerHost = 2
+                },
+            )
             .build()
     }
 
-    /** Create the DB if missing (idempotent; 412 if it already exists). */
+    init {
+        startWorker()
+    }
+
     fun ensureDb() {
+        scope.launch { ensureDbBlocking() }
+    }
+
+    fun event(type: String, payload: Map<String, Any?> = emptyMap()) {
+        queue.add(
+            PendingEvent(
+                type = type,
+                payload = if (payload.isEmpty()) emptyMap() else HashMap(payload),
+                ts = Instant.now().toString(),
+            ),
+        )
+        wake.trySend(Unit)
+    }
+
+    fun reportCrash(thread: Thread, throwable: Throwable) {
+        val payload = JSONObject().apply {
+            put("thread", thread.name)
+            put("exception", throwable.javaClass.name)
+            put("message", throwable.message ?: "")
+            put("stack", throwable.stackTraceToString())
+        }
+        val doc = baseDoc("crash", Instant.now().toString(), payload).apply {
+            put("_id", "crash-${System.currentTimeMillis()}-${newId()}")
+        }
+        runCatching {
+            val f = File(filesDir, CRASH_FILE)
+            f.parentFile?.mkdirs()
+            f.writeText(doc.toString())
+        }
+        val id = doc.optString("_id")
+        runCatching { putDoc("$endpoint/${enc(id)}", doc) }
+        Log.e(TAG, "crash on ${thread.name}: $throwable")
+    }
+
+    fun flushPendingCrash() {
         scope.launch {
-            try {
-                val req = Request.Builder().url(endpoint)
-                    .header("Authorization", auth)
-                    .put(EMPTY_BODY.toRequestBody(JSON))
-                    .build()
-                client.newCall(req).execute().close()
-            } catch (_: Exception) {
+            val f = File(filesDir, CRASH_FILE)
+            if (!f.exists()) return@launch
+            runCatching {
+                val doc = JSONObject(f.readText())
+                val id = doc.optString("_id", "crash-${newId()}")
+                putDoc("$endpoint/${enc(id)}", doc)
+            }
+            runCatching { f.delete() }
+        }
+    }
+
+    private fun startWorker() {
+        if (!workerStarted.compareAndSet(false, true)) return
+        scope.launch {
+            for (signal in wake) {
+                delay(COALESCE_MS)
+                flushQueue()
             }
         }
     }
 
-    /** Fire-and-forget event; one JSON document per call. */
-    fun event(type: String, payload: Map<String, Any?> = emptyMap()) {
-        scope.launch { post(endpoint, baseDoc(type, payload)) }
+    private fun flushQueue() {
+        while (true) {
+            val batch = ArrayList<PendingEvent>(MAX_BATCH)
+            while (batch.size < MAX_BATCH) {
+                val next = queue.poll() ?: break
+                batch.add(next)
+            }
+            if (batch.isEmpty()) return
+            if (!postBulk(batch)) {
+                for (e in batch) post(docFrom(e))
+            }
+        }
     }
 
-    private fun baseDoc(type: String, payload: Map<String, Any?>): JSONObject {
+    private fun ensureDbBlocking() {
+        runCatching {
+            val req = Request.Builder().url(endpoint)
+                .header("Authorization", auth)
+                .put(EMPTY_BODY.toRequestBody(JSON))
+                .build()
+            client.newCall(req).execute().close()
+        }
+    }
+
+    private fun docFrom(event: PendingEvent): JSONObject =
+        baseDoc(event.type, event.ts, toJson(event.payload).takeIf { event.payload.isNotEmpty() })
+
+    private fun baseDoc(type: String, ts: String, payloadJson: JSONObject?): JSONObject {
         val doc = JSONObject()
         doc.put("type", type)
         doc.put("device", device)
         doc.put("session", session)
-        doc.put("ts", Instant.now().toString())
-        if (payload.isNotEmpty()) doc.put("payload", JSONObject(payload))
+        doc.put("ts", ts)
+        doc.put("source_hash", sourceHash)
+        if (payloadJson != null) doc.put("payload", payloadJson)
         return doc
     }
 
-    private fun post(url: String, doc: JSONObject) {
-        try {
+    private fun toJson(map: Map<String, Any?>): JSONObject {
+        val o = JSONObject()
+        for ((k, v) in map) {
+            when (v) {
+                null -> {}
+                is Map<*, *> -> @Suppress("UNCHECKED_CAST") o.put(k, toJson(v as Map<String, Any?>))
+                is List<*> -> o.put(k, JSONArray(v))
+                is Number, is Boolean, is String -> o.put(k, v)
+                else -> o.put(k, v.toString())
+            }
+        }
+        return o
+    }
+
+    private fun postBulk(batch: List<PendingEvent>): Boolean {
+        val docs = JSONArray()
+        for (e in batch) docs.put(docFrom(e))
+        val body = JSONObject().put("docs", docs)
+        var code = httpPost("$endpoint/_bulk_docs", body) ?: return false
+        if (code == 404) {
+            ensureDbBlocking()
+            code = httpPost("$endpoint/_bulk_docs", body) ?: return false
+        }
+        return code in 200..299
+    }
+
+    private fun post(doc: JSONObject) {
+        var code = httpPost(endpoint, doc) ?: return
+        if (code == 404) {
+            ensureDbBlocking()
+            httpPost(endpoint, doc)
+        }
+    }
+
+    private fun httpPost(url: String, doc: JSONObject): Int? = runCatching {
+        val req = Request.Builder().url(url)
+            .header("Authorization", auth)
+            .header("Content-Type", "application/json; charset=utf-8")
+            .post(doc.toString().toRequestBody(JSON))
+            .build()
+        client.newCall(req).execute().use { it.code }
+    }.getOrNull()
+
+    private fun putDoc(url: String, doc: JSONObject) {
+        runCatching {
             val req = Request.Builder().url(url)
                 .header("Authorization", auth)
                 .header("Content-Type", "application/json; charset=utf-8")
-                .post(doc.toString().toRequestBody(JSON))
+                .put(doc.toString().toRequestBody(JSON))
                 .build()
             client.newCall(req).execute().close()
-        } catch (_: Exception) {
         }
     }
 
@@ -86,9 +220,27 @@ class Telemetry {
         return bytes.joinToString("") { "%02x".format(it) }
     }
 
+    private fun enc(s: String) = java.net.URLEncoder.encode(s, "UTF-8")
+
+    private data class PendingEvent(
+        val type: String,
+        val payload: Map<String, Any?>,
+        val ts: String,
+    )
+
     private companion object {
+        const val TAG = "Telemetry"
         const val DB_NAME = "telemetry-movie_player_android"
+        const val CRASH_FILE = "last_crash.json"
+        const val COALESCE_MS = 75L
+        const val MAX_BATCH = 64
         const val EMPTY_BODY = ""
         val JSON = "application/json; charset=utf-8".toMediaType()
+        val dispatcher = Executors.newSingleThreadExecutor { r ->
+            Thread(r, "telemetry").apply {
+                isDaemon = true
+                priority = Thread.NORM_PRIORITY - 1
+            }
+        }.asCoroutineDispatcher()
     }
 }

@@ -901,8 +901,8 @@ private fun fmt(f: Float): String =
 /**
  * Lightweight per-gesture accumulator. One of these is serialized into a single
  * telemetry document when a gesture ends, so high-frequency pointer motion is
- * never posted frame-by-frame — only one fire-and-forget doc per gesture,
- * dispatched on the IO scope in [Telemetry].
+ * never posted frame-by-frame — only one enqueue per gesture. [Telemetry]
+ * batches the CouchDB POST off the UI thread.
  */
 private class GestureTrace {
     var type = ""

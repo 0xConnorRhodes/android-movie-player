@@ -71,8 +71,9 @@ class App : Application() {
                 if (online) sync.flush()
             }
         }
-        telemetry = Telemetry().also {
+        telemetry = Telemetry(this).also {
             it.ensureDb()
+            it.flushPendingCrash()
             val roots = library.roots().map { uri ->
                 "uri=$uri | treeId=${treeIdOf(uri)} | moviesRoot=${isMoviesRoot(uri)}"
             }
@@ -90,9 +91,18 @@ class App : Application() {
                 ),
             )
         }
+        installCrashHandler()
         recentsRepo = RecentsRepository(this, recents, positions, sync)
         player = PlayerConnection(this, positions, recents, sync)
         player.connect()
+    }
+
+    private fun installCrashHandler() {
+        val previous = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
+            runCatching { telemetry.reportCrash(thread, throwable) }
+            previous?.uncaughtException(thread, throwable)
+        }
     }
 
     companion object {

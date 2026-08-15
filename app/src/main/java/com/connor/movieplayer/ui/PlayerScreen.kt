@@ -20,7 +20,6 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
@@ -38,6 +37,8 @@ import androidx.compose.material.icons.filled.BrightnessHigh
 import androidx.compose.material.icons.filled.Forward30
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Replay30
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material3.Icon
@@ -139,9 +140,11 @@ fun PlayerScreen(
     var playerView by remember { mutableStateOf<PlayerView?>(null) }
     // Bounds of the on-screen-display overlays, captured at layout time, so
     // taps that land on the frosted-glass chrome don't dismiss the controls —
-    // only taps on the video itself dismiss them.
-    var topBarBounds by remember { mutableStateOf<Rect?>(null) }
-    var bottomBarBounds by remember { mutableStateOf<Rect?>(null) }
+    // only taps on the video itself dismiss them. Held in a plain object (not
+    // snapshot state) so the long-running pointerInput coroutine always sees
+    // the latest rect — including the extra height when the speed/brightness
+    // sliders expand. Snapshot state inside pointerInput can stay stale.
+    val osdHits = remember { OsdHitRects() }
 
     val context = LocalContext.current
     // Native over-scroll driver for inertial panning (same physics Android
@@ -304,9 +307,7 @@ fun PlayerScreen(
                         if (!significantMove && maxPointers < 2) {
                             // Don't toggle from a hold that lands on the OSD
                             // chrome — only holds on the video toggle controls.
-                            val overOsd =
-                                topBarBounds?.contains(first.position) == true ||
-                                    bottomBarBounds?.contains(first.position) == true
+                            val overOsd = osdHits.contains(first.position)
                             if (overOsd) return@launch
                             longPressFired = true
                             controlsVisible = !controlsVisible
@@ -489,9 +490,7 @@ fun PlayerScreen(
                     // auto-hide timer. Zoom toggle only fires when the controls
                     // are already hidden.
                     if (controlsVisible) {
-                        val overOsd =
-                            topBarBounds?.contains(first.position) == true ||
-                                bottomBarBounds?.contains(first.position) == true
+                        val overOsd = osdHits.contains(first.position)
                         if (overOsd) controlsActivity++
                         else controlsVisible = false
                         return@awaitEachGesture
@@ -538,7 +537,10 @@ fun PlayerScreen(
                     .fillMaxWidth()
                     .background(Color(0x88000000))
                     .windowInsetsPadding(WindowInsets.displayCutout)
-                    .onGloballyPositioned { topBarBounds = it.boundsInRoot() }
+                    .onGloballyPositioned { osdHits.top = it.boundsInRoot() }
+                    .pointerInput(Unit) {
+                        detectTapGestures { controlsActivity++ }
+                    }
                     .padding(horizontal = 4.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -571,7 +573,14 @@ fun PlayerScreen(
                     .fillMaxWidth()
                     .background(Color(0x88000000))
                     .windowInsetsPadding(WindowInsets.navigationBars)
-                    .onGloballyPositioned { bottomBarBounds = it.boundsInRoot() }
+                    .onGloballyPositioned { osdHits.bottom = it.boundsInRoot() }
+                    // Consume taps on the frosted chrome (including the area
+                    // behind the speed/brightness sliders) so they refresh the
+                    // auto-hide timer instead of falling through to the video
+                    // tap handler and dismissing the OSD.
+                    .pointerInput(Unit) {
+                        detectTapGestures { controlsActivity++ }
+                    }
                     .padding(horizontal = 16.dp, vertical = 12.dp)
             ) {
                 AnimatedVisibility(visible = brightnessExpanded) {
@@ -691,7 +700,14 @@ fun PlayerScreen(
                         IconButton(onClick = { controlsActivity++; c?.seekBack() }) {
                             Icon(Icons.Filled.Replay30, contentDescription = "Back 30s", tint = Color.White)
                         }
-                        Spacer(Modifier.size(48.dp))
+                        IconButton(onClick = { controlsActivity++; c?.togglePlayPause() }) {
+                            Icon(
+                                imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                                contentDescription = if (isPlaying) "Pause" else "Play",
+                                tint = Color.White,
+                                modifier = Modifier.size(36.dp)
+                            )
+                        }
                         IconButton(onClick = { controlsActivity++; c?.seekForward() }) {
                             Icon(Icons.Filled.Forward30, contentDescription = "Forward 30s", tint = Color.White)
                         }
@@ -766,27 +782,25 @@ fun PlayerScreen(
                                 modifier = Modifier.size(27.dp)
                             )
                         }
-                    }
-
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(50))
-                            .background(Color(0x33FFFFFF))
-                            .clickable {
-                                controlsActivity++
-                                speedExpanded = !speedExpanded
-                                if (speedExpanded) brightnessExpanded = false
-                            }
-                            .padding(horizontal = 12.dp, vertical = 6.dp)
-                            .align(Alignment.CenterEnd),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(Icons.Filled.Speed, contentDescription = "Speed", tint = Color.White, modifier = Modifier.size(18.dp))
-                        Text(
-                            MediaSupport.speedLabel(speed),
-                            color = Color.White,
-                            modifier = Modifier.padding(start = 4.dp)
-                        )
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(Color(0x33FFFFFF))
+                                .clickable {
+                                    controlsActivity++
+                                    speedExpanded = !speedExpanded
+                                    if (speedExpanded) brightnessExpanded = false
+                                }
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Filled.Speed, contentDescription = "Speed", tint = Color.White, modifier = Modifier.size(18.dp))
+                            Text(
+                                MediaSupport.speedLabel(speed),
+                                color = Color.White,
+                                modifier = Modifier.padding(start = 4.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -838,6 +852,19 @@ fun PlayerScreen(
             }
         }
     }
+}
+
+/**
+ * Layout rects for the player OSD chrome. Plain vars (not snapshot state) so a
+ * long-running [androidx.compose.ui.input.pointer.pointerInput] coroutine can
+ * read the current overlay size — including when the speed/brightness sliders
+ * expand the bottom bar.
+ */
+private class OsdHitRects {
+    var top: Rect? = null
+    var bottom: Rect? = null
+    fun contains(p: Offset): Boolean =
+        top?.contains(p) == true || bottom?.contains(p) == true
 }
 
 /**

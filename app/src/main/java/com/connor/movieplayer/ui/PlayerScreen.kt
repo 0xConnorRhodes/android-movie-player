@@ -2,6 +2,7 @@ package com.connor.movieplayer.ui
 
 import android.app.Activity
 import android.content.pm.ActivityInfo
+import android.content.res.Configuration
 import android.os.SystemClock
 import android.provider.Settings
 import android.view.LayoutInflater
@@ -73,6 +74,7 @@ import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
@@ -147,6 +149,8 @@ fun PlayerScreen(
     val osdHits = remember { OsdHitRects() }
 
     val context = LocalContext.current
+    val landscape =
+        LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     // Native over-scroll driver for inertial panning (same physics Android
     // uses for lists / scroll views), ticked per display frame from a coroutine.
     val flingScroller = remember { OverScroller(context) }
@@ -694,7 +698,9 @@ fun PlayerScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(top = 4.dp),
-                    contentAlignment = Alignment.Center
+                    // Portrait is too narrow for centered skip/play on top of
+                    // the left-side chrome (history/lock/brightness/speed).
+                    contentAlignment = if (landscape) Alignment.Center else Alignment.CenterEnd
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onClick = { controlsActivity++; c?.seekBack() }) {

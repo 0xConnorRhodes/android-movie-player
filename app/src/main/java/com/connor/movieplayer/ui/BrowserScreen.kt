@@ -75,12 +75,28 @@ fun FolderBrowser(
         screen,
         refreshKey,
     ) {
-        value = withContext(Dispatchers.IO) {
-            resolveFolder(context, screen)?.let { doc ->
-                folderRef = doc
-                FolderListing.list(doc)
-            }
+        val started = android.os.SystemClock.elapsedRealtime()
+        val (resolved, items) = withContext(Dispatchers.IO) {
+            val doc = resolveFolder(context, screen)
+            val list = runCatching {
+                doc?.let {
+                    FolderListing.list(context, Uri.parse(screen.rootUri), it)
+                }
+            }.getOrDefault(emptyList())
+            doc to (list ?: emptyList())
         }
+        folderRef = resolved
+        App.get().telemetry.event(
+            "folder_open",
+            mapOf(
+                "folder" to screen.displayName,
+                "path" to screen.childPath.joinToString("/"),
+                "resolved" to (resolved != null),
+                "childCount" to items.size,
+                "ms" to (android.os.SystemClock.elapsedRealtime() - started),
+            ),
+        )
+        value = items
     }
 
     var pendingDelete by remember { mutableStateOf<String?>(null) }

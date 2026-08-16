@@ -41,24 +41,58 @@ sealed class BrowseItem {
     ) : BrowseItem()
 }
 
+/**
+ * Lists a SAF folder in a single [ContentResolver.query].
+ *
+ * [DocumentFile.listFiles] returns only document ids — every later attribute
+ * access (`exists`, `canRead`, `name`, `isDirectory`, `isFile`, `length`,
+ * `lastModified`) is its own content-provider IPC. A show folder with dozens
+ * of videos (lil_bill has ~50, many of them in-progress `.part` downloads)
+ * therefore costs hundreds of round-trips and the Folders tab sits on its
+ * spinner until the walk finishes — or forever, if a probe stalls. Projecting
+ * all columns we need collapses that to one query per folder. Same discipline
+ * as [listMediaRecursive].
+ */
 object FolderListing {
-    fun list(folder: DocumentFile): List<BrowseItem> {
-        val children = folder.listFiles().filter { it.exists() && it.canRead() && it.name != null }
-        val dirs = children.filter { it.isDirectory }
-            .map { BrowseItem.Dir(it.name!!) }
-            .sortedBy { it.name.lowercase() }
-        val files = children.filter { it.isFile && MediaSupport.isMedia(it.name!!) }
-            .map {
-                BrowseItem.Media(
-                    name = it.name!!,
-                    uri = it.uri.toString(),
-                    isVideo = MediaSupport.isVideo(it.name!!),
-                    size = it.length(),
-                    lastModified = it.lastModified()
-                )
+    /**
+     * Immediate children of [folder] (dirs + media files). [treeUri] is the
+     * SAF grant; [folder] may be that tree or a descendant.
+     */
+    fun list(context: Context, treeUri: Uri, folder: DocumentFile): List<BrowseItem> {
+        val resolver = context.contentResolver
+        val parent = folderDocumentId(folder.uri) ?: return emptyList()
+        val childrenUri =
+            DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parent)
+        val dirs = ArrayList<BrowseItem.Dir>()
+        val files = ArrayList<BrowseItem.Media>()
+        runCatching {
+            resolver.query(childrenUri, PROJECTION, null, null, null)
+        }.getOrNull()?.use { c ->
+            val iId = c.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+            val iName = c.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+            val iMime = c.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_MIME_TYPE)
+            val iMod = c.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_LAST_MODIFIED)
+            val iSize = c.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_SIZE)
+            while (c.moveToNext()) {
+                val id = c.getString(iId) ?: continue
+                val name = c.getString(iName) ?: continue
+                if (name.startsWith(".")) continue
+                val mime = c.getString(iMime)
+                if (mime == DocumentsContract.Document.MIME_TYPE_DIR) {
+                    dirs += BrowseItem.Dir(name)
+                } else if (MediaSupport.isMedia(name)) {
+                    files += BrowseItem.Media(
+                        name = name,
+                        uri = DocumentsContract.buildDocumentUriUsingTree(treeUri, id).toString(),
+                        isVideo = MediaSupport.isVideo(name),
+                        size = if (c.isNull(iSize)) 0L else c.getLong(iSize),
+                        lastModified = if (c.isNull(iMod)) 0L else c.getLong(iMod),
+                    )
+                }
             }
-            .sortedBy { it.name.lowercase() }
-        return dirs + files
+        }
+        return dirs.sortedBy { it.name.lowercase() } +
+            files.sortedBy { it.name.lowercase() }
     }
 
     /**
@@ -100,6 +134,7 @@ object FolderListing {
                 while (c.moveToNext()) {
                     val id = c.getString(0) ?: continue
                     val name = c.getString(1) ?: continue
+                    if (name.startsWith(".")) continue
                     val mime = c.getString(2)
                     val lm = if (c.isNull(3)) 0L else c.getLong(3)
                     val size = if (c.isNull(4)) 0L else c.getLong(4)

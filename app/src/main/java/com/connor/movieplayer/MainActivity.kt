@@ -15,6 +15,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.activity.compose.BackHandler
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.core.content.ContextCompat
 import com.connor.movieplayer.ui.HomeScreen
 import com.connor.movieplayer.ui.PlayerScreen
@@ -55,20 +56,26 @@ private fun AppRoot() {
     // Home owns the Recents ↔ Folders pager; Player / Settings push on top.
     val backStack = remember { mutableStateListOf<Screen>(Screen.Home) }
     val current = backStack.last()
+    // Keeps Home's saveable state (selected tab, open folder path) alive
+    // while Player/Settings unmounts it, so back returns exactly where the
+    // user was instead of resetting to the Recents tab.
+    val stateHolder = rememberSaveableStateHolder()
 
     BackHandler(enabled = backStack.size > 1) { backStack.removeAt(backStack.lastIndex) }
 
     when (val screen = current) {
-        is Screen.Home -> HomeScreen(
-            onPlay = { uri, title ->
-                App.get().player.play(uri, title)
-                backStack.add(Screen.Player(uri, title))
-            },
-            onShowPlayer = {
-                currentItem()?.let { (uri, title) -> backStack.add(Screen.Player(uri, title)) }
-            },
-            onOpenSettings = { backStack.add(Screen.Settings) }
-        )
+        is Screen.Home -> stateHolder.SaveableStateProvider("home") {
+            HomeScreen(
+                onPlay = { uri, title ->
+                    App.get().player.play(uri, title)
+                    backStack.add(Screen.Player(uri, title))
+                },
+                onShowPlayer = {
+                    currentItem()?.let { (uri, title) -> backStack.add(Screen.Player(uri, title)) }
+                },
+                onOpenSettings = { backStack.add(Screen.Settings) }
+            )
+        }
 
         is Screen.Player -> PlayerScreen(
             title = screen.title,

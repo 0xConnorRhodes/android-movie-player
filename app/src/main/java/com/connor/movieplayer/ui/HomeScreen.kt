@@ -56,6 +56,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -112,18 +114,18 @@ fun HomeScreen(
         }
     }
 
-    // Whenever Home becomes visible again (e.g. backing out of the player),
-    // land on the Recents page so it's the default view.
-    LifecycleResumeEffect(Unit) {
-        scope.launch { pagerState.scrollToPage(0) }
-        onPauseOrDispose { }
-    }
-
     val roots = remember(rootsVersion) { library.roots() }
     val browseRoot = remember(roots) { defaultBrowseTarget(roots) }
-    // Kept on Home (not inside the pager page) so descending into a subfolder
-    // survives swiping away to Recents and back. Reset when the grant changes.
-    var folderChildPath by remember(browseRoot?.rootUri, browseRoot?.rootName) {
+
+    // Saveable so the open folder survives Home leaving composition (it's
+    // unmounted while Player/Settings is on top) — backing out of the player
+    // returns to the exact folder the user was browsing. Reset when the grant
+    // changes.
+    var folderChildPath by rememberSaveable(
+        browseRoot?.rootUri,
+        browseRoot?.rootName,
+        stateSaver = listSaver<List<String>, String>(save = { it }, restore = { it }),
+    ) {
         mutableStateOf(browseRoot?.childPath.orEmpty())
     }
 

@@ -85,7 +85,15 @@ class PositionStore(context: Context) {
 
     fun lastSyncPos(uri: String): Long = prefs.getLong(syncPosKey(uri), 0L)
 
+    /**
+     * Record the newest state known to be on the server for [uri] — whether we
+     * just pushed it or just pulled it. Monotonic in [updatedAtIso] so
+     * concurrent push/pull completions can't record a stale value and make the
+     * next reconcile mistake an older doc for a newer remote position.
+     */
     fun setLastSync(uri: String, positionMs: Long, updatedAtIso: String) {
+        val prev = prefs.getString(syncAtKey(uri), null)
+        if (!prev.isNullOrEmpty() && updatedAtIso < prev) return
         prefs.edit {
             putString(syncAtKey(uri), updatedAtIso)
             putLong(syncPosKey(uri), positionMs)

@@ -266,7 +266,14 @@ class PlayerConnection(
         scope.launch(Dispatchers.IO) {
             positions.set(uri, pos)
             positions.setSpeed(uri, speed)
-            if (shouldPush) sync.push(uri, pos, speed, dur, finished = false)
+            val at = sync.push(uri, pos, speed, dur, finished = false)
+            if (at != null) {
+                // Record the state we just wrote so the next reconcile doesn't
+                // mistake our own push for a newer remote position and seek
+                // back to it (this is how an offline session's progress used
+                // to get clobbered on the next play).
+                positions.setLastSync(uri, pos, at)
+            }
         }
     }
 
@@ -285,7 +292,8 @@ class PlayerConnection(
             positions.set(uri, pos)
             positions.setSpeed(uri, speed)
             if (!active || reconciling) return@launch
-            sync.push(uri, pos, speed, dur, finished)
+            val at = sync.push(uri, pos, speed, dur, finished)
+            if (at != null) positions.setLastSync(uri, pos, at)
             val kind = if (finished) "stop" else "pause"
             if (pos > 1000 || finished) sync.pushHistory(uri, pos, kind)
         }

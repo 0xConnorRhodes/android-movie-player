@@ -61,6 +61,7 @@ class App : Application() {
             settings,
             PlaybackApi(settings.apiBase),
             PendingSyncStore(this),
+            positions,
             network,
             browseRoot,
         )

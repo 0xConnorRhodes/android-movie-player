@@ -107,6 +107,12 @@ class PlaybackApi(baseOverride: String? = null) {
         }
     }
 
+    /**
+     * PUT playback state. Returns the [updatedAt] timestamp the doc was written
+     * with (success), or null on any failure. Callers record it as their
+     * lastSync so a later reconcile can tell "server moved because I pushed"
+     * apart from "another device pushed".
+     */
     suspend fun put(
         relpath: String,
         positionMs: Long,
@@ -114,10 +120,10 @@ class PlaybackApi(baseOverride: String? = null) {
         durationMs: Long,
         device: String,
         finished: Boolean
-    ): Boolean = withContext(Dispatchers.IO) {
+    ): String? = withContext(Dispatchers.IO) {
         try {
             val rp = relpath.trim().trim('/')
-            if (rp.isEmpty()) return@withContext false
+            if (rp.isEmpty()) return@withContext null
             val now = Instant.now().toString()
 
             val existing = findByRelpath(rp)
@@ -137,7 +143,7 @@ class PlaybackApi(baseOverride: String? = null) {
                     .header("Content-Type", "application/json")
                     .put(existing.toString().toRequestBody(JSON))
                     .build()
-                client.newCall(req).execute().use { it.isSuccessful }
+                client.newCall(req).execute().use { if (it.isSuccessful) now else null }
             } else {
                 val doc = JSONObject().apply {
                     put("relpath", rp)
@@ -155,10 +161,10 @@ class PlaybackApi(baseOverride: String? = null) {
                     .header("Content-Type", "application/json")
                     .post(doc.toString().toRequestBody(JSON))
                     .build()
-                client.newCall(req).execute().use { it.isSuccessful }
+                client.newCall(req).execute().use { if (it.isSuccessful) now else null }
             }
         } catch (_: Exception) {
-            false
+            null
         }
     }
 

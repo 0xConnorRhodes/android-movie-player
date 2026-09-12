@@ -3,6 +3,7 @@ package com.connor.movieplayer.sync
 import com.connor.movieplayer.App
 import com.connor.movieplayer.data.PendingPush
 import com.connor.movieplayer.data.PendingSyncStore
+import com.connor.movieplayer.data.PositionStore
 import com.connor.movieplayer.data.Relpath
 import com.connor.movieplayer.data.SettingsStore
 import com.connor.movieplayer.net.NetworkMonitor
@@ -26,6 +27,7 @@ class PlaybackSync(
     private val settings: SettingsStore,
     private val api: PlaybackApi,
     private val pending: PendingSyncStore,
+    private val positions: PositionStore,
     private val network: NetworkMonitor,
     /** Resolves the current sync-root tree uri — the granted folder that
      *  mirrors the video library (/server/videos), i.e. the browse target.
@@ -85,6 +87,11 @@ class PlaybackSync(
      * is never lost, then — only while online — attempts the immediate put and
      * clears the pending entry on success. While offline the call returns at
      * once and [flush] delivers the position later.
+     *
+     * Returns the updatedAt the server doc was written with, or null when
+     * offline / failed / sync-ineligible. Callers feed it to
+     * [PositionStore.setLastSync] so reconcile won't mistake this device's own
+     * push for a newer remote position.
      */
     suspend fun push(
         uri: String,
@@ -92,13 +99,14 @@ class PlaybackSync(
         speed: Float,
         durationMs: Long,
         finished: Boolean
-    ) {
-        val rp = relpath(uri) ?: return
+    ): String? {
+        val rp = relpath(uri) ?: return null
         pending.enqueue(
             PendingPush(rp, positionMs, speed, durationMs, settings.deviceName, finished)
         )
-        if (!isOnline) return
-        if (api.put(rp, positionMs, speed, durationMs, settings.deviceName, finished)) {
+        if (!isOnline) return null
+        val at = api.put(rp, positionMs, speed, durationMs, settings.deviceName, finished)
+        if (at != null) {
             pending.remove(rp)
             if (loggedPushOk.add(rp)) {
                 App.get().telemetry.event("push_ok", mapOf("relpath" to rp))
@@ -106,6 +114,7 @@ class PlaybackSync(
         } else if (loggedPushFail.add(rp)) {
             App.get().telemetry.event("push_fail", mapOf("relpath" to rp))
         }
+        return at
     }
 
     /** Number of positions queued locally that haven't reached CouchDB yet. */
@@ -138,11 +147,16 @@ class PlaybackSync(
             var failed = 0
             for (p in queued) {
                 if (!network.online.value) break
-                val success = api.put(
+                val at = api.put(
                     p.relpath, p.positionMs, p.speed, p.durationMs, p.device, p.finished
                 )
-                if (success) {
+                if (at != null) {
                     pending.remove(p.relpath)
+                    // Record the flushed state so the next reconcile doesn't
+                    // mistake our own write for a newer remote position.
+                    uriForRelpath(p.relpath)?.let {
+                        positions.setLastSync(it, p.positionMs, at)
+                    }
                     ok++
                 } else {
                     failed++

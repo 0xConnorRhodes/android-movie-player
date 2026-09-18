@@ -266,6 +266,7 @@ class PlayerConnection(
         scope.launch(Dispatchers.IO) {
             positions.set(uri, pos)
             positions.setSpeed(uri, speed)
+            if (!shouldPush) return@launch
             val at = sync.push(uri, pos, speed, dur, finished = false)
             if (at != null) {
                 // Record the state we just wrote so the next reconcile doesn't

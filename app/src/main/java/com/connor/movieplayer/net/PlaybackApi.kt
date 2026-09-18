@@ -146,6 +146,7 @@ class PlaybackApi(baseOverride: String? = null) {
                 client.newCall(req).execute().use { if (it.isSuccessful) now else null }
             } else {
                 val doc = JSONObject().apply {
+                    put("_id", docId(rp))
                     put("relpath", rp)
                     put("positionMs", positionMs)
                     put("updatedAt", now)
@@ -203,6 +204,7 @@ class PlaybackApi(baseOverride: String? = null) {
                 client.newCall(req).execute().use { it.isSuccessful }
             } else {
                 val doc = JSONObject().apply {
+                    put("_id", docId(rp))
                     put("relpath", rp)
                     put("snapshots", JSONArray().put(snap))
                 }
@@ -219,12 +221,17 @@ class PlaybackApi(baseOverride: String? = null) {
         }
     }
 
-    /** Mango _find by relpath, returns the raw CouchDB doc or null. */
+    /**
+     * Mango _find by relpath, returns the raw CouchDB doc or null. When
+     * duplicate docs exist for a relpath (a client race can POST twice before
+     * either write is visible), the newest by updatedAt wins — that's the
+     * doc live playback keeps touching.
+     */
     private fun findByRelpath(relpath: String): JSONObject? {
         val rp = relpath.trim().trim('/')
         if (rp.isEmpty()) return null
         val selector = JSONObject().put("relpath", rp)
-        val body = JSONObject().put("selector", selector).put("limit", 1)
+        val body = JSONObject().put("selector", selector).put("limit", 5)
         val req = Request.Builder()
             .url("$dbPath/_find")
             .header("Authorization", authHeader)
@@ -234,7 +241,14 @@ class PlaybackApi(baseOverride: String? = null) {
         client.newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) return null
             val docs = JSONObject(resp.body!!.string()).optJSONArray("docs") ?: return null
-            return if (docs.length() == 0) null else docs.optJSONObject(0)
+            var best: JSONObject? = null
+            for (i in 0 until docs.length()) {
+                val d = docs.optJSONObject(i) ?: continue
+                if (best == null ||
+                    d.optString("updatedAt", "") > best.optString("updatedAt", "")
+                ) best = d
+            }
+            return best
         }
     }
 
@@ -256,6 +270,15 @@ class PlaybackApi(baseOverride: String? = null) {
     }
 
     private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
+
+    /** Deterministic doc id for a relpath, so two racing writers can't create
+     *  duplicate docs for the same file (a plain POST lets CouchDB assign
+     *  random ids; the loser of the race then maintains a second doc forever). */
+    private fun docId(relpath: String): String {
+        val md = java.security.MessageDigest.getInstance("MD5")
+            .digest(relpath.toByteArray())
+        return md.joinToString("") { "%02x".format(it) }.let { "rp-$it" }
+    }
 
     companion object {
         private val JSON = "application/json; charset=utf-8".toMediaType()

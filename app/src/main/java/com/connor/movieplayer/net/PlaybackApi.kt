@@ -1,6 +1,7 @@
 package com.connor.movieplayer.net
 
 import com.connor.movieplayer.BuildConfig
+import com.connor.movieplayer.sync.parseSyncTimestamp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.Credentials
@@ -225,7 +226,9 @@ class PlaybackApi(baseOverride: String? = null) {
      * Mango _find by relpath, returns the raw CouchDB doc or null. When
      * duplicate docs exist for a relpath (a client race can POST twice before
      * either write is visible), the newest by updatedAt wins — that's the
-     * doc live playback keeps touching.
+     * doc live playback keeps touching. Newness is compared on parsed
+     * instants: sync clients write two different ISO-8601 spellings and raw
+     * string comparison misorders them (see Timestamps.kt).
      */
     private fun findByRelpath(relpath: String): JSONObject? {
         val rp = relpath.trim().trim('/')
@@ -242,11 +245,15 @@ class PlaybackApi(baseOverride: String? = null) {
             if (!resp.isSuccessful) return null
             val docs = JSONObject(resp.body!!.string()).optJSONArray("docs") ?: return null
             var best: JSONObject? = null
+            var bestAt: java.time.Instant? = null
             for (i in 0 until docs.length()) {
                 val d = docs.optJSONObject(i) ?: continue
-                if (best == null ||
-                    d.optString("updatedAt", "") > best.optString("updatedAt", "")
-                ) best = d
+                val at = parseSyncTimestamp(d.optString("updatedAt", ""))
+                    ?: java.time.Instant.EPOCH
+                if (best == null || bestAt == null || at.isAfter(bestAt)) {
+                    best = d
+                    bestAt = at
+                }
             }
             return best
         }

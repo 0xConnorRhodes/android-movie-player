@@ -1,3 +1,43 @@
+* Emacs→phone progress sync broken: mixed updatedAt formats + paused pushes clobbered newer server state
+<2026-10-11 Sun>
+
+Watched on the phone, continued in Emacs (mpv couch-sync.lua), returned to
+the phone: Emacs progress never arrived, and the phone then overwrote the
+CouchDB doc with its stale position. Telemetry + the doc's revision chain
+(=?revs=true=) showed two stacked causes:
+
+1. =updatedAt= string comparison across two ISO-8601 spellings. Android
+   writes =Instant.now().toString()= (…=T01:48:38.475786Z=), mpv/vplay write
+   =os.date("!%Y-%m-%dT%H:%M:%S+00:00")= (…=T01:48:33+00:00=). ='+'= sorts
+   before ='.'=, so a newer mpv write compares older than an Android one in
+   the same second window — reconcile's =server.updatedAt > lastAt= said
+   "not newer" and never seeked. Same raw-string compare in
+   =PositionStore.setLastSync= and =PlaybackApi.findByRelpath=.
+2. =saveCurrent='s 30s periodic push had no isPlaying gate, so a paused
+   app republished its frozen position forever, each with a fresh
+   =updatedAt= — in the incident it physically overwrote mpv's newer
+   1728799ms with the phone's stale 853573ms five seconds after mpv wrote
+   it.
+
+Fixes, mirroring the audiobook player stack (which already solved both):
+
+- new =sync/Timestamps.kt= (parse =Z= and =+00:00= via OffsetDateTime,
+  compare Instants) used by reconcile, =setLastSync=, and the newest-doc
+  pick in =findByRelpath=
+- periodic pushes only while playing (=PositionUpdater= semantics);
+  pause/stop/seek transitions still push once via =pushNow=
+- new =reconcileBeforeResume()=: re-pull on play/resume gated by a 5s
+  window (audiobook =RECONCILE_MIN_INTERVAL=), so remote progress reaches
+  a file that sat loaded-but-paused — previously the only pull was at file
+  open
+
+Divergence kept: the movie player seeks directly on a newer remote position
+(the audiobook prompts via RemotePositionDialog); newest-position-wins is
+the right model for movies.
+
+Full write-up:
+=$home_repo/$home_repo/apps/android/learnings/progress-sync-one-direction.md=.
+
 * Progress not syncing to Jellyfin: duplicate couch docs from un-gated transition pushes
 <2026-09-18 Thu>
 

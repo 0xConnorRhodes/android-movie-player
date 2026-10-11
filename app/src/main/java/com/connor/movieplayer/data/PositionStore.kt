@@ -2,6 +2,7 @@ package com.connor.movieplayer.data
 
 import android.content.Context
 import androidx.core.content.edit
+import com.connor.movieplayer.sync.isNewerTimestamp
 import org.json.JSONArray
 
 class PositionStore(context: Context) {
@@ -90,10 +91,14 @@ class PositionStore(context: Context) {
      * just pushed it or just pulled it. Monotonic in [updatedAtIso] so
      * concurrent push/pull completions can't record a stale value and make the
      * next reconcile mistake an older doc for a newer remote position.
+     * Timestamps are parsed to Instants for the comparison (see
+     * Timestamps.kt) — the Emacs/mpv clients write a different ISO-8601
+     * spelling than `Instant.toString`, and comparing those as raw strings
+     * misorders them.
      */
     fun setLastSync(uri: String, positionMs: Long, updatedAtIso: String) {
         val prev = prefs.getString(syncAtKey(uri), null)
-        if (!prev.isNullOrEmpty() && updatedAtIso < prev) return
+        if (!prev.isNullOrEmpty() && !isNewerTimestamp(updatedAtIso, prev)) return
         prefs.edit {
             putString(syncAtKey(uri), updatedAtIso)
             putLong(syncPosKey(uri), positionMs)

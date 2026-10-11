@@ -16,6 +16,7 @@ import com.connor.movieplayer.App
 import com.connor.movieplayer.data.PositionStore
 import com.connor.movieplayer.data.RecentStore
 import com.connor.movieplayer.sync.PlaybackSync
+import com.connor.movieplayer.sync.isNewerTimestamp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -51,6 +52,13 @@ class PlayerConnection(
     // item's bundled start position on reaching READY.
     private var pendingServerSeekMs: Long? = null
 
+    // Wall clock (elapsedRealtime) of the last reconcile start. Gates
+    // resume-time pulls so the load-time reconcile (in play) and the play
+    // that immediately follows it don't double-pull, while still catching a
+    // remote position written by another device while this player sat
+    // paused. Mirrors the audiobook player's RECONCILE_MIN_INTERVAL.
+    private var lastReconcileAt = 0L
+
     fun connect() {
         if (_controller.value != null) return
         val token = SessionToken(app, ComponentName(app, PlaybackService::class.java))
@@ -77,7 +85,13 @@ class PlayerConnection(
 
                     override fun onIsPlayingChanged(isPlaying: Boolean) {
                         saveCurrent()
-                        if (!isPlaying) {
+                        if (isPlaying) {
+                            // Progress made on another device (e.g. mpv on the
+                            // laptop) while this player sat paused only shows
+                            // up if we re-pull when playback restarts — the
+                            // load-time reconcile alone misses it.
+                            reconcileBeforeResume()
+                        } else {
                             val c0 = _controller.value ?: return
                             // STATE_ENDED is handled above; avoid a double push.
                             if (c0.playbackState == Player.STATE_ENDED) return
@@ -153,12 +167,35 @@ class PlayerConnection(
         pendingServerSeekMs = null
         if (sync.isActive(uri) && sync.isOnline) {
             reconcilingUri = uri
+            lastReconcileAt = SystemClock.elapsedRealtime()
             saveCurrent()
             reconcileWithServer(c, uri)
         } else {
             reconcilingUri = null
             saveCurrent()
         }
+    }
+
+    /**
+     * Re-pull the server position when playback (re)starts after the
+     * load-time reconcile went stale — e.g. the user watched in mpv on the
+     * laptop and comes back to this app with the file still loaded, then
+     * presses play. Suppressed within RESUME_RECONCILE_MIN_MS of the last
+     * reconcile; also skipped while a reconcile is in flight via
+     * [reconcilingUri]. The pending pull suppresses pushes meanwhile
+     * (same as in play) so the stale local position can't clobber the newer
+     * remote one while the pull is in flight.
+     */
+    private fun reconcileBeforeResume() {
+        val c = _controller.value ?: return
+        val uri = c.currentMediaItem?.mediaId?.takeIf { it.isNotEmpty() } ?: return
+        if (!sync.isActive(uri) || !sync.isOnline) return
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastReconcileAt < RESUME_RECONCILE_MIN_MS) return
+        if (reconcilingUri == uri) return
+        lastReconcileAt = now
+        reconcilingUri = uri
+        reconcileWithServer(c, uri)
     }
 
     private fun reconcileWithServer(c: MediaController, uri: String) {
@@ -172,7 +209,7 @@ class PlayerConnection(
                 }
                 positions.setServerHistory(uri, server.snapshots)
                 val lastAt = positions.lastSyncUpdatedAt(uri)
-                val serverNewer = lastAt.isNullOrEmpty() || server.updatedAt > lastAt
+                val serverNewer = isNewerTimestamp(server.updatedAt, lastAt)
                 Log.i(
                     TAG,
                     "reconcile $uri: pos=${server.positionMs}ms finished=${server.finished} " +
@@ -257,11 +294,17 @@ class PlayerConnection(
         val pos = c.currentPosition.coerceAtLeast(0L)
         val speed = c.playbackParameters.speed
         val dur = c.duration.coerceAtLeast(0L)
-        // Debounced server push: no more often than PUSH_INTERVAL_MS, and not
-        // at all while a reconcile is in flight (avoids clobbering a newer
-        // server position with a stale local one right after open).
+        // Debounced server push: no more often than PUSH_INTERVAL_MS, only
+        // while actually playing (a paused player must not keep republishing
+        // its frozen position — each write gets a fresh updatedAt, which both
+        // clobbers a newer server position written by another device and
+        // masks it from the next reconcile), not while a reconcile is in
+        // flight (avoids clobbering a newer server position with a stale
+        // local one right after open). Pause/stop/seek transitions still
+        // push immediately via pushNow.
         val now = SystemClock.elapsedRealtime()
-        val shouldPush = sync.isActive(uri) && reconcilingUri != uri && now - lastPushAt > PUSH_INTERVAL_MS
+        val shouldPush = c.isPlaying && sync.isActive(uri) &&
+            reconcilingUri != uri && now - lastPushAt > PUSH_INTERVAL_MS
         if (shouldPush) lastPushAt = now
         scope.launch(Dispatchers.IO) {
             positions.set(uri, pos)
@@ -304,5 +347,6 @@ class PlayerConnection(
         private const val TAG = "PlayerConnection"
         private const val SAVE_INTERVAL_MS = 5000L
         private const val PUSH_INTERVAL_MS = 30_000L
+        private const val RESUME_RECONCILE_MIN_MS = 5_000L
     }
 }

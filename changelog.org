@@ -1,3 +1,15 @@
+* Default folder is now sync/vids (was Movies/vidsync)
+<2026-10-12 Mon>
+
+The video library moved into the sync Sync share on the server
+(/server/phone/sync/vids), so on-device it lives at
+/storage/emulated/0/sync/vids instead of Movies/vidsync. DefaultFolder.kt
+now matches tree id =primary:sync/vids= (browsed as-is when granted
+ directly) with a =primary:sync= fallback descending into =vids=; old
+grants (=primary:Movies/vidsync=, =primary:sync/movies=) are ignored, so
+re-grant sync/vids once after updating. Telemetry keys renamed
+=moviesRoot= → =syncShareRoot= (isSyncShareRoot matches =primary:sync=).
+
 * Emacs→phone progress sync broken: mixed updatedAt formats + paused pushes clobbered newer server state
 <2026-10-11 Sun>
 

@@ -13,7 +13,7 @@ import com.connor.movieplayer.net.Telemetry
 import com.connor.movieplayer.player.PlayerConnection
 import com.connor.movieplayer.sync.PlaybackSync
 import com.connor.movieplayer.ui.defaultBrowseTarget
-import com.connor.movieplayer.ui.isMoviesRoot
+import com.connor.movieplayer.ui.isSyncShareRoot
 import com.connor.movieplayer.ui.treeIdOf
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -51,7 +51,7 @@ class App : Application() {
         settings = SettingsStore(this)
         network = NetworkMonitor(this).also { it.register() }
         // The sync root is auto-derived, never persisted: it's the granted
-        // folder that mirrors the video library (/server/videos) — the same
+        // folder that mirrors the video library (/server/phone/sync/vids) — the same
         // folder we browse (defaultBrowseTarget). Resolved live so it stays
         // locked to where the user actually browses/plays, can't drift out of
         // sync with the browse root, and a folder granted mid-session (e.g. on
@@ -76,7 +76,7 @@ class App : Application() {
             it.ensureDb()
             it.flushPendingCrash()
             val roots = library.roots().map { uri ->
-                "uri=$uri | treeId=${treeIdOf(uri)} | moviesRoot=${isMoviesRoot(uri)}"
+                "uri=$uri | treeId=${treeIdOf(uri)} | syncShareRoot=${isSyncShareRoot(uri)}"
             }
             val root = browseRoot()
             it.event(

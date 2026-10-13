@@ -30,7 +30,7 @@ class PlaybackSync(
     private val positions: PositionStore,
     private val network: NetworkMonitor,
     /** Resolves the current sync-root tree uri — the granted folder that
-     *  mirrors the video library (/server/videos), i.e. the browse target.
+     *  mirrors the video library (/server/phone/sync/vids), i.e. the browse target.
      *  Sourced live from defaultBrowseTarget so it stays locked to the folder
      *  the user browses/plays from; never persisted, so it can't drift. */
     private val rootProvider: () -> String?

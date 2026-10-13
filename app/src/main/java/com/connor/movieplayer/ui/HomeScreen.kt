@@ -108,7 +108,7 @@ fun HomeScreen(
                 mapOf(
                     "uri" to uriStr,
                     "treeId" to treeIdOf(uriStr),
-                    "moviesRoot" to isMoviesRoot(uriStr),
+                    "syncShareRoot" to isSyncShareRoot(uriStr),
                 ),
             )
         }
@@ -164,8 +164,8 @@ fun HomeScreen(
             }
         },
         floatingActionButton = {
-            // Offer "add folder" while on the Folders page and the primary
-            // Movies root isn't granted yet.
+            // Offer "add folder" while on the Folders page and the
+            // sync/vids folder isn't granted yet.
             if (pagerState.currentPage == foldersPage && browseRoot == null) {
                 FloatingActionButton(onClick = { pickFolder.launch(DEFAULT_ROOT_URI) }) {
                     Icon(Icons.Filled.Add, contentDescription = "Add folder")
@@ -516,10 +516,10 @@ private fun EmptyLibrary(modifier: Modifier = Modifier, onAdd: () -> Unit) {
             modifier = Modifier.size(72.dp)
         )
         Spacer(Modifier.height(16.dp))
-        Text("Movies folder needed", style = MaterialTheme.typography.titleMedium)
+        Text("Videos folder needed", style = MaterialTheme.typography.titleMedium)
         Spacer(Modifier.height(8.dp))
         Text(
-            "Grant access to the Movies/vidsync folder on this device.\nThe app reads /storage/emulated/0/Movies/vidsync.",
+            "Grant access to the sync/vids folder on this device.\nThe app reads /storage/emulated/0/sync/vids.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center

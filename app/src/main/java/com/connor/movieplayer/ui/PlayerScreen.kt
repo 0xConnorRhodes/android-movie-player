@@ -76,6 +76,7 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -136,9 +137,10 @@ fun PlayerScreen(
     var zoom by remember { mutableFloatStateOf(1f) }
     var panX by remember { mutableFloatStateOf(0f) }
     var panY by remember { mutableFloatStateOf(0f) }
-    // Double-tap zoom target. Updated whenever a pinch ends above 1x;
-    // session-only (resets to DefaultDoubleTapZoom on process death).
-    var savedZoom by remember { mutableFloatStateOf(PlayerConfig.DefaultDoubleTapZoom) }
+    // Zoom-in target for the toggle-zoom action (long press by default).
+    // Updated whenever a pinch ends above 1x; session-only (resets to
+    // DefaultZoomTarget on process death).
+    var savedZoom by remember { mutableFloatStateOf(PlayerConfig.DefaultZoomTarget) }
     var playerView by remember { mutableStateOf<PlayerView?>(null) }
     // Bounds of the on-screen-display overlays, captured at layout time, so
     // taps that land on the frosted-glass chrome don't dismiss the controls —
@@ -257,6 +259,94 @@ fun PlayerScreen(
         v.translationY = panY
     }
 
+    // --- Configurable gesture bindings ---
+    // Transient brightness indicator for gesture-driven changes: bumps of
+    // [brightnessHudSeq] show a center-screen level pill for ~1.2s (the OSD
+    // slider row only exists while the controls are visible, which they
+    // usually aren't when gesturing on the video).
+    var brightnessHud by remember { mutableStateOf(false) }
+    var brightnessHudSeq by remember { mutableIntStateOf(0) }
+    LaunchedEffect(brightnessHudSeq) {
+        if (brightnessHudSeq == 0) return@LaunchedEffect
+        brightnessHud = true
+        delay(1200)
+        brightnessHud = false
+    }
+
+    // The map is snapshot state (Settings remaps recompose readers), mirrored
+    // into a plain holder the long-running pointerInput coroutine reads —
+    // same always-fresh pattern as [OsdHitRects].
+    val appSettings = App.get().settings
+    val gestureMap by appSettings.gestureMapState
+    val gestures = remember { GestureDispatch() }
+    LaunchedEffect(gestureMap) { gestures.map = gestureMap }
+
+    val doubleTapSlopPx = with(LocalDensity.current) {
+        PlayerConfig.DoubleTapSlopDp.dp.toPx()
+    }
+    val twoFingerSwipeMinPx = with(LocalDensity.current) {
+        PlayerConfig.TwoFingerSwipeMinDp.dp.toPx()
+    }
+
+    fun applyBrightness(v: Float) {
+        brightness = v
+        window?.let { w ->
+            val lp = w.attributes
+            lp.screenBrightness = v
+            w.attributes = lp
+        }
+    }
+
+    // Toggle zoom: out to 1x, or in to the saved pinch target centered on
+    // the triggering tap/hold position.
+    fun toggleZoomAt(pos: Offset, w: Float, h: Float, center: Offset) {
+        if (zoom > 1f) {
+            zoom = 1f
+            panX = 0f
+            panY = 0f
+        } else {
+            val target = savedZoom.coerceIn(1.01f, PlayerConfig.MaxZoom)
+            // Center the saved zoom on the tap point (same closed form as
+            // focal-point pinch, from Z=1/T=0):  T = (tap - C) * (1 - Z').
+            val maxX = (target - 1f) * w / 2f
+            val maxY = (target - 1f) * h / 2f
+            panX = ((pos.x - center.x) * (1f - target)).coerceIn(-maxX, maxX)
+            panY = ((pos.y - center.y) * (1f - target)).coerceIn(-maxY, maxY)
+            zoom = target
+        }
+    }
+
+    // Runs whichever player function [action] names. The position matters
+    // only for zoom centering.
+    fun performGestureAction(
+        action: PlayerAction,
+        pos: Offset,
+        w: Float,
+        h: Float,
+        center: Offset,
+    ) {
+        when (action) {
+            PlayerAction.NONE -> {}
+            PlayerAction.TOGGLE_CONTROLS -> controlsVisible = !controlsVisible
+            PlayerAction.TOGGLE_ZOOM -> toggleZoomAt(pos, w, h, center)
+            PlayerAction.TOGGLE_PLAY_PAUSE -> c?.togglePlayPause()
+            PlayerAction.SEEK_BACK -> c?.seekBack()
+            PlayerAction.SEEK_FORWARD -> c?.seekForward()
+            PlayerAction.BRIGHTNESS_UP -> {
+                applyBrightness(
+                    (brightness + PlayerConfig.BrightnessGestureStep).coerceAtMost(1f)
+                )
+                brightnessHudSeq++
+            }
+            PlayerAction.BRIGHTNESS_DOWN -> {
+                applyBrightness(
+                    (brightness - PlayerConfig.BrightnessGestureStep).coerceAtLeast(0.01f)
+                )
+                brightnessHudSeq++
+            }
+        }
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -294,6 +384,10 @@ fun PlayerScreen(
                     // two-finger tap and toggle play/pause on lift.
                     var twoFingerOriginFocal = Offset.Zero
                     var twoFingerOriginDist = 0f
+                    // End-of-two-finger-phase snapshot, for classifying a
+                    // vertical two-finger swipe on lift.
+                    var twoFingerLastFocal = Offset.Zero
+                    var twoFingerLastDist = 0f
                     val velocity = VelocityTracker()
 
                     val trace = GestureTrace().apply {
@@ -304,17 +398,45 @@ fun PlayerScreen(
                     }
                     velocity.addPosition(SystemClock.uptimeMillis(), first.position)
 
-                    // Tap-and-hold toggles playback controls. Cancelled if the
-                    // finger moves past slop or a second finger joins.
+                    val doubleTapTimeoutMs = viewConfiguration.doubleTapTimeoutMillis
+
+                    // Second tap of a double tap? If a single-tap action is
+                    // still pending (within the double-tap window and slop of
+                    // the last tap), cancel it — this gesture resolves as the
+                    // double's second tap if it stays a tap, or as nothing if
+                    // it drags, holds, or grows a third finger.
+                    val downForDoubleTap = gestures.pendingTap?.isActive == true &&
+                        SystemClock.uptimeMillis() - gestures.lastTapUpAt <=
+                            doubleTapTimeoutMs &&
+                        (first.position - gestures.lastTapPos).getDistance() <=
+                            doubleTapSlopPx
+                    if (downForDoubleTap) {
+                        gestures.pendingTap?.cancel()
+                        gestures.pendingTap = null
+                    }
+
+                    // Tap-and-hold fires the long-press action (toggle zoom by
+                    // default). Cancelled if the finger moves past slop or a
+                    // second finger joins.
                     val longPressJob = scope.launch {
                         delay(PlayerConfig.ControlsLongPressMs)
                         if (!significantMove && maxPointers < 2) {
-                            // Don't toggle from a hold that lands on the OSD
-                            // chrome — only holds on the video toggle controls.
-                            val overOsd = osdHits.contains(first.position)
-                            if (overOsd) return@launch
+                            // Don't fire from a hold that lands on the OSD
+                            // chrome — only holds on the video act.
+                            if (controlsVisible && osdHits.contains(first.position)) {
+                                return@launch
+                            }
                             longPressFired = true
-                            controlsVisible = !controlsVisible
+                            val action = gestures.map[PlayerGesture.LONG_PRESS]
+                                ?: PlayerAction.NONE
+                            trace.type = "longPress"
+                            trace.note("action=$action")
+                            trace.endT = SystemClock.uptimeMillis()
+                            trace.endZoom = zoom
+                            trace.endPanX = panX
+                            trace.endPanY = panY
+                            telemetry.event("gesture", trace.toPayload())
+                            performGestureAction(action, first.position, w, h, center)
                         }
                     }
 
@@ -381,6 +503,8 @@ fun PlayerScreen(
                             }
                             prevDist = dist
                             prevFocal = focal
+                            twoFingerLastFocal = focal
+                            twoFingerLastDist = dist
                             active.forEach { it.consume() }
                         } else if (count == 1) {
                             val p = active[0]
@@ -437,6 +561,43 @@ fun PlayerScreen(
                     trace.endPanY = panY
 
                     if (significantMove) {
+                        // Two-finger vertical swipe (brightness by default):
+                        // dominant focal travel in Y, larger than both the X
+                        // travel and the pinch-span change. Undo whatever
+                        // incidental zoom/pan the live two-finger transform
+                        // applied during the swipe, then fire the mapped
+                        // action.
+                        if (maxPointers >= 2 && twoFingerLastDist > 0f) {
+                            val dx = twoFingerLastFocal.x - twoFingerOriginFocal.x
+                            val dy = twoFingerLastFocal.y - twoFingerOriginFocal.y
+                            val spanDelta =
+                                abs(twoFingerLastDist - twoFingerOriginDist)
+                            if (abs(dy) >= twoFingerSwipeMinPx &&
+                                abs(dy) > abs(dx) &&
+                                abs(dy) > spanDelta
+                            ) {
+                                zoom = trace.startZoom
+                                panX = trace.startPanX
+                                panY = trace.startPanY
+                                val swipe = if (dy < 0) {
+                                    PlayerGesture.TWO_FINGER_SWIPE_UP
+                                } else {
+                                    PlayerGesture.TWO_FINGER_SWIPE_DOWN
+                                }
+                                trace.type = "twoFingerSwipe"
+                                trace.note("dir=${if (dy < 0) "up" else "down"}")
+                                trace.note("action=${gestures.map[swipe]}")
+                                trace.endZoom = zoom
+                                trace.endPanX = panX
+                                trace.endPanY = panY
+                                telemetry.event("gesture", trace.toPayload())
+                                performGestureAction(
+                                    gestures.map[swipe] ?: PlayerAction.NONE,
+                                    twoFingerLastFocal, w, h, center,
+                                )
+                                return@awaitEachGesture
+                            }
+                        }
                         trace.type = if (maxPointers >= 2) "pinch" else "pan"
                         // A completed pinch overrides the single-tap zoom
                         // target so the next tap restores this level.
@@ -481,42 +642,62 @@ fun PlayerScreen(
 
                     // No significant movement -> it's a tap / long-press.
                     if (maxPointers >= 2) {
+                        val action = gestures.map[PlayerGesture.TWO_FINGER_TAP]
+                            ?: PlayerAction.NONE
                         trace.type = "twoFingerTap"
+                        trace.note("action=$action")
                         telemetry.event("gesture", trace.toPayload())
-                        c?.togglePlayPause()
+                        performGestureAction(action, twoFingerLastFocal, w, h, center)
                         return@awaitEachGesture
                     }
                     if (longPressFired) return@awaitEachGesture
 
-                    // Single-finger tap. If the on-screen controls are up, the
-                    // tap only dismisses them when it lands on the video — a tap
-                    // on the frosted-glass OSD chrome just refreshes the
-                    // auto-hide timer. Zoom toggle only fires when the controls
-                    // are already hidden.
-                    if (controlsVisible) {
-                        val overOsd = osdHits.contains(first.position)
-                        if (overOsd) controlsActivity++
-                        else controlsVisible = false
+                    // Single-finger tap. A tap that lands on the frosted-glass
+                    // OSD chrome just refreshes the auto-hide timer — only
+                    // taps on the video itself run the mapped action. (The
+                    // chrome rects are only meaningful while the controls are
+                    // visible; they would otherwise be stale when hidden.)
+                    if (controlsVisible && osdHits.contains(first.position)) {
+                        controlsActivity++
                         return@awaitEachGesture
                     }
-                    // Single-finger tap: toggle zoom, centered on the tap.
-                    val tapPos = first.position
-                    if (zoom > 1f) {
-                        zoom = 1f
-                        panX = 0f
-                        panY = 0f
+
+                    val singleAction = gestures.map[PlayerGesture.SINGLE_TAP]
+                        ?: PlayerAction.NONE
+                    val doubleAction = gestures.map[PlayerGesture.DOUBLE_TAP]
+                        ?: PlayerAction.NONE
+                    trace.type = "singleTap"
+                    trace.note("action=$singleAction")
+
+                    if (downForDoubleTap) {
+                        // Second tap inside the window: a double tap (its
+                        // pending single-tap was cancelled at down).
+                        gestures.lastTapUpAt = 0L
+                        trace.note("doubleAction=$doubleAction")
+                        telemetry.event("gesture", trace.toPayload())
+                        performGestureAction(
+                            doubleAction, first.position, w, h, center,
+                        )
+                        return@awaitEachGesture
+                    }
+
+                    gestures.lastTapUpAt = SystemClock.uptimeMillis()
+                    gestures.lastTapPos = first.position
+                    if (doubleAction != PlayerAction.NONE) {
+                        // A double tap is mapped, so the single tap must wait
+                        // out the double-tap window before it confirms
+                        // (standard single-tap-confirmed delay).
+                        gestures.pendingTap = scope.launch {
+                            delay(doubleTapTimeoutMs)
+                            gestures.pendingTap = null
+                            telemetry.event("gesture", trace.toPayload())
+                            performGestureAction(
+                                singleAction, first.position, w, h, center,
+                            )
+                        }
                     } else {
-                        val target = savedZoom.coerceIn(1.01f, PlayerConfig.MaxZoom)
-                        // Center the saved zoom on the tap point (same closed
-                        // form as focal-point pinch, from Z=1/T=0):
-                        //   T = (tap - C) * (1 - Z').
-                        val maxX = (target - 1f) * w / 2f
-                        val maxY = (target - 1f) * h / 2f
-                        panX = ((tapPos.x - center.x) * (1f - target))
-                            .coerceIn(-maxX, maxX)
-                        panY = ((tapPos.y - center.y) * (1f - target))
-                            .coerceIn(-maxY, maxY)
-                        zoom = target
+                        telemetry.event("gesture", trace.toPayload())
+                        performGestureAction(singleAction, first.position, w, h, center)
                     }
                 }
             }
@@ -529,6 +710,25 @@ fun PlayerScreen(
             },
             update = { view -> view.player = c }
         )
+
+        // Gesture-brightness feedback: transient level pill, center screen.
+        // (The OSD brightness slider row only exists while the controls are
+        // visible, which they usually aren't when gesturing on the video.)
+        AnimatedVisibility(
+            visible = brightnessHud,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier.align(Alignment.Center)
+        ) {
+            Text(
+                "Brightness ${(brightness * 100).toInt()}%",
+                color = Color.White,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(Color(0x88000000))
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
+            )
+        }
 
         AnimatedVisibility(
             visible = controlsVisible && !locked,
@@ -604,12 +804,7 @@ fun PlayerScreen(
                             value = brightness,
                             valueRange = 0.01f..1f,
                             onValueChange = { v ->
-                                brightness = v
-                                window?.let { w ->
-                                    val lp = w.attributes
-                                    lp.screenBrightness = v
-                                    w.attributes = lp
-                                }
+                                applyBrightness(v)
                                 interacting = true
                             },
                             onValueChangeFinished = { interacting = false },
@@ -871,6 +1066,21 @@ private class OsdHitRects {
     var bottom: Rect? = null
     fun contains(p: Offset): Boolean =
         top?.contains(p) == true || bottom?.contains(p) == true
+}
+
+/**
+ * Gesture dispatch bookkeeping for the player's video surface. Held in a
+ * plain object (not snapshot state) so the long-running pointerInput
+ * coroutine and the delayed single-tap job always see the latest mapping —
+ * same pattern as [OsdHitRects].
+ */
+private class GestureDispatch {
+    var map: Map<PlayerGesture, PlayerAction> = GestureDefaults.MAP
+
+    /** Delayed single-tap action, waiting out the double-tap window. */
+    var pendingTap: Job? = null
+    var lastTapUpAt = 0L
+    var lastTapPos = Offset.Zero
 }
 
 /**

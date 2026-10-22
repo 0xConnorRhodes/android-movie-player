@@ -1,0 +1,42 @@
+package com.connor.movieplayer
+
+/**
+ * Tap-style inputs recognized on the player's video surface. Each gesture
+ * maps to exactly one [PlayerAction] (or [PlayerAction.NONE]); several
+ * gestures may share the same action (by default, double tap and
+ * two-finger tap both toggle play/pause). The map is user-configurable in
+ * Settings and persisted by
+ * [com.connor.movieplayer.data.SettingsStore].
+ */
+enum class PlayerGesture(val label: String) {
+    SINGLE_TAP("Single tap"),
+    DOUBLE_TAP("Double tap"),
+    LONG_PRESS("Long press"),
+    TWO_FINGER_TAP("Two-finger tap"),
+    TWO_FINGER_SWIPE_UP("Two-finger swipe up"),
+    TWO_FINGER_SWIPE_DOWN("Two-finger swipe down"),
+}
+
+/** Player functions a gesture can trigger. */
+enum class PlayerAction(val label: String) {
+    NONE("None"),
+    TOGGLE_CONTROLS("Show / hide controls"),
+    TOGGLE_ZOOM("Toggle zoom"),
+    TOGGLE_PLAY_PAUSE("Play / pause"),
+    SEEK_BACK("Seek back 30s"),
+    SEEK_FORWARD("Seek forward 30s"),
+    BRIGHTNESS_UP("Brightness up"),
+    BRIGHTNESS_DOWN("Brightness down"),
+}
+
+/** The gesture map a fresh install ships with. */
+object GestureDefaults {
+    val MAP: Map<PlayerGesture, PlayerAction> = mapOf(
+        PlayerGesture.SINGLE_TAP to PlayerAction.TOGGLE_CONTROLS,
+        PlayerGesture.LONG_PRESS to PlayerAction.TOGGLE_ZOOM,
+        PlayerGesture.DOUBLE_TAP to PlayerAction.TOGGLE_PLAY_PAUSE,
+        PlayerGesture.TWO_FINGER_TAP to PlayerAction.TOGGLE_PLAY_PAUSE,
+        PlayerGesture.TWO_FINGER_SWIPE_UP to PlayerAction.BRIGHTNESS_UP,
+        PlayerGesture.TWO_FINGER_SWIPE_DOWN to PlayerAction.BRIGHTNESS_DOWN,
+    )
+}

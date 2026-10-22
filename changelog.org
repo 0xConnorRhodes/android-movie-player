@@ -1,3 +1,35 @@
+* Configurable player gestures; new defaults (tap=controls, hold=zoom, double-tap/two-finger-tap=play/pause), two-finger swipe brightness
+<2026-10-22 Thu>
+
+Player inputs are now user-configurable instead of hard-coded. New default
+map: single tap toggles the on-screen controls (was long press), long press
+toggles zoom in/out centered on the hold (was single tap), double tap
+toggles play/pause (new input), two-finger tap still toggles play/pause,
+and two new inputs — two-finger swipe up/down — raise/lower screen
+brightness in 12.5% steps with a transient center-screen level pill
+(the OSD brightness slider row only exists while controls are visible).
+
+- New =Gestures.kt= (=PlayerGesture= / =PlayerAction= enums + defaults)
+  and =SettingsStore= persistence (=gesture_<NAME>= prefs keys); the map
+  is live snapshot state, so remapping applies without a restart.
+- Settings gains a "Player gestures" section: per-action FilterChip rows
+  map gestures to functions (each gesture drives one action; enabling a
+  chip takes it over from its previous action), plus reset-to-defaults.
+  Extra mappable functions beyond the defaults: seek back/forward 30s.
+- =PlayerScreen= dispatches every tap-like input through the map: single
+  tap waits out the double-tap window when double tap is mapped
+  (standard single-tap-confirmed delay); long press fires at the usual
+  200ms; a two-finger vertical swipe (focal-Y travel dominant over X
+  travel and pinch-span change, ≥48dp) undoes the incidental live
+  pinch/pan before firing, so a brightness swipe never disturbs zoom.
+- Fixed a latent bug: OSD hit-rect checks now only apply while the
+  controls are visible — stale rects after hiding could swallow
+  long-presses/taps in those screen regions.
+- Pinch zoom, pan, fling, seek bar, transport buttons, lock/unlock, and
+  speed/brightness sliders are unchanged. Every tap-like gesture now
+  emits a =gesture= telemetry doc (=type= singleTap/doubleTap/longPress/
+  twoFingerTap/twoFingerSwipe with =action=) for remote verification.
+
 * Default folder is now sync/vids (was Movies/vidsync)
 <2026-10-12 Mon>
 

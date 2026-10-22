@@ -5,6 +5,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -19,6 +21,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -40,6 +43,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.connor.movieplayer.App
+import com.connor.movieplayer.PlayerAction
+import com.connor.movieplayer.PlayerGesture
 import com.connor.movieplayer.data.SettingsStore
 import com.connor.movieplayer.ui.theme.contentOn
 
@@ -114,9 +119,60 @@ fun SettingsScreen(onBack: () -> Unit) {
             HorizontalDivider()
             Spacer(Modifier.height(24.dp))
 
+            GestureSection(settings)
+
+            Spacer(Modifier.height(24.dp))
+            HorizontalDivider()
+            Spacer(Modifier.height(24.dp))
+
             PlaybackSyncSection(settings)
         }
     }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+private fun GestureSection(settings: SettingsStore) {
+    val map by settings.gestureMapState
+
+    Text("Player gestures", style = MaterialTheme.typography.titleMedium)
+    Spacer(Modifier.height(4.dp))
+    Text(
+        "Pick which gestures trigger each player action. A gesture drives one " +
+            "action at a time — turning one on here takes it over from its " +
+            "previous action. Changes apply immediately.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+    Spacer(Modifier.height(12.dp))
+
+    PlayerAction.entries.filter { it != PlayerAction.NONE }.forEach { action ->
+        Text(action.label, fontWeight = FontWeight.Medium)
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.padding(top = 6.dp, bottom = 10.dp)
+        ) {
+            PlayerGesture.entries.forEach { gesture ->
+                val selected = map[gesture] == action
+                FilterChip(
+                    selected = selected,
+                    onClick = {
+                        settings.setGestureAction(
+                            gesture,
+                            if (selected) PlayerAction.NONE else action
+                        )
+                    },
+                    label = { Text(gesture.label) }
+                )
+            }
+        }
+    }
+
+    Text(
+        "Reset to defaults",
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.clickable { settings.resetGestures() }
+    )
 }
 
 @Composable

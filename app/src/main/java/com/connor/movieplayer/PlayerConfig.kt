@@ -8,8 +8,9 @@ package com.connor.movieplayer
  */
 object PlayerConfig {
     /**
-     * How long to press and hold on the video before the on-screen
-     * controls toggle. Android's default long-press timeout is ~500ms.
+     * How long to press and hold on the video before the long-press action
+     * (whatever it is mapped to — toggle zoom by default) fires.
+     * Android's default long-press timeout is ~500ms.
      */
     const val ControlsLongPressMs = 200L
 
@@ -28,5 +29,18 @@ object PlayerConfig {
 
     const val MaxZoom = 6f
     const val MinFlingSpeed = 50f
-    const val DefaultDoubleTapZoom = 2.5f
+
+    /** Default zoom-in level for the toggle-zoom action. */
+    const val DefaultZoomTarget = 2.5f
+
+    /** Max distance between two taps of a double tap (matches Android's
+     * ViewConfiguration double-tap slop, which Compose does not expose). */
+    const val DoubleTapSlopDp = 100
+
+    /** Minimum vertical two-finger travel before a gesture counts as a
+     * two-finger swipe (vs. pinch/pan noise). */
+    const val TwoFingerSwipeMinDp = 48
+
+    /** Brightness change per discrete BRIGHTNESS_UP/DOWN gesture action. */
+    const val BrightnessGestureStep = 0.125f
 }

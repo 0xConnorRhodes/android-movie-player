@@ -6,6 +6,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.content.edit
+import com.connor.movieplayer.GestureDefaults
+import com.connor.movieplayer.PlayerAction
+import com.connor.movieplayer.PlayerGesture
 import com.connor.movieplayer.net.PlaybackApi
 
 class SettingsStore(context: Context) {
@@ -48,6 +51,37 @@ class SettingsStore(context: Context) {
         prefs.edit { putString(KEY_API_BASE, base) }
         apiBaseState.value = base
     }
+
+    // --- Player gesture bindings ---
+
+    /**
+     * Current gesture → action map, live: the player reads this on every
+     * gesture, so remapping in Settings applies without a restart.
+     */
+    val gestureMapState = mutableStateOf(loadGestureMap())
+
+    /** Bind [gesture] to [action] ([PlayerAction.NONE] unbinds it). */
+    fun setGestureAction(gesture: PlayerGesture, action: PlayerAction) {
+        val next = gestureMapState.value.toMutableMap().apply { put(gesture, action) }
+        prefs.edit {
+            next.forEach { (g, a) -> putString("gesture_${g.name}", a.name) }
+        }
+        gestureMapState.value = next
+    }
+
+    fun resetGestures() {
+        prefs.edit {
+            GestureDefaults.MAP.forEach { (g, a) -> putString("gesture_${g.name}", a.name) }
+        }
+        gestureMapState.value = GestureDefaults.MAP
+    }
+
+    private fun loadGestureMap(): Map<PlayerGesture, PlayerAction> =
+        PlayerGesture.entries.associateWith { g ->
+            prefs.getString("gesture_${g.name}", null)
+                ?.let { raw -> PlayerAction.entries.firstOrNull { it.name == raw } }
+                ?: GestureDefaults.MAP.getValue(g)
+        }
 
     companion object {
         private const val KEY_ACCENT = "accent"

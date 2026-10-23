@@ -22,6 +22,8 @@ brightness in 12.5% steps with a transient center-screen level pill
   200ms; a two-finger vertical swipe (focal-Y travel dominant over X
   travel and pinch-span change, ≥48dp) undoes the incidental live
   pinch/pan before firing, so a brightness swipe never disturbs zoom.
+  Down-pointers are tracked by PointerId across input devices (a
+  MotionEvent only lists the pointers of the device that produced it).
 - Fixed a latent bug: OSD hit-rect checks now only apply while the
   controls are visible — stale rects after hiding could swallow
   long-presses/taps in those screen regions.
@@ -29,6 +31,14 @@ brightness in 12.5% steps with a transient center-screen level pill
   speed/brightness sliders are unchanged. Every tap-like gesture now
   emits a =gesture= telemetry doc (=type= singleTap/doubleTap/longPress/
   twoFingerTap/twoFingerSwipe with =action=) for remote verification.
+- E2E: new =scripts/android-e2e/movie_player/= scenarios
+  (gesture-defaults, gesture-settings) run the whole map on the thinkpad
+  emulator — defaults, remap live, restart persistence, reset — via a
+  multi-pointer injector (=MT.java=, app_process + InputManagerGlobal;
+  the emulator's own touch devices cannot deliver two-finger input).
+  =lib.sh= dumps to =/data/local/tmp= now (/sdcard dumps truncated large
+  listings). See
+  =$home_repo/apps/android/learnings/movie-player-e2e-multitouch-and-dumps.md=.
 
 * Default folder is now sync/vids (was Movies/vidsync)
 <2026-10-12 Mon>

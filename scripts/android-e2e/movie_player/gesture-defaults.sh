@@ -1,0 +1,247 @@
+#!/usr/bin/env bash
+# movie_player gesture-defaults — verifies the default gesture map on a real
+# player: single tap toggles the on-screen controls, long press toggles zoom,
+# double tap and two-finger tap toggle play/pause, two-finger swipes adjust
+# brightness (pill + direction), and the seek button still works.
+#
+# Two-finger input is injected with MT.java (app_process multi-pointer
+# injector — see MT.java for why the emulator's own touch devices can't do
+# it). Assertions are uiautomator-dump based; screenshots at each step feed
+# the --vision layout pass.
+#
+# While PLAYING the OSD auto-hides after 3s, which races uiautomator's slow
+# dumps — so before any OSD-dependent assertion the video is paused
+# (controls then stay up indefinitely).
+. "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
+
+PKG="${E2E_PKG:?}"
+MT_SH="CLASSPATH=/data/local/tmp/mtinject.dex app_process /system/bin MT"
+CENTER_X=540; CENTER_Y=1150
+VID=/sdcard/sync/vids/e2e-testsrc.mp4
+ASSET="$(dirname "${BASH_SOURCE[0]}")/assets/e2e-testsrc.mp4"
+
+adb_e shell cmd connectivity airplane-mode enable >/dev/null 2>&1 || true
+adb_e shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS >/dev/null 2>&1 || true
+
+# --- build + push the multi-pointer injector ---
+build_mt() {
+    # ANDROID_HOME comes from the harness environment (android-e2e sources
+    # /etc/set-environment itself); do NOT source it here — under set -e it
+    # aborts the whole scenario shell.
+    : "${ANDROID_HOME:?ANDROID_HOME not set}"
+    local w jar d8
+    w=$(mktemp -d)
+    jar="$ANDROID_HOME/platforms/android-35/android.jar"
+    d8=$(ls "$ANDROID_HOME"/build-tools/*/d8 | sort -V | tail -1)
+    javac --release 11 -cp "$jar" -d "$w" "$(dirname "${BASH_SOURCE[0]}")/MT.java" || return 1
+    "$d8" --lib "$jar" --release "$w"/MT.class --output "$w" || return 1
+    adb_e push "$w/classes.dex" /data/local/tmp/mtinject.dex >/dev/null || return 1
+}
+build_mt || { echo "mt injector build failed"; exit 1; }
+
+# --- exact-text node center (dump text equality, not substring) ---
+node_exact() { # EXACT_TEXT — prints "x y"
+    e2e_dump | E2E_TARGET="$1" python3 -c '
+import os, re, sys
+xml = sys.stdin.read(); target = os.environ["E2E_TARGET"]
+for node in re.finditer(r"<node [^>]*>", xml):
+    tag = node.group(0)
+    tm = re.search(r"text=\"([^\"]*)\"", tag); dm = re.search(r"content-desc=\"([^\"]*)\"", tag)
+    if target not in (tm and tm.group(1), dm and dm.group(1)): continue
+    bm = re.search(r"bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]\"", tag)
+    if not bm: continue
+    x1,y1,x2,y2 = map(int, bm.groups()); print((x1+x2)//2,(y1+y2)//2); sys.exit(0)
+sys.exit(1)'
+}
+tap_exact() { local c; c=$(node_exact "$1") && adb_e shell input tap $c; }
+
+# scroll_and_tap TEXT MAX_SWIPES — scroll the list down until TEXT is
+# visible, then tap it (the picker's initial scroll position varies).
+scroll_and_tap() {
+    local text="$1" max="$2" i
+    for i in $(seq 1 "$max"); do
+        if e2e_text_on_screen "$text"; then tap_exact "$text"; return 0; fi
+        adb_e shell input swipe 540 1800 540 600 400
+        sleep 1
+    done
+    e2e_text_on_screen "$text" && { tap_exact "$text"; return 0; }
+    return 1
+}
+
+# play/pause button desc: "Pause" while playing, "Play" while paused.
+# Empty when the OSD is hidden. Retries: dumps can fail transiently while
+# the video animates.
+play_state() {
+    local i out
+    for i in 1 2 3 4 5; do
+        out=$(e2e_dump | grep -oE 'content-desc="(Play|Pause)"' | head -1 | cut -d'"' -f2)
+        [ -n "$out" ] && { echo "$out"; return 0; }
+        sleep 1
+    done
+    return 1
+}
+osd_visible() { e2e_text_on_screen "Back 30s"; }
+
+brightness_percent() { # prints integer or fails
+    e2e_dump | grep -oE 'Brightness [0-9]+%' | head -1 | grep -oE '[0-9]+'
+}
+
+# dump_state — ONE dump snapshot into globals: OSD=1 if controls visible,
+# PLAY="Play" (paused) / "Pause" (playing) / "" (OSD hidden), PB="x y" center
+# of the play/pause button. One dump per check avoids races between separate
+# dumps (the OSD auto-hides 3s after showing while playing).
+dump_state() {
+    local xml
+    xml=$(e2e_dump) || { OSD=0; PLAY=""; PB=""; return 1; }
+    if echo "$xml" | grep -qF "Back 30s"; then OSD=1; else OSD=0; fi
+    PLAY=$(echo "$xml" | grep -oE 'content-desc="(Play|Pause)"' | head -1 | cut -d'"' -f2)
+    PB=$(echo "$xml" | E2E_PB=1 python3 -c '
+import re, sys
+xml = sys.stdin.read()
+for node in re.finditer(r"<node [^>]*>", xml):
+    tag = node.group(0)
+    dm = re.search(r"content-desc=\"([^\"]*)\"", tag)
+    if not dm or dm.group(1) not in ("Play", "Pause"): continue
+    bm = re.search(r"bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]\"", tag)
+    if not bm: continue
+    x1,y1,x2,y2 = map(int, bm.groups()); print((x1+x2)//2,(y1+y2)//2); sys.exit(0)
+sys.exit(1)')
+    return 0
+}
+
+# settle_paused — leave the player PAUSED with the OSD visible. Media key
+# events never reach the app's session, so pause via the OSD button; the
+# OSD is re-shown with a single tap when the 3s auto-hide beats us.
+settle_paused() {
+    local i
+    tap_exact "Got it" 2>/dev/null || true   # dismiss immersive tutorial
+    for i in 1 2 3 4 5; do
+        dump_state || continue
+        if [ "$OSD" = "1" ] && [ "$PLAY" = "Play" ]; then return 0; fi
+        if [ "$OSD" = "0" ]; then
+            adb_e shell input tap $CENTER_X $CENTER_Y
+            sleep 1
+            dump_state || continue
+        fi
+        if [ "$PLAY" = "Pause" ] && [ -n "$PB" ]; then
+            adb_e shell input tap $PB
+            sleep 0.5
+            dump_state || continue
+        fi
+        if [ "$OSD" = "1" ] && [ "$PLAY" = "Play" ]; then return 0; fi
+    done
+    echo "settle debug, screen texts:" >&2
+    e2e_dump | grep -oE '(text|content-desc)="[^"]+"' | sort -u | head -14 >&2
+    return 1
+}
+
+# --- seed the video + open the player (idempotent across scenarios) ---
+adb_e shell mkdir -p /sdcard/sync/vids
+if ! adb_e shell "ls $VID" >/dev/null 2>&1; then
+    adb_e push "$ASSET" "$VID" >/dev/null
+fi
+
+adb_e shell am force-stop "$PKG"
+# start from the default gesture map even if a previous scenario run
+# remapped it (wipe prefs; the SAF grant lives in the system, not prefs)
+adb_e shell "run-as $PKG rm shared_prefs/settings.xml" >/dev/null 2>&1 || true
+e2e_launch "$PKG"
+e2e_wait_text "Movie Player" 30
+
+if ! e2e_text_on_screen "e2e-testsrc.mp4"; then
+    # fresh install: grant the sync/vids folder through the SAF picker.
+    # The picker usually opens directly at vids (the app passes an initial
+    # URI); only when that fails does it land on the storage root.
+    e2e_tap_text "Folders"                 # Folders tab (nav label)
+    e2e_wait_text "Add folder" 15
+    tap_exact "Add folder"
+    sleep 2
+    e2e_wait_text "USE THIS FOLDER" 20
+    if ! e2e_text_on_screen "e2e-testsrc.mp4"; then
+        sleep 2   # let the picker's entry animation settle
+        scroll_and_tap "sync" 5
+        sleep 1.5
+        scroll_and_tap "vids" 5
+        sleep 1.5
+        e2e_wait_text "e2e-testsrc.mp4" 15
+    fi
+    tap_exact "USE THIS FOLDER"
+    e2e_wait_text "ALLOW" 10
+    tap_exact "ALLOW"
+    e2e_wait_text "e2e-testsrc.mp4" 20
+fi
+tap_exact "e2e-testsrc.mp4"
+sleep 3
+
+settle_paused || { echo "FAIL: could not reach paused+OSD state at start"; exit 1; }
+e2e_screenshot 01-player-osd
+
+# --- 1. single tap hides the OSD ---
+adb_e shell input tap $CENTER_X $CENTER_Y
+sleep 1.2
+if osd_visible; then echo "FAIL: single tap did not hide controls"; exit 1; fi
+e2e_screenshot 02-single-tap-hid-osd
+
+# --- 2. single tap shows the OSD ---
+adb_e shell input tap $CENTER_X $CENTER_Y
+sleep 1.2
+osd_visible || { echo "FAIL: single tap did not show controls"; exit 1; }
+e2e_screenshot 03-single-tap-showed-osd
+
+# --- 3. long press toggles zoom (video scales), controls stay up ---
+adb_e shell input swipe $CENTER_X $CENTER_Y $CENTER_X $CENTER_Y 500
+sleep 0.8
+e2e_screenshot 04-long-press-zoomed
+osd_visible || { echo "FAIL: long press toggled controls (should zoom)"; exit 1; }
+adb_e shell input swipe $CENTER_X $CENTER_Y $CENTER_X $CENTER_Y 500
+sleep 0.8
+e2e_screenshot 05-long-press-unzoomed
+
+# --- 4. double tap toggles play/pause ---
+S1=$(play_state)
+adb_e shell "input tap $CENTER_X $CENTER_Y; input tap $CENTER_X $CENTER_Y"
+sleep 1
+S2=$(play_state)
+[ -n "$S1" ] && [ -n "$S2" ] && [ "$S1" != "$S2" ] \
+    || { echo "FAIL: double tap did not toggle play/pause ($S1 -> $S2)"; exit 1; }
+e2e_screenshot 06-double-tap-toggled
+settle_paused || { echo "FAIL: settle after double tap"; exit 1; }
+
+# --- 5. two-finger tap toggles play/pause ---
+S1=$(play_state)
+adb_e shell "$MT_SH tap2 540 1150 660 1270"
+sleep 1
+S2=$(play_state)
+[ -n "$S1" ] && [ -n "$S2" ] && [ "$S1" != "$S2" ] \
+    || { echo "FAIL: two-finger tap did not toggle play/pause ($S1 -> $S2)"; exit 1; }
+e2e_screenshot 07-two-finger-tap-toggled
+settle_paused || { echo "FAIL: settle after two-finger tap"; exit 1; }
+
+# --- 6. two-finger swipe up raises brightness (pill appears, value rises) ---
+adb_e shell "$MT_SH swipe2 490 1650 590 1650 0 -700 400"
+B1=""
+for i in 1 2 3; do B1=$(brightness_percent) && break; sleep 0.5; done
+[ -n "$B1" ] || { echo "FAIL: no brightness pill after swipe up"; exit 1; }
+e2e_screenshot 08-brightness-pill
+adb_e shell "$MT_SH swipe2 490 1650 590 1650 0 -700 400"
+for i in 1 2 3; do B2=$(brightness_percent) && break; sleep 0.5; done
+[ -n "$B2" ] && [ "$B2" -gt "$B1" ] \
+    || { echo "FAIL: second swipe up did not raise brightness ($B1 -> $B2)"; exit 1; }
+
+# --- 7. two-finger swipe down lowers it ---
+adb_e shell "$MT_SH swipe2 490 1000 590 1000 0 700 400"
+for i in 1 2 3; do B3=$(brightness_percent) && break; sleep 0.5; done
+[ -n "$B3" ] && [ "$B3" -lt "$B2" ] \
+    || { echo "FAIL: swipe down did not lower brightness ($B2 -> $B3)"; exit 1; }
+e2e_screenshot 09-brightness-lowered
+
+# --- 8. transport still works: seek back changes position ---
+settle_paused || { echo "FAIL: settle before seek"; exit 1; }
+P1=$(e2e_dump | grep -oE 'text="[0-9]+:[0-9]{2}"' | head -1)
+tap_exact "Back 30s"
+sleep 1.5
+P2=$(e2e_dump | grep -oE 'text="[0-9]+:[0-9]{2}"' | head -1)
+[ "$P1" != "$P2" ] || { echo "FAIL: seek back did not change position ($P1)"; exit 1; }
+e2e_screenshot 10-seek-back
+
+echo "gesture-defaults: all assertions passed"

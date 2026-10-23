@@ -1,0 +1,182 @@
+import android.os.Looper;
+import android.os.SystemClock;
+import android.view.InputDevice;
+import android.view.InputEvent;
+import android.view.MotionEvent;
+import java.lang.reflect.Method;
+
+/**
+ * Multi-pointer touch injector for the e2e emulator. The emulator's virtio
+ * touch devices cannot deliver two-finger gestures through the kernel (one
+ * pointer per device, extra devices map to other displays, and same-device
+ * ABS_MT slots collapse to a single pointer at dispatch), so inject complete
+ * multi-pointer MotionEvents directly via the public Instrumentation API.
+ *
+ * Run from a scenario as:
+ *   CLASSPATH=/data/local/tmp/mtinject.dex app_process /system/bin MT <cmd> ...
+ *
+ * Commands:
+ *   tap2 x1 y1 x2 y2              two-finger tap
+ *   swipe2 x1 y1 x2 y2 dx dy ms   two-finger swipe (both fingers move by dx,dy)
+ *   pinch2 x1 y1 x2 y2 spread ms  two-finger pinch (span scales by `spread`)
+ */
+public class MT {
+    // Global input injection (the path the `input` binary uses). API 35's
+    // Instrumentation.sendPointerSync instead calls injectInputEventToTarget,
+    // which rejects events aimed at windows the caller doesn't own — useless
+    // from a shell process targeting another app. InputManagerGlobal is
+    // hidden from compile-time API, so reach it via reflection (shell/root
+    // processes are exempt from hidden-API enforcement).
+    private static Object imGlobal;
+    private static Method injectMethod;
+
+    private static void ensureIm() throws Exception {
+        if (imGlobal == null) {
+            Class<?> c = Class.forName("android.hardware.input.InputManagerGlobal");
+            imGlobal = c.getMethod("getInstance").invoke(null);
+            injectMethod = c.getMethod("injectInputEvent", InputEvent.class, int.class);
+        }
+    }
+
+    public static void main(String[] args) throws Exception {
+        // Instrumentation.sendPointerSync refuses the process main thread
+        // (in a bare app_process both myLooper() and getMainLooper() are
+        // null, so their equality check trips). Run on a worker looper.
+        final String[] a = args;
+        final Throwable[] err = new Throwable[1];
+        Thread t = new Thread(() -> {
+            try {
+                Looper.prepare();
+                dispatch(a);
+            } catch (Throwable e) {
+                err[0] = e;
+            }
+        }, "mt-inject");
+        t.start();
+        t.join();
+        if (err[0] != null) {
+            err[0].printStackTrace();
+            System.exit(2);
+        }
+    }
+
+    static void dispatch(String[] args) throws Exception {
+        String cmd = args[0];
+        switch (cmd) {
+            case "tap2":
+                tap2(f(args[1]), f(args[2]), f(args[3]), f(args[4]));
+                break;
+            case "swipe2":
+                swipe2(f(args[1]), f(args[2]), f(args[3]), f(args[4]),
+                      f(args[5]), f(args[6]), Long.parseLong(args[7]));
+                break;
+            case "pinch2":
+                pinch2(f(args[1]), f(args[2]), f(args[3]), f(args[4]),
+                       f(args[5]), Long.parseLong(args[6]));
+                break;
+            default:
+                throw new IllegalArgumentException("unknown cmd " + cmd);
+        }
+    }
+
+    static float f(String s) { return Float.parseFloat(s); }
+
+    static MotionEvent.PointerProperties pp(int id) {
+        MotionEvent.PointerProperties p = new MotionEvent.PointerProperties();
+        p.id = id;
+        p.toolType = MotionEvent.TOOL_TYPE_FINGER;
+        return p;
+    }
+
+    static MotionEvent.PointerCoords pc(float x, float y) {
+        MotionEvent.PointerCoords c = new MotionEvent.PointerCoords();
+        c.x = x;
+        c.y = y;
+        c.pressure = 1f;
+        c.size = 1f;
+        return c;
+    }
+
+    static void send(MotionEvent e) throws Exception {
+        ensureIm();
+        injectMethod.invoke(imGlobal, e, 0); // 0 = INJECT_INPUT_EVENT_MODE_ASYNC
+        e.recycle();
+    }
+
+    static MotionEvent obtain(long downT, long t, int action,
+                              MotionEvent.PointerProperties[] props,
+                              MotionEvent.PointerCoords[] coords) {
+        return MotionEvent.obtain(downT, t, action, props.length, props, coords,
+                0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0);
+    }
+
+    static void down2(long downT, float x1, float y1, float x2, float y2) throws Exception {
+        send(obtain(downT, downT, MotionEvent.ACTION_DOWN,
+                new MotionEvent.PointerProperties[]{pp(0)},
+                new MotionEvent.PointerCoords[]{pc(x1, y1)}));
+        send(obtain(downT, downT + 8,
+                (1 << MotionEvent.ACTION_POINTER_INDEX_SHIFT)
+                        | MotionEvent.ACTION_POINTER_DOWN,
+                new MotionEvent.PointerProperties[]{pp(0), pp(1)},
+                new MotionEvent.PointerCoords[]{pc(x1, y1), pc(x2, y2)}));
+    }
+
+    static void move2(long downT, long t, float x1, float y1, float x2, float y2) throws Exception {
+        send(obtain(downT, t, MotionEvent.ACTION_MOVE,
+                new MotionEvent.PointerProperties[]{pp(0), pp(1)},
+                new MotionEvent.PointerCoords[]{pc(x1, y1), pc(x2, y2)}));
+    }
+
+    static void up2(long downT, long t, float x1, float y1, float x2, float y2) throws Exception {
+        send(obtain(downT, t,
+                (1 << MotionEvent.ACTION_POINTER_INDEX_SHIFT)
+                        | MotionEvent.ACTION_POINTER_UP,
+                new MotionEvent.PointerProperties[]{pp(0), pp(1)},
+                new MotionEvent.PointerCoords[]{pc(x1, y1), pc(x2, y2)}));
+        send(obtain(downT, t + 8, MotionEvent.ACTION_UP,
+                new MotionEvent.PointerProperties[]{pp(0)},
+                new MotionEvent.PointerCoords[]{pc(x1, y1)}));
+    }
+
+    static void tap2(float x1, float y1, float x2, float y2) throws Exception {
+        long downT = SystemClock.uptimeMillis();
+        down2(downT, x1, y1, x2, y2);
+        Thread.sleep(60);
+        up2(downT, SystemClock.uptimeMillis(), x1, y1, x2, y2);
+    }
+
+    static void swipe2(float x1, float y1, float x2, float y2,
+                       float dx, float dy, long ms) throws Exception {
+        long downT = SystemClock.uptimeMillis();
+        down2(downT, x1, y1, x2, y2);
+        int steps = Math.max(2, (int) (ms / 16));
+        for (int i = 1; i <= steps; i++) {
+            float f = i / (float) steps;
+            move2(downT, SystemClock.uptimeMillis(),
+                    x1 + dx * f, y1 + dy * f, x2 + dx * f, y2 + dy * f);
+            Thread.sleep(ms / steps);
+        }
+        up2(downT, SystemClock.uptimeMillis(),
+                x1 + dx, y1 + dy, x2 + dx, y2 + dy);
+    }
+
+    static void pinch2(float x1, float y1, float x2, float y2,
+                       float spread, long ms) throws Exception {
+        // Scale the separation between the two fingers by `spread` around
+        // their midpoint: spread=2.0 pulls them apart to twice the distance.
+        float mx = (x1 + x2) / 2f, my = (y1 + y2) / 2f;
+        long downT = SystemClock.uptimeMillis();
+        down2(downT, x1, y1, x2, y2);
+        int steps = Math.max(2, (int) (ms / 16));
+        for (int i = 1; i <= steps; i++) {
+            float f = 1 + (spread - 1) * (i / (float) steps);
+            move2(downT, SystemClock.uptimeMillis(),
+                    mx + (x1 - mx) * f, my + (y1 - my) * f,
+                    mx + (x2 - mx) * f, my + (y2 - my) * f);
+            Thread.sleep(ms / steps);
+        }
+        up2(downT, SystemClock.uptimeMillis(),
+                mx + (x1 - mx) * spread, my + (y1 - my) * spread,
+                mx + (x2 - mx) * spread, my + (y2 - my) * spread);
+    }
+}

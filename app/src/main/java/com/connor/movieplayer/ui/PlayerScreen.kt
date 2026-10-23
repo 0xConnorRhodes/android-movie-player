@@ -70,6 +70,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
@@ -87,7 +88,10 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.ui.PlayerView
 import com.connor.movieplayer.App
+import com.connor.movieplayer.GestureDefaults
+import com.connor.movieplayer.PlayerAction
 import com.connor.movieplayer.PlayerConfig
+import com.connor.movieplayer.PlayerGesture
 import com.connor.movieplayer.R
 import com.connor.movieplayer.data.MediaSupport
 import com.connor.movieplayer.player.seekInCurrentItem
@@ -261,7 +265,7 @@ fun PlayerScreen(
 
     // --- Configurable gesture bindings ---
     // Transient brightness indicator for gesture-driven changes: bumps of
-    // [brightnessHudSeq] show a center-screen level pill for ~1.2s (the OSD
+    // [brightnessHudSeq] show a center-screen level pill for ~2s (the OSD
     // slider row only exists while the controls are visible, which they
     // usually aren't when gesturing on the video).
     var brightnessHud by remember { mutableStateOf(false) }
@@ -269,7 +273,7 @@ fun PlayerScreen(
     LaunchedEffect(brightnessHudSeq) {
         if (brightnessHudSeq == 0) return@LaunchedEffect
         brightnessHud = true
-        delay(1200)
+        delay(2000)
         brightnessHud = false
     }
 
@@ -370,6 +374,14 @@ fun PlayerScreen(
                         first.position.y <= h * dead ||
                             first.position.y >= h * (1f - dead)
                     var maxPointers = 1
+                    // Every pointer currently down, across ALL input devices.
+                    // A MotionEvent only lists the pointers of the device that
+                    // produced it, so counting event.changes misses two-finger
+                    // gestures when the touchscreen is split across devices
+                    // (e.g. the emulator's one-finger-per-device virtio
+                    // inputs). Keyed by PointerId (unique per device), value
+                    // is the pointer's latest position.
+                    val downIds = LinkedHashMap<PointerId, Offset>()
                     var significantMove = false
                     var singleFingerPanned = false
                     var longPressFired = false
@@ -442,8 +454,12 @@ fun PlayerScreen(
 
                     do {
                         val event = awaitPointerEvent()
+                        event.changes.forEach { ch ->
+                            if (ch.pressed) downIds[ch.id] = ch.position
+                            else downIds.remove(ch.id)
+                        }
                         val active = event.changes.filter { it.pressed }
-                        val count = active.size
+                        val count = downIds.size
                         maxPointers = maxOf(maxPointers, count)
                         val now = SystemClock.uptimeMillis()
                         val transitioned = count != prevCount
@@ -452,10 +468,10 @@ fun PlayerScreen(
 
                         if (count >= 2) {
                             // Two-finger transform: pinch to zoom, drag to pan.
-                            val a = active[0]
-                            val b = active[1]
-                            val dist = (a.position - b.position).getDistance()
-                            val focal = (a.position + b.position) / 2f
+                            val a = downIds.values.elementAt(0)
+                            val b = downIds.values.elementAt(1)
+                            val dist = (a - b).getDistance()
+                            val focal = (a + b) / 2f
                             if (transitioned) {
                                 twoFingerOriginFocal = focal
                                 twoFingerOriginDist = dist
@@ -507,7 +523,13 @@ fun PlayerScreen(
                             twoFingerLastDist = dist
                             active.forEach { it.consume() }
                         } else if (count == 1) {
-                            val p = active[0]
+                            // The still-down pointer. Prefer this event's own
+                            // change (same-device multitouch lists every
+                            // pointer); fall back to the tracked position when
+                            // the event came from another device (e.g. the
+                            // other finger lifting).
+                            val p = active.firstOrNull()?.position
+                                ?: downIds.values.first()
                             if (transitioned && prevCount >= 2) {
                                 // Dropped from two fingers to one. The old code
                                 // compared the remaining finger against a stale
@@ -519,16 +541,16 @@ fun PlayerScreen(
                                 // (telemetry), then re-anchor so the next move
                                 // is zero-delta.
                                 trace.jumpOnRelease =
-                                    (p.position - singlePrev).getDistance()
+                                    (p - singlePrev).getDistance()
                                 trace.note(
                                     "2to1 wouldJump=${fmt(trace.jumpOnRelease)}"
                                 )
-                                singlePrev = p.position
-                                velocity.addPosition(now, p.position)
+                                singlePrev = p
+                                velocity.addPosition(now, p)
                             } else {
-                                val dx = p.position.x - singlePrev.x
-                                val dy = p.position.y - singlePrev.y
-                                val moved = (p.position - singlePrev).getDistance()
+                                val dx = p.x - singlePrev.x
+                                val dy = p.y - singlePrev.y
+                                val moved = (p - singlePrev).getDistance()
                                 // Movement past touch-slop turns this from a
                                 // tap into a drag. When zoomed in, that drag
                                 // pans the video; at 1x it's a no-op.
@@ -543,10 +565,10 @@ fun PlayerScreen(
                                     panX = (panX + dx).coerceIn(-maxX, maxX)
                                     panY = (panY + dy).coerceIn(-maxY, maxY)
                                 }
-                                velocity.addPosition(now, p.position)
-                                trace.sample(now, 1, p.position, zoom, panX, panY)
+                                velocity.addPosition(now, p)
+                                trace.sample(now, 1, p, zoom, panX, panY)
                             }
-                            singlePrev = p.position
+                            singlePrev = p
                         }
                         prevCount = count
                     } while (event.changes.any { it.pressed })
@@ -673,6 +695,7 @@ fun PlayerScreen(
                         // Second tap inside the window: a double tap (its
                         // pending single-tap was cancelled at down).
                         gestures.lastTapUpAt = 0L
+                        trace.type = "doubleTap"
                         trace.note("doubleAction=$doubleAction")
                         telemetry.event("gesture", trace.toPayload())
                         performGestureAction(

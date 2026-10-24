@@ -68,11 +68,13 @@ adb_e shell am force-stop "$PKG"
 e2e_launch "$PKG"
 e2e_wait_text "Movie Player" 30
 
-if ! e2e_text_on_screen "e2e-testsrc.mp4"; then
-    # fresh install: grant sync/vids through the SAF picker (see
-    # gesture-defaults.sh for why the picker path varies).
-    e2e_tap_text "Folders"
-    e2e_wait_text "Add folder" 15
+# Always approach via the Folders tab — the Recent list loads async, so a
+# one-shot filename check there races (cost the second run).
+e2e_tap_text "Folders"
+sleep 2
+if ! e2e_wait_text "e2e-testsrc.mp4" 15; then
+    # no SAF grant yet: grant sync/vids through the picker (see
+    # gesture-defaults.sh for why the picker path varies)
     e2e_tap_text "Add folder"
     sleep 2
     e2e_wait_text "USE THIS FOLDER" 20

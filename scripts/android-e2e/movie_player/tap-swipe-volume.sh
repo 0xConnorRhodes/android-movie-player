@@ -192,7 +192,8 @@ e2e_screenshot 02-volume-slider-zero
 
 # --- 2. tap-swipe up raises volume ---
 adb_e shell "$MT_SH tapswipe 540 $TAP_Y 0 -700 150 250"
-V1=$(volume_percent_retry) || { echo "FAIL: no volume slider after swipe up"; exit 1; }[ "$V1" -gt 0 ] || { echo "FAIL: swipe up left volume at 0"; exit 1; }
+V1=$(volume_percent_retry) || { echo "FAIL: no volume slider after swipe up"; exit 1; }
+[ "$V1" -gt 0 ] || { echo "FAIL: swipe up left volume at 0"; exit 1; }
 adb_e shell "$MT_SH tapswipe 540 $TAP_Y 0 -700 150 250"
 V2=$(volume_percent_retry) || { echo "FAIL: no volume slider after second swipe up"; exit 1; }
 [ "$V2" -gt "$V1" ] || { echo "FAIL: second swipe up did not raise volume ($V1 -> $V2)"; exit 1; }
@@ -243,7 +244,7 @@ sleep 1.2
 if osd_visible; then echo "FAIL: single tap did not hide controls"; exit 1; fi
 adb_e shell input tap $CENTER_X $CENTER_Y
 sleep 1.2
-osd_visible || { echo "FAIL: single tap did not show controls"; exit 1; fi
+osd_visible || { echo "FAIL: single tap did not show controls"; exit 1; }
 S1=$(play_state)
 adb_e shell "input tap $CENTER_X $CENTER_Y; input tap $CENTER_X $CENTER_Y"
 sleep 1

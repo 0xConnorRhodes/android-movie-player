@@ -51,4 +51,18 @@ object PlayerConfig {
 
     /** Brightness change per discrete BRIGHTNESS_UP/DOWN gesture action. */
     const val BrightnessGestureStep = 0.125f
+
+    /** Volume change per discrete VOLUME_UP/DOWN gesture action. */
+    const val VolumeGestureStep = 0.1f
+
+    /** How long after a tap's lift a following swipe still counts as the
+     * swipe half of a tap-swipe. Generous vs. the double-tap timeout so a
+     * slightly lazy tap-swipe works even after the single-tap action has
+     * already fired. */
+    const val TapSwipeWindowMs = 400L
+
+    /** Vertical travel that commits a tap-swipe as a volume swipe (and its
+     * dominance over horizontal travel). Larger than touch-slop so the
+     * jitter of a sloppy double-tap's second press doesn't arm it. */
+    const val TapSwipeSlopDp = 24
 }

@@ -23,10 +23,13 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -36,6 +39,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.BrightnessHigh
 import androidx.compose.material.icons.filled.Forward30
 import androidx.compose.material.icons.filled.History
@@ -321,6 +325,19 @@ fun PlayerScreen(
         brightnessHud = false
     }
 
+    // Same pattern for tap-swipe volume: bumps of [volumeHudSeq] show a
+    // right-edge level slider for ~2s; [swipingVolume] holds it up for the
+    // whole live gesture.
+    var volumeHud by remember { mutableStateOf(false) }
+    var volumeHudSeq by remember { mutableIntStateOf(0) }
+    var swipingVolume by remember { mutableStateOf(false) }
+    LaunchedEffect(volumeHudSeq) {
+        if (volumeHudSeq == 0) return@LaunchedEffect
+        volumeHud = true
+        delay(2000)
+        volumeHud = false
+    }
+
     // The map is snapshot state (Settings remaps recompose readers), mirrored
     // into a plain holder the long-running pointerInput coroutine reads —
     // same always-fresh pattern as [OsdHitRects].
@@ -329,8 +346,17 @@ fun PlayerScreen(
     val gestures = remember { GestureDispatch() }
     LaunchedEffect(gestureMap) { gestures.map = gestureMap }
 
+    // Player volume (0..1 multiplier on the player's audio), persisted by
+    // SettingsStore so the level survives restarts. Applied to the
+    // controller whenever it (re)connects or the value changes.
+    var volume by appSettings.volumeState
+    LaunchedEffect(c, volume) { c?.volume = volume }
+
     val doubleTapSlopPx = with(LocalDensity.current) {
         PlayerConfig.DoubleTapSlopDp.dp.toPx()
+    }
+    val tapSwipeSlopPx = with(LocalDensity.current) {
+        PlayerConfig.TapSwipeSlopDp.dp.toPx()
     }
     val twoFingerSwipeSlopPx = with(LocalDensity.current) {
         PlayerConfig.TwoFingerSwipeSlopDp.dp.toPx()
@@ -394,6 +420,16 @@ fun PlayerScreen(
                     (brightness - PlayerConfig.BrightnessGestureStep).coerceAtLeast(0.01f)
                 )
                 brightnessHudSeq++
+            }
+            PlayerAction.VOLUME_UP -> {
+                volume = (volume + PlayerConfig.VolumeGestureStep).coerceAtMost(1f)
+                appSettings.setVolume(volume)
+                volumeHudSeq++
+            }
+            PlayerAction.VOLUME_DOWN -> {
+                volume = (volume - PlayerConfig.VolumeGestureStep).coerceAtLeast(0f)
+                appSettings.setVolume(volume)
+                volumeHudSeq++
             }
         }
     }
@@ -461,6 +497,13 @@ fun PlayerScreen(
                     // End-of-two-finger-phase snapshot, for classifying a
                     // vertical two-finger swipe on lift.
                     var twoFingerLastFocal = Offset.Zero
+                    // Tap-swipe state: armed at the top of the gesture when a
+                    // recent single tap precedes this down, committed to
+                    // volume tracking once travel is dominantly vertical
+                    // past slop (see the single-finger branch).
+                    var tapSwipeActive = false
+                    var volumeSwipeStart = 0f
+                    var volumeSwipeStartY = 0f
                     val velocity = VelocityTracker()
 
                     val trace = GestureTrace().apply {
@@ -487,6 +530,18 @@ fun PlayerScreen(
                         gestures.pendingTap?.cancel()
                         gestures.pendingTap = null
                     }
+
+                    // A vertical swipe that follows a recent single tap is
+                    // the swipe half of a tap-swipe (volume by default). Same
+                    // window/slop shape as the double-tap check above, but
+                    // with its own slightly longer window — the single-tap
+                    // action may already have fired by the time the swipe
+                    // starts, which is fine.
+                    val tapSwipeArmed = gestures.lastTapUpAt != 0L &&
+                        SystemClock.uptimeMillis() - gestures.lastTapUpAt <=
+                            PlayerConfig.TapSwipeWindowMs &&
+                        (first.position - gestures.lastTapPos).getDistance() <=
+                            doubleTapSlopPx
 
                     // Tap-and-hold fires the long-press action (toggle zoom by
                     // default). Cancelled if the finger moves past slop or a
@@ -523,6 +578,16 @@ fun PlayerScreen(
                             gestures.map[PlayerGesture.TWO_FINGER_SWIPE_DOWN] ==
                                 PlayerAction.BRIGHTNESS_DOWN
 
+                    // Continuous volume tracking applies when both tap-swipe
+                    // directions are still bound to their default volume
+                    // actions; any other mapping keeps the discrete
+                    // fire-on-lift dispatch through the gesture map.
+                    val tapSwipeContinuous =
+                        gestures.map[PlayerGesture.TAP_SWIPE_UP] ==
+                            PlayerAction.VOLUME_UP &&
+                            gestures.map[PlayerGesture.TAP_SWIPE_DOWN] ==
+                                PlayerAction.VOLUME_DOWN
+
                     do {
                         val event = awaitPointerEvent()
                         event.changes.forEach { ch ->
@@ -535,7 +600,17 @@ fun PlayerScreen(
                         val now = SystemClock.uptimeMillis()
                         val transitioned = count != prevCount
 
-                        if (count >= 2) longPressJob.cancel()
+                        if (count >= 2) {
+                            longPressJob.cancel()
+                            // A second finger joining aborts any in-flight
+                            // tap-swipe volume tracking (the two-finger
+                            // classifier takes over below).
+                            if (tapSwipeActive) {
+                                tapSwipeActive = false
+                                swipingVolume = false
+                                interacting = false
+                            }
+                        }
 
                         if (count >= 2) {
                             // Two-finger transform, classified LIVE.
@@ -692,25 +767,66 @@ fun PlayerScreen(
                                 singlePrev = p
                                 velocity.addPosition(now, p)
                             } else {
-                                val dx = p.x - singlePrev.x
-                                val dy = p.y - singlePrev.y
-                                val moved = (p - singlePrev).getDistance()
-                                // Movement past touch-slop turns this from a
-                                // tap into a drag. When zoomed in, that drag
-                                // pans the video; at 1x it's a no-op.
-                                if (moved > viewConfiguration.touchSlop) {
-                                    significantMove = true
-                                    longPressJob.cancel()
+                                if (!tapSwipeActive && tapSwipeArmed) {
+                                    // Dominant vertical travel past slop
+                                    // commits the swipe half of a tap-swipe
+                                    // (measured from this gesture's own down,
+                                    // not per-frame).
+                                    val totDy = p.y - first.position.y
+                                    val totDx = p.x - first.position.x
+                                    if (abs(totDy) >= tapSwipeSlopPx &&
+                                        abs(totDy) > abs(totDx)
+                                    ) {
+                                        tapSwipeActive = true
+                                        longPressJob.cancel()
+                                        significantMove = true
+                                        volumeSwipeStart = volume
+                                        volumeSwipeStartY = p.y
+                                        if (tapSwipeContinuous) {
+                                            swipingVolume = true
+                                            interacting = true
+                                        }
+                                        trace.type = "tapSwipe"
+                                        trace.note(
+                                            "dir=${if (totDy < 0) "up" else "down"}" +
+                                                " armed=${if (downForDoubleTap) "dtap" else "tap"}"
+                                        )
+                                    }
                                 }
-                                if (zoom > 1f && !deadZone) {
-                                    singleFingerPanned = true
-                                    val maxX = (zoom - 1f) * w / 2f
-                                    val maxY = (zoom - 1f) * h / 2f
-                                    panX = (panX + dx).coerceIn(-maxX, maxX)
-                                    panY = (panY + dy).coerceIn(-maxY, maxY)
+                                if (tapSwipeActive) {
+                                    // Live volume tracking: a full screen
+                                    // height of travel sweeps the whole 0..1
+                                    // range; up (negative dy) is louder. The
+                                    // swipe owns the gesture — pan/zoom/fling
+                                    // never apply, so a sloppy swipe can't
+                                    // move even a zoomed picture.
+                                    if (tapSwipeContinuous) {
+                                        volume = (volumeSwipeStart -
+                                            (p.y - volumeSwipeStartY) / h)
+                                            .coerceIn(0f, 1f)
+                                    }
+                                    trace.sample(now, 1, p, zoom, panX, panY)
+                                } else {
+                                    val dx = p.x - singlePrev.x
+                                    val dy = p.y - singlePrev.y
+                                    val moved = (p - singlePrev).getDistance()
+                                    // Movement past touch-slop turns this from a
+                                    // tap into a drag. When zoomed in, that drag
+                                    // pans the video; at 1x it's a no-op.
+                                    if (moved > viewConfiguration.touchSlop) {
+                                        significantMove = true
+                                        longPressJob.cancel()
+                                    }
+                                    if (zoom > 1f && !deadZone) {
+                                        singleFingerPanned = true
+                                        val maxX = (zoom - 1f) * w / 2f
+                                        val maxY = (zoom - 1f) * h / 2f
+                                        panX = (panX + dx).coerceIn(-maxX, maxX)
+                                        panY = (panY + dy).coerceIn(-maxY, maxY)
+                                    }
+                                    velocity.addPosition(now, p)
+                                    trace.sample(now, 1, p, zoom, panX, panY)
                                 }
-                                velocity.addPosition(now, p)
-                                trace.sample(now, 1, p, zoom, panX, panY)
                             }
                             singlePrev = p
                         }
@@ -756,6 +872,33 @@ fun PlayerScreen(
                                 twoFingerLastFocal, w, h, center,
                             )
                         }
+                        return@awaitEachGesture
+                    }
+
+                    if (tapSwipeActive) {
+                        // Gesture committed live as a tap-swipe. Continuous
+                        // mapping already tracked volume frame-by-frame;
+                        // other mappings dispatch once here by net direction.
+                        if (tapSwipeContinuous) {
+                            swipingVolume = false
+                            interacting = false
+                            volumeHudSeq++ // linger the slider ~2s past lift
+                            appSettings.setVolume(volume)
+                            trace.note("continuous=1 vol=%.2f".format(volume))
+                        } else {
+                            val dy = singlePrev.y - first.position.y
+                            val swipe = if (dy < 0) {
+                                PlayerGesture.TAP_SWIPE_UP
+                            } else {
+                                PlayerGesture.TAP_SWIPE_DOWN
+                            }
+                            trace.note("action=${gestures.map[swipe]}")
+                            performGestureAction(
+                                gestures.map[swipe] ?: PlayerAction.NONE,
+                                singlePrev, w, h, center,
+                            )
+                        }
+                        telemetry.event("gesture", trace.toPayload())
                         return@awaitEachGesture
                     }
 
@@ -891,6 +1034,56 @@ fun PlayerScreen(
                     .background(Color(0x88000000))
                     .padding(horizontal = 16.dp, vertical = 8.dp)
             )
+        }
+
+        // Tap-swipe volume feedback: vertical level slider pinned to the
+        // right edge (the volume-side convention), live for the whole
+        // gesture and ~2s after a discrete step. Drag-driven, not tappable.
+        AnimatedVisibility(
+            visible = (volumeHud || swipingVolume) && !inPip,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .padding(end = 28.dp)
+        ) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(Color(0x88000000))
+                    .padding(horizontal = 14.dp, vertical = 16.dp)
+            ) {
+                Icon(
+                    Icons.AutoMirrored.Filled.VolumeUp,
+                    contentDescription = "Volume",
+                    tint = Color.White,
+                    modifier = Modifier.size(22.dp)
+                )
+                Spacer(Modifier.height(10.dp))
+                Box(
+                    modifier = Modifier
+                        .width(8.dp)
+                        .height(160.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(Color(0x33FFFFFF))
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(1f)
+                            .fillMaxHeight(volume)
+                            .align(Alignment.BottomCenter)
+                            .clip(RoundedCornerShape(50))
+                            .background(Color.White)
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    "Volume ${(volume * 100).toInt()}%",
+                    color = Color.White,
+                    style = MaterialTheme.typography.labelSmall
+                )
+            }
         }
 
         AnimatedVisibility(

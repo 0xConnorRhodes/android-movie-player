@@ -1,3 +1,22 @@
+* Recents long-press opens a context sheet; New tab gets long-press delete
+<2026-10-24 Sat>
+
+Long-pressing a Recent entry used to jump straight to the "remove from
+recent?" dialog. It now opens a modal bottom sheet with the file name
+and multiple options:
+
+- /Remove from Recents/ — same as before, keeps the file.
+- /Delete file/ — permanently deletes the underlying file via the same
+  SAF =DocumentsContract= delete the Files tab uses, then clears the
+  recents entry and the saved position. Works from the sheet because the
+  recents/new uris are document uris covered by the tree grant.
+
+New tab rows also get long-press delete with the same confirm dialog.
+The delete runs in the page's coroutine scope, not the dialog's — the
+dialog's scope is cancelled when it unmounts, which silently skipped the
+recents cleanup after a successful delete (caught by the new =recents-menu=
+e2e scenario).
+
 * Tap-swipe volume now drives the system media volume (STREAM_MUSIC), not a player multiplier
 <2026-10-24 Sat>
 

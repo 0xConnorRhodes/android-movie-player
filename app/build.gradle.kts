@@ -14,6 +14,13 @@ val versionProps = Properties().apply {
     if (f.isFile) f.inputStream().use { load(it) }
 }
 
+
+apply(from = rootProject.file("../forge-secrets.gradle"))
+
+fun forgeSecret(property: String, extract: String): String =
+    (extra["forgeSecretLiteral"] as groovy.lang.Closure<*>).call(property, extract) as String
+
+
 android {
     namespace = "com.connor.movieplayer"
     compileSdk = 35
@@ -39,7 +46,7 @@ android {
         buildConfigField(
             "String",
             "COUCH_PASSWORD",
-            "\"***REDACTED***\""
+            forgeSecret("couchPassword", """["couchdb"]["adminPassword"]""")
         )
         // Content hash of the app source, passed by scripts/android-release as
         // -Papp.sourceHash. Baked into the APK so the release script can verify

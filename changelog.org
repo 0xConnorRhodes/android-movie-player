@@ -1,3 +1,35 @@
+* Tap-swipe volume gesture: tap, then swipe up/down adjusts the in-app volume with a right-edge slider
+<2026-10-23 Fri>
+
+A single tap followed by a one-finger swipe up or down anywhere on the
+video now adjusts the player's volume — same interaction shape as MX
+Player's double-tap-and-drag.
+
+- New gestures =TAP_SWIPE_UP= / =TAP_SWIPE_DOWN= bound by default to new
+  actions =VOLUME_UP= / =VOLUME_DOWN=; both are remappable in Settings
+  like every other gesture (non-default mappings fire discretely on
+  lift; the defaults track continuously).
+- Recognition rides the double-tap machinery: a second press within
+  =TapSwipeWindowMs= (400ms) and double-tap slop of a recent video tap
+  that turns dominantly vertical past =TapSwipeSlopDp= (24dp) commits to
+  volume tracking. The swipe owns the gesture — pan/zoom/fling never
+  apply, so even a zoomed picture can't be dragged by it. A second
+  finger joining aborts it. Plain vertical drags (no tap) and tap +
+  horizontal swipes don't arm.
+- Feedback: a vertical level slider on the right edge (volume-side
+  convention; the brightness pill stays center) tracks the drag live —
+  one screen height of travel sweeps the full 0-100% — and lingers ~2s
+  after lift / discrete steps, same as the brightness pill.
+- Volume is a player multiplier persisted in SettingsStore, so the
+  level survives app restarts and remaps live.
+- Telemetry: =type=tapSwipe= gesture docs with direction and final
+  volume.
+- e2e: new =tap-swipe-volume= scenario (raise/lower, live in-flight
+  slider, plain-drag + horizontal negatives, single/double-tap
+  regressions, persistence across restart); MT.java gains =tapswipe=
+  (tap + timed press-drag in one process so the inter-press gap lands
+  inside the 400ms window).
+
 * Two-finger swipe gestures classify live; brightness swipe now actually triggers (and tracks continuously)
 <2026-10-24 Sat>
 

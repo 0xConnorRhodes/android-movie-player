@@ -310,6 +310,10 @@ fun PlayerScreen(
     // usually aren't when gesturing on the video).
     var brightnessHud by remember { mutableStateOf(false) }
     var brightnessHudSeq by remember { mutableIntStateOf(0) }
+    // True while a live two-finger brightness swipe is in flight — keeps the
+    // pill on screen for the whole gesture (brightnessHudSeq only lingers it
+    // ~2s after a discrete step).
+    var swipingBrightness by remember { mutableStateOf(false) }
     LaunchedEffect(brightnessHudSeq) {
         if (brightnessHudSeq == 0) return@LaunchedEffect
         brightnessHud = true
@@ -328,8 +332,11 @@ fun PlayerScreen(
     val doubleTapSlopPx = with(LocalDensity.current) {
         PlayerConfig.DoubleTapSlopDp.dp.toPx()
     }
-    val twoFingerSwipeMinPx = with(LocalDensity.current) {
-        PlayerConfig.TwoFingerSwipeMinDp.dp.toPx()
+    val twoFingerSwipeSlopPx = with(LocalDensity.current) {
+        PlayerConfig.TwoFingerSwipeSlopDp.dp.toPx()
+    }
+    val twoFingerPinchSlopPx = with(LocalDensity.current) {
+        PlayerConfig.TwoFingerPinchSlopDp.dp.toPx()
     }
 
     fun applyBrightness(v: Float) {
@@ -436,10 +443,24 @@ fun PlayerScreen(
                     // two-finger tap and toggle play/pause on lift.
                     var twoFingerOriginFocal = Offset.Zero
                     var twoFingerOriginDist = 0f
+                    // Per-finger origins, captured with the focal/dist pair
+                    // above — the live classifier compares how similarly the
+                    // two fingers have moved (parallel swipe) vs. how
+                    // differently (pinch).
+                    var twoFingerOriginA = Offset.Zero
+                    var twoFingerOriginB = Offset.Zero
+                    // Live two-finger gesture mode. Committed mid-gesture as
+                    // soon as the motion is unambiguous (see the classifier
+                    // below); UNDECIDED two-finger motion applies no transform.
+                    var twoFingerMode = TwoFingerMode.UNDECIDED
+                    // Brightness-swipe anchors, captured when the swipe
+                    // commits (mid-gesture), so re-anchoring the origin on a
+                    // pointer re-land can't eat the accumulated swipe.
+                    var swipeStartBrightness = 0f
+                    var swipeStartFocalY = 0f
                     // End-of-two-finger-phase snapshot, for classifying a
                     // vertical two-finger swipe on lift.
                     var twoFingerLastFocal = Offset.Zero
-                    var twoFingerLastDist = 0f
                     val velocity = VelocityTracker()
 
                     val trace = GestureTrace().apply {
@@ -492,6 +513,16 @@ fun PlayerScreen(
                         }
                     }
 
+                    // Continuous brightness tracking applies when both swipe
+                    // directions are still bound to their default brightness
+                    // actions; any other mapping keeps the discrete
+                    // fire-on-lift dispatch through the gesture map.
+                    val swipeContinuous =
+                        gestures.map[PlayerGesture.TWO_FINGER_SWIPE_UP] ==
+                            PlayerAction.BRIGHTNESS_UP &&
+                            gestures.map[PlayerGesture.TWO_FINGER_SWIPE_DOWN] ==
+                                PlayerAction.BRIGHTNESS_DOWN
+
                     do {
                         val event = awaitPointerEvent()
                         event.changes.forEach { ch ->
@@ -507,7 +538,23 @@ fun PlayerScreen(
                         if (count >= 2) longPressJob.cancel()
 
                         if (count >= 2) {
-                            // Two-finger transform: pinch to zoom, drag to pan.
+                            // Two-finger transform, classified LIVE.
+                            // On-device traces showed the old
+                            // classify-on-lift rule (|focal dy| > |span
+                            // change|) almost never held: real two-finger
+                            // swipes drift the finger span by 200-700px, so
+                            // deliberate brightness swipes kept resolving as
+                            // pinches (leaving a stray zoom behind). The
+                            // gesture now commits to a mode mid-motion:
+                            //   SWIPE — both fingers moved the same way
+                            //     (focal travel outpaces the differential
+                            //     finger motion) with dominant vertical focal
+                            //     travel, at 1x zoom.
+                            //   PINCH — anything else: span change beyond
+                            //     slop, or any two-finger motion while zoomed
+                            //     (focal motion pans a zoomed video).
+                            // While UNDECIDED no transform applies, so an
+                            // aborted swipe can't leave a stray zoom.
                             val a = downIds.values.elementAt(0)
                             val b = downIds.values.elementAt(1)
                             val dist = (a - b).getDistance()
@@ -515,7 +562,50 @@ fun PlayerScreen(
                             if (transitioned) {
                                 twoFingerOriginFocal = focal
                                 twoFingerOriginDist = dist
-                            } else if (prevDist > 1f) {
+                                twoFingerOriginA = a
+                                twoFingerOriginB = b
+                            }
+                            if (twoFingerMode == TwoFingerMode.UNDECIDED) {
+                                val focalDx = focal.x - twoFingerOriginFocal.x
+                                val focalDy = focal.y - twoFingerOriginFocal.y
+                                val focalTravel = hypot(focalDx, focalDy)
+                                // How differently the two fingers moved:
+                                // ~0 for a parallel swipe, large for a pinch.
+                                val fingerDiff =
+                                    ((a - twoFingerOriginA) -
+                                        (b - twoFingerOriginB)).getDistance()
+                                val spanDelta = abs(dist - twoFingerOriginDist)
+                                trace.twoFingerTravel = focalTravel + spanDelta
+                                if (focalTravel + spanDelta >
+                                    viewConfiguration.touchSlop
+                                ) {
+                                    significantMove = true
+                                    longPressJob.cancel()
+                                }
+                                if (zoom <= 1f &&
+                                    abs(focalDy) >= twoFingerSwipeSlopPx &&
+                                    abs(focalDy) > abs(focalDx) &&
+                                    focalTravel > fingerDiff
+                                ) {
+                                    twoFingerMode = TwoFingerMode.SWIPE
+                                    longPressJob.cancel()
+                                    swipeStartBrightness = brightness
+                                    swipeStartFocalY = focal.y
+                                    if (swipeContinuous) {
+                                        swipingBrightness = true
+                                        interacting = true
+                                    }
+                                } else if (spanDelta >= twoFingerPinchSlopPx ||
+                                    (zoom > 1f &&
+                                        focalTravel >= twoFingerSwipeSlopPx)
+                                ) {
+                                    twoFingerMode = TwoFingerMode.PINCH
+                                    longPressJob.cancel()
+                                }
+                            }
+                            if (twoFingerMode == TwoFingerMode.PINCH &&
+                                !transitioned && prevDist > 1f
+                            ) {
                                 val traveled =
                                     (focal - twoFingerOriginFocal).getDistance() +
                                         abs(dist - twoFingerOriginDist)
@@ -556,11 +646,25 @@ fun PlayerScreen(
                                     panY = newPanY.coerceIn(-maxY, maxY)
                                 }
                                 trace.sample(now, 2, focal, zoom, panX, panY)
+                            } else if (twoFingerMode == TwoFingerMode.SWIPE) {
+                                // Live brightness tracking: a full screen
+                                // height of focal travel sweeps the whole
+                                // 0..1 range; up (negative dy) brightens.
+                                // Zoom/pan stay untouched — the swipe owns
+                                // this gesture, so a sloppy swipe can never
+                                // zoom the video.
+                                if (swipeContinuous) {
+                                    applyBrightness(
+                                        (swipeStartBrightness -
+                                            (focal.y - swipeStartFocalY) / h)
+                                            .coerceIn(0.01f, 1f)
+                                    )
+                                }
+                                trace.sample(now, 2, focal, zoom, panX, panY)
                             }
                             prevDist = dist
                             prevFocal = focal
                             twoFingerLastFocal = focal
-                            twoFingerLastDist = dist
                             active.forEach { it.consume() }
                         } else if (count == 1) {
                             // The still-down pointer. Prefer this event's own
@@ -622,44 +726,40 @@ fun PlayerScreen(
                     trace.endPanX = panX
                     trace.endPanY = panY
 
-                    if (significantMove) {
-                        // Two-finger vertical swipe (brightness by default):
-                        // dominant focal travel in Y, larger than both the X
-                        // travel and the pinch-span change. Undo whatever
-                        // incidental zoom/pan the live two-finger transform
-                        // applied during the swipe, then fire the mapped
-                        // action.
-                        if (maxPointers >= 2 && twoFingerLastDist > 0f) {
-                            val dx = twoFingerLastFocal.x - twoFingerOriginFocal.x
-                            val dy = twoFingerLastFocal.y - twoFingerOriginFocal.y
-                            val spanDelta =
-                                abs(twoFingerLastDist - twoFingerOriginDist)
-                            if (abs(dy) >= twoFingerSwipeMinPx &&
-                                abs(dy) > abs(dx) &&
-                                abs(dy) > spanDelta
-                            ) {
-                                zoom = trace.startZoom
-                                panX = trace.startPanX
-                                panY = trace.startPanY
-                                val swipe = if (dy < 0) {
-                                    PlayerGesture.TWO_FINGER_SWIPE_UP
-                                } else {
-                                    PlayerGesture.TWO_FINGER_SWIPE_DOWN
-                                }
-                                trace.type = "twoFingerSwipe"
-                                trace.note("dir=${if (dy < 0) "up" else "down"}")
-                                trace.note("action=${gestures.map[swipe]}")
-                                trace.endZoom = zoom
-                                trace.endPanX = panX
-                                trace.endPanY = panY
-                                telemetry.event("gesture", trace.toPayload())
-                                performGestureAction(
-                                    gestures.map[swipe] ?: PlayerAction.NONE,
-                                    twoFingerLastFocal, w, h, center,
-                                )
-                                return@awaitEachGesture
-                            }
+                    if (twoFingerMode == TwoFingerMode.SWIPE) {
+                        // Gesture committed live as a vertical swipe. The
+                        // continuous mapping already applied brightness
+                        // frame-by-frame; other mappings dispatch once here.
+                        if (swipeContinuous) {
+                            swipingBrightness = false
+                            interacting = false
+                            brightnessHudSeq++ // linger the pill ~2s past lift
                         }
+                        val dy = twoFingerLastFocal.y - twoFingerOriginFocal.y
+                        val swipe = if (dy < 0) {
+                            PlayerGesture.TWO_FINGER_SWIPE_UP
+                        } else {
+                            PlayerGesture.TWO_FINGER_SWIPE_DOWN
+                        }
+                        trace.type = "twoFingerSwipe"
+                        trace.note("dir=${if (dy < 0) "up" else "down"}")
+                        if (swipeContinuous) {
+                            trace.note(
+                                "continuous=1 bright=%.2f".format(brightness)
+                            )
+                            telemetry.event("gesture", trace.toPayload())
+                        } else {
+                            trace.note("action=${gestures.map[swipe]}")
+                            telemetry.event("gesture", trace.toPayload())
+                            performGestureAction(
+                                gestures.map[swipe] ?: PlayerAction.NONE,
+                                twoFingerLastFocal, w, h, center,
+                            )
+                        }
+                        return@awaitEachGesture
+                    }
+
+                    if (significantMove) {
                         trace.type = if (maxPointers >= 2) "pinch" else "pan"
                         // A completed pinch overrides the single-tap zoom
                         // target so the next tap restores this level.
@@ -778,7 +878,7 @@ fun PlayerScreen(
         // (The OSD brightness slider row only exists while the controls are
         // visible, which they usually aren't when gesturing on the video.)
         AnimatedVisibility(
-            visible = brightnessHud && !inPip,
+            visible = (brightnessHud || swipingBrightness) && !inPip,
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier.align(Alignment.Center)
@@ -1149,6 +1249,13 @@ private class OsdHitRects {
     fun contains(p: Offset): Boolean =
         top?.contains(p) == true || bottom?.contains(p) == true
 }
+
+/**
+ * Live classification of an in-progress two-finger gesture on the player
+ * surface. Committed mid-gesture by the pointerInput classifier in
+ * [PlayerScreen]; see the comment there for the disambiguation rules.
+ */
+private enum class TwoFingerMode { UNDECIDED, PINCH, SWIPE }
 
 /**
  * Gesture dispatch bookkeeping for the player's video surface. Held in a

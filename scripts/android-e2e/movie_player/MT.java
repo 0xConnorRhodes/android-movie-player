@@ -16,9 +16,13 @@ import java.lang.reflect.Method;
  *   CLASSPATH=/data/local/tmp/mtinject.dex app_process /system/bin MT <cmd> ...
  *
  * Commands:
- *   tap2 x1 y1 x2 y2              two-finger tap
- *   swipe2 x1 y1 x2 y2 dx dy ms   two-finger swipe (both fingers move by dx,dy)
- *   pinch2 x1 y1 x2 y2 spread ms  two-finger pinch (span scales by `spread`)
+ *   tap2 x1 y1 x2 y2                  two-finger tap
+ *   swipe2 x1 y1 x2 y2 dx dy ms       two-finger swipe (both fingers move by dx,dy)
+ *   swipe2x x1 y1 x2 y2 dx1 dy1 dx2 dy2 ms
+ *                                      two-finger swipe with independent
+ *                                      per-finger deltas (sloppy human swipe:
+ *                                      fingers converge/diverge mid-swipe)
+ *   pinch2 x1 y1 x2 y2 spread ms      two-finger pinch (span scales by `spread`)
  */
 public class MT {
     // Global input injection (the path the `input` binary uses). API 35's
@@ -69,6 +73,11 @@ public class MT {
             case "swipe2":
                 swipe2(f(args[1]), f(args[2]), f(args[3]), f(args[4]),
                       f(args[5]), f(args[6]), Long.parseLong(args[7]));
+                break;
+            case "swipe2x":
+                swipe2x(f(args[1]), f(args[2]), f(args[3]), f(args[4]),
+                       f(args[5]), f(args[6]), f(args[7]), f(args[8]),
+                       Long.parseLong(args[9]));
                 break;
             case "pinch2":
                 pinch2(f(args[1]), f(args[2]), f(args[3]), f(args[4]),
@@ -147,17 +156,23 @@ public class MT {
 
     static void swipe2(float x1, float y1, float x2, float y2,
                        float dx, float dy, long ms) throws Exception {
+        swipe2x(x1, y1, x2, y2, dx, dy, dx, dy, ms);
+    }
+
+    static void swipe2x(float x1, float y1, float x2, float y2,
+                        float dx1, float dy1, float dx2, float dy2,
+                        long ms) throws Exception {
         long downT = SystemClock.uptimeMillis();
         down2(downT, x1, y1, x2, y2);
         int steps = Math.max(2, (int) (ms / 16));
         for (int i = 1; i <= steps; i++) {
             float f = i / (float) steps;
             move2(downT, SystemClock.uptimeMillis(),
-                    x1 + dx * f, y1 + dy * f, x2 + dx * f, y2 + dy * f);
+                    x1 + dx1 * f, y1 + dy1 * f, x2 + dx2 * f, y2 + dy2 * f);
             Thread.sleep(ms / steps);
         }
         up2(downT, SystemClock.uptimeMillis(),
-                x1 + dx, y1 + dy, x2 + dx, y2 + dy);
+                x1 + dx1, y1 + dy1, x2 + dx2, y2 + dy2);
     }
 
     static void pinch2(float x1, float y1, float x2, float y2,

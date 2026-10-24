@@ -218,6 +218,11 @@ e2e_screenshot 07-two-finger-tap-toggled
 settle_paused || { echo "FAIL: settle after two-finger tap"; exit 1; }
 
 # --- 6. two-finger swipe up raises brightness (pill appears, value rises) ---
+# Park the level at the floor first so every later "raises" assertion has
+# headroom regardless of the emulator's system brightness.
+adb_e shell "$MT_SH swipe2 490 1500 590 1500 0 900 400"
+adb_e shell "$MT_SH swipe2 490 1500 590 1500 0 900 400"
+sleep 0.3
 adb_e shell "$MT_SH swipe2 490 1650 590 1650 0 -700 400"
 B1=""
 for i in 1 2 3; do B1=$(brightness_percent) && break; sleep 0.5; done
@@ -234,6 +239,58 @@ for i in 1 2 3; do B3=$(brightness_percent) && break; sleep 0.5; done
 [ -n "$B3" ] && [ "$B3" -lt "$B2" ] \
     || { echo "FAIL: swipe down did not lower brightness ($B2 -> $B3)"; exit 1; }
 e2e_screenshot 09-brightness-lowered
+
+# --- 7b. sloppy human swipe still triggers: fingers converge while
+# swiping up (span drifts ~260px mid-swipe — the motion shape from
+# on-device traces that the old classify-on-lift rule lost to the span
+# change, so deliberate swipes resolved as pinches) ---
+adb_e shell "$MT_SH swipe2x 490 1600 590 1650 0 -700 0 -350 500"
+for i in 1 2 3; do B4=$(brightness_percent) && break; sleep 0.5; done
+[ -n "$B4" ] && [ "$B4" -gt "$B3" ] \
+    || { echo "FAIL: converging two-finger swipe did not raise brightness ($B3 -> $B4)"; exit 1; }
+e2e_screenshot 09b-sloppy-swipe-brightness
+
+# --- 7c. vertically-stacked fingers, uneven travel (top finger 400px,
+# bottom 800px — real-hand shape from on-device gesture traces) ---
+adb_e shell "$MT_SH swipe2x 540 900 560 1700 0 -400 0 -800 700"
+for i in 1 2 3; do B5=$(brightness_percent) && break; sleep 0.5; done
+[ -n "$B5" ] && [ "$B5" -gt "$B4" ] \
+    || { echo "FAIL: stacked-finger swipe did not raise brightness ($B4 -> $B5)"; exit 1; }
+
+# --- 7d. live feedback: the pill is on screen WHILE the swipe is in
+# flight, not only after lift. Dump mid-gesture (swipe runs 4.5s, dump
+# takes ~1.5s). ---
+sleep 2.5   # let the previous pill fade so the in-flight value is unambiguous
+adb_e shell "$MT_SH swipe2x 490 1900 590 1900 0 900 0 900 4500" &
+MT_PID=$!
+sleep 1.0
+for i in 1 2 3; do BM=$(brightness_percent) && break; sleep 0.5; done
+wait $MT_PID
+sleep 0.5
+for i in 1 2 3; do BF=$(brightness_percent) && break; sleep 0.5; done
+[ -n "$BM" ] || { echo "FAIL: no brightness pill while swipe in flight"; exit 1; }
+[ -n "$BF" ] && [ "$BF" -lt "$BM" ] \
+    || { echo "FAIL: in-flight swipe did not dim progressively ($BM -> $BF)"; exit 1; }
+e2e_screenshot 09d-live-pill
+
+# --- 7e. a pinch is not a swipe: spreading fingers must zoom, not fire
+# the brightness pill; and two-finger motion while zoomed pans, never
+# brightens (the brightness swipe is a 1x-only gesture) ---
+sleep 2.5   # let the previous pill fade
+adb_e shell "$MT_SH pinch2 300 1150 780 1150 1.8 500"
+sleep 0.5
+[ -n "$(brightness_percent)" ] \
+    && { echo "FAIL: pinch fired the brightness pill"; exit 1; }
+adb_e shell "$MT_SH swipe2 490 1150 590 1150 0 500 400"
+sleep 0.5
+[ -n "$(brightness_percent)" ] \
+    && { echo "FAIL: two-finger pan while zoomed fired the brightness pill"; exit 1; }
+e2e_screenshot 09e-pinch-pan-no-brightness
+# long press toggles the zoom back off, and must not fire the pill either
+adb_e shell input swipe $CENTER_X $CENTER_Y $CENTER_X $CENTER_Y 500
+sleep 0.5
+[ -n "$(brightness_percent)" ] \
+    && { echo "FAIL: zoom-off long press fired the brightness pill"; exit 1; }
 
 # --- 8. transport still works: seek back changes position ---
 settle_paused || { echo "FAIL: settle before seek"; exit 1; }

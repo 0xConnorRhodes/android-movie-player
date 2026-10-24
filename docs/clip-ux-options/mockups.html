@@ -1,0 +1,514 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  :root{
+    --accent:#D0BCFF;
+    --on-accent:#241A3E;
+    --frost:rgba(0,0,0,0.53);
+    --chip:rgba(255,255,255,0.13);
+    --sheet:#1C1B20;
+    --field:#28272E;
+    --line:#3A3944;
+  }
+  *{margin:0;padding:0;box-sizing:border-box;}
+  body{background:#000;font-family:Roboto,"Segoe UI","Helvetica Neue",Arial,sans-serif;color:#fff;}
+  .wrap{width:912px;background:#0c0c10;}
+  .screen{position:relative;width:912px;height:412px;overflow:hidden;background:#0B0E1A;}
+  .icn{width:22px;height:22px;fill:currentColor;display:block;}
+  .tnum{font-variant-numeric:tabular-nums;}
+
+  /* ---------- lecture video frame ---------- */
+  .video{position:absolute;inset:0;background:radial-gradient(120% 140% at 30% 20%, #141B33 0%, #0B0E1A 55%, #070910 100%);}
+  .kicker{position:absolute;left:96px;top:64px;font-size:12px;letter-spacing:2.5px;color:#8fa3d9;font-weight:500;}
+  .slide-title{position:absolute;left:96px;top:84px;font-size:30px;font-weight:600;color:#F2F5FF;letter-spacing:.2px;}
+  .slide-rule{position:absolute;left:96px;top:130px;width:52px;height:3px;background:var(--accent);border-radius:2px;}
+  .bullet{position:absolute;left:96px;font-size:14px;color:#B9C4E0;line-height:1.5;}
+  .bullet::before{content:"";position:absolute;left:-18px;top:7px;width:6px;height:6px;border-radius:50%;background:#5B6BA8;}
+  .diagram{position:absolute;right:170px;top:96px;width:230px;height:170px;border:1px solid #2C3654;border-radius:8px;background:linear-gradient(180deg,#111628,#0D1120);padding:10px;}
+  .dbox{height:24px;border-radius:4px;margin-bottom:7px;background:#1B2340;border:1px solid #2E3A63;font-size:10px;color:#8FA0CC;display:flex;align-items:center;justify-content:center;}
+  .cam{position:absolute;right:36px;bottom:36px;width:132px;height:88px;border-radius:8px;overflow:hidden;border:1px solid rgba(255,255,255,0.18);
+       background:linear-gradient(180deg,#3A3F52 0%,#23273A 60%,#191C2B 100%);}
+  .cam .head{position:absolute;left:50%;top:26px;transform:translateX(-50%);width:30px;height:30px;border-radius:50%;background:#C9A184;}
+  .cam .torso{position:absolute;left:50%;top:58px;transform:translateX(-50%);width:74px;height:40px;border-radius:22px 22px 0 0;background:#31435F;}
+  .vignette{position:absolute;inset:0;background:linear-gradient(180deg,rgba(0,0,0,0.45) 0%,rgba(0,0,0,0) 22%,rgba(0,0,0,0) 62%,rgba(0,0,0,0.55) 100%);}
+
+  /* ---------- standard OSD chrome ---------- */
+  .topbar{position:absolute;top:0;left:0;right:0;height:48px;background:var(--frost);display:flex;align-items:center;padding:0 6px;gap:2px;}
+  .ibtn{width:42px;height:42px;display:flex;align-items:center;justify-content:center;color:#fff;border-radius:50%;}
+  .ibtn.sm{width:36px;height:36px;}
+  .title{font-size:14px;font-weight:500;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .bottom{position:absolute;bottom:0;left:0;right:0;background:var(--frost);padding:10px 16px 8px;}
+  .seekt{display:flex;align-items:center;gap:10px;font-size:12px;color:#fff;}
+  .track{position:relative;flex:1;height:26px;}
+  .track .rail{position:absolute;left:0;right:0;top:12px;height:3px;border-radius:2px;background:rgba(255,255,255,0.30);}
+  .track .fill{position:absolute;left:0;top:12px;height:3px;border-radius:2px;background:var(--accent);}
+  .track .thumb{position:absolute;top:13.5px;width:11px;height:11px;border-radius:50%;background:var(--accent);transform:translate(-50%,-50%);}
+  .transport{display:flex;justify-content:center;align-items:center;gap:26px;padding-top:2px;}
+  .playbtn{width:40px;height:40px;display:flex;align-items:center;justify-content:center;}
+  .playbtn .icn{width:34px;height:34px;}
+  .scr{display:flex;justify-content:flex-end;align-items:center;gap:2px;padding-top:2px;}
+  .ibtn.active{background:var(--accent);color:var(--on-accent);}
+  .ibtn.active .icn{fill:var(--on-accent);}
+  .ripplehint{font-size:10px;color:rgba(255,255,255,0.55);margin-left:6px;}
+
+  /* ---------- generic chips/buttons ---------- */
+  .pill{display:inline-flex;align-items:center;gap:6px;background:var(--chip);border-radius:16px;padding:5px 12px;font-size:12px;color:#fff;}
+  .pill .icn{width:14px;height:14px;fill:var(--accent);}
+  .btn{display:inline-flex;align-items:center;justify-content:center;gap:7px;border-radius:20px;padding:8px 18px;font-size:13px;font-weight:500;}
+  .btn .icn{width:16px;height:16px;}
+  .btn.filled{background:var(--accent);color:var(--on-accent);font-weight:600;}
+  .btn.tonal{background:rgba(255,255,255,0.12);color:#fff;}
+  .btn.outline{border:1px solid var(--line);color:#E4E1EA;background:transparent;}
+  .field{display:flex;align-items:center;gap:8px;background:var(--field);border:1px solid var(--line);border-radius:10px;padding:9px 12px;font-size:13px;color:#fff;}
+  .field .icn{width:15px;height:15px;fill:#948F9E;flex:none;}
+  .field .hint{margin-left:auto;font-size:11px;color:#948F9E;flex:none;}
+
+  /* ---------- caption ---------- */
+  .caption{padding:14px 18px 16px;border-top:1px solid #1E1E26;background:#101014;}
+  .caption h2{font-size:15px;font-weight:700;color:#fff;margin-bottom:5px;}
+  .caption h2 .num{color:var(--accent);margin-right:8px;}
+  .caption p{font-size:12.5px;line-height:1.55;color:#C9C9D2;max-width:860px;}
+  .caption .tags{margin-top:8px;display:flex;gap:8px;flex-wrap:wrap;}
+  .tag{font-size:11px;padding:3px 10px;border-radius:11px;background:#1A1A22;border:1px solid #26262F;color:#A8A8B4;}
+  .tag.good{color:#9FD8A8;border-color:#28402D;}
+  .tag.bad{color:#E0A9A9;border-color:#42292B;}
+
+  /* ---------- option 1: clip pill ---------- */
+  .clippill{display:flex;align-items:center;gap:8px;margin-bottom:8px;}
+  .mark{display:inline-flex;align-items:center;gap:6px;border-radius:14px;padding:4px 11px;font-size:12px;font-weight:600;}
+  .mark.a{background:rgba(208,188,255,0.20);color:var(--accent);border:1px solid rgba(208,188,255,0.55);}
+  .mark.b{background:rgba(255,255,255,0.10);color:#fff;border:1px solid var(--line);}
+  .mark .lbl{font-size:10px;font-weight:700;letter-spacing:1px;}
+  .dur{font-size:12px;color:var(--accent);font-weight:700;}
+  .durwrap{display:flex;align-items:center;gap:5px;margin-left:2px;}
+  .durwrap .icn{width:13px;height:13px;fill:var(--accent);}
+  .savechip{margin-left:auto;display:inline-flex;align-items:center;gap:6px;background:var(--accent);color:var(--on-accent);
+            border-radius:15px;padding:5px 13px;font-size:12px;font-weight:700;}
+
+  /* ---------- option 2: trim editor ---------- */
+  .scrim{position:absolute;inset:0;background:linear-gradient(180deg,rgba(0,0,0,0.62) 0%,rgba(0,0,0,0.18) 30%,rgba(0,0,0,0.10) 45%,rgba(0,0,0,0.72) 72%,rgba(0,0,0,0.88) 100%);}
+  .bracket{position:absolute;width:34px;height:34px;border:3px solid var(--accent);}
+  .framechip{position:absolute;display:inline-flex;align-items:center;gap:6px;background:rgba(0,0,0,0.62);border-radius:14px;padding:4px 11px;font-size:11px;color:#fff;}
+  .editor{position:absolute;left:0;right:0;bottom:0;padding:0 16px 10px;}
+  .times{display:flex;align-items:center;justify-content:space-between;font-size:12.5px;margin-bottom:24px;}
+  .times .side{display:flex;flex-direction:column;}
+  .times .side .cap{font-size:10px;letter-spacing:1.5px;color:#948F9E;font-weight:700;}
+  .times .side.b{text-align:right;}
+  .durmid{background:var(--accent);color:var(--on-accent);font-weight:700;font-size:12px;border-radius:12px;padding:3px 12px;}
+  .filmstrip{position:relative;height:62px;border-radius:6px;overflow:visible;}
+  .strip{position:absolute;left:22px;right:22px;top:0;bottom:0;border-radius:6px;overflow:hidden;display:flex;}
+  .th{flex:1;position:relative;background:linear-gradient(155deg,#232B47,#12172B);border-right:1px solid rgba(0,0,0,0.5);}
+  .th::before{content:"";position:absolute;left:5px;right:8px;top:8px;height:3px;border-radius:2px;background:rgba(233,238,255,0.75);}
+  .th::after{content:"";position:absolute;left:5px;right:16px;top:15px;height:2px;border-radius:2px;background:rgba(233,238,255,0.35);}
+  .th:nth-child(3n){filter:hue-rotate(28deg) brightness(1.1);}
+  .th:nth-child(4n){filter:hue-rotate(-18deg) brightness(0.92);}
+  .th:nth-child(5n){filter:hue-rotate(52deg);}
+  .shade{position:absolute;top:0;bottom:0;background:rgba(8,8,12,0.72);}
+  .shade.l{left:0;border-radius:6px 0 0 6px;}
+  .shade.r{right:0;border-radius:0 6px 6px 0;}
+  .handle{position:absolute;top:-4px;bottom:-4px;width:22px;background:var(--accent);border-radius:5px;display:flex;align-items:center;justify-content:center;
+          box-shadow:0 2px 8px rgba(0,0,0,0.55);}
+  .handle .grip{width:2.5px;height:22px;border-radius:2px;background:rgba(36,26,62,0.65);box-shadow:4px 0 0 rgba(36,26,62,0.65),-4px 0 0 rgba(36,26,62,0.65);}
+  .handle .taglbl{position:absolute;top:-17px;font-size:9px;font-weight:800;letter-spacing:1px;color:var(--accent);}
+  .playhead{position:absolute;top:-5px;bottom:-5px;width:2px;background:#fff;box-shadow:0 0 6px rgba(255,255,255,0.9);}
+  .edrow{display:flex;align-items:center;gap:10px;margin-top:10px;}
+  .edrow .field{flex:1;}
+
+  /* ---------- option 3: capture + loop ---------- */
+  .status{position:absolute;top:56px;right:16px;display:flex;flex-direction:column;gap:6px;align-items:flex-end;}
+  .stat{display:inline-flex;align-items:center;gap:7px;background:rgba(0,0,0,0.62);border-radius:16px;padding:6px 13px;font-size:12px;}
+  .stat .dot{width:8px;height:8px;border-radius:50%;background:#EF8B8B;box-shadow:0 0 8px #EF8B8B;}
+  .stat .icn{width:14px;height:14px;fill:var(--accent);}
+  .capture{position:absolute;left:50%;transform:translateX(-50%);bottom:22px;width:660px;background:rgba(18,17,22,0.94);border:1px solid #2C2B33;
+           border-radius:18px;padding:13px 16px;box-shadow:0 10px 34px rgba(0,0,0,0.6);}
+  .caprow1{display:flex;align-items:center;gap:10px;}
+  .caprow1 .mark{font-weight:600;}
+  .caprow1 .loop{display:inline-flex;align-items:center;gap:5px;font-size:11px;color:#9FD8A8;margin-left:auto;font-weight:600;}
+  .caprow1 .loop .icn{width:13px;height:13px;fill:#9FD8A8;}
+  .caprow2{display:flex;align-items:center;gap:8px;margin-top:11px;}
+  .nudge{display:inline-flex;align-items:center;gap:4px;}
+  .nudge button{width:26px;height:26px;border-radius:8px;border:1px solid var(--line);background:#26252C;color:#fff;font-size:11px;font-weight:700;cursor:default;}
+  .nudge .t{font-size:12.5px;color:#fff;min-width:74px;text-align:center;font-weight:600;}
+  .caprow2 .field{flex:1;}
+  .bigdur{font-size:15px;font-weight:800;color:var(--accent);margin-left:2px;}
+
+  /* ---------- option 4: bottom sheet ---------- */
+  .sheetscrim{position:absolute;inset:0;background:rgba(0,0,0,0.45);}
+  .sheet{position:absolute;left:0;right:0;bottom:0;background:var(--sheet);border-radius:22px 22px 0 0;padding:10px 18px 14px;box-shadow:0 -12px 40px rgba(0,0,0,0.65);}
+  .grab{width:34px;height:4px;border-radius:2px;background:#4A4954;margin:0 auto 8px;}
+  .sheet h3{font-size:14.5px;font-weight:600;display:flex;align-items:center;gap:8px;margin-bottom:10px;}
+  .sheet h3 .icn{width:17px;height:17px;fill:var(--accent);}
+  .rtimes{display:flex;justify-content:space-between;font-size:11.5px;color:#948F9E;margin:-2px 2px 2px;}
+  .rangebar{position:relative;height:30px;margin:2px 2px 10px;}
+  .rangebar .rail{position:absolute;left:0;right:0;top:13px;height:4px;border-radius:2px;background:#37363F;}
+  .rangebar .win{position:absolute;top:13px;height:4px;background:var(--accent);border-radius:2px;}
+  .rangebar .rthumb{position:absolute;top:15px;width:17px;height:17px;border-radius:50%;background:var(--accent);transform:translate(-50%,-50%);
+                    box-shadow:0 0 0 5px rgba(208,188,255,0.18);}
+  .stepper{display:flex;align-items:center;gap:8px;margin-bottom:8px;}
+  .stepper .lab{font-size:10px;letter-spacing:1.4px;font-weight:700;color:#948F9E;width:44px;}
+  .stepper .t{font-size:14px;font-weight:700;min-width:86px;text-align:center;}
+  .stepper button{height:28px;min-width:44px;border-radius:14px;border:1px solid var(--line);background:#26252C;color:#fff;font-size:11.5px;font-weight:600;}
+  .stepper .grow{flex:1;}
+  .sheet .foot{display:flex;align-items:center;gap:10px;margin-top:2px;}
+  .sheet .foot .field{flex:1;}
+
+  /* ---------- option 5: range seek bar ---------- */
+  .rtrack{position:relative;flex:1;height:30px;}
+  .rtrack .rail{position:absolute;left:0;right:0;top:14px;height:3px;border-radius:2px;background:rgba(255,255,255,0.28);}
+  .rtrack .span{position:absolute;top:11px;height:7px;border-radius:4px;background:var(--accent);box-shadow:0 0 10px rgba(208,188,255,0.45);}
+  .rtrack .diml{position:absolute;left:0;top:14px;height:3px;background:rgba(255,255,255,0.10);}
+  .rtrack .rthumb{position:absolute;top:15.5px;width:15px;height:15px;border-radius:50%;background:var(--accent);transform:translate(-50%,-50%);
+                  box-shadow:0 1px 5px rgba(0,0,0,0.6);display:flex;align-items:center;justify-content:center;
+                  font-size:8.5px;font-weight:800;color:var(--on-accent);}
+  .chips{display:flex;align-items:center;gap:8px;padding-top:6px;}
+  .chips .pill .icn{width:13px;height:13px;}
+  .zoomhint{margin-left:auto;display:inline-flex;align-items:center;gap:5px;font-size:10.5px;color:rgba(255,255,255,0.55);}
+  .timelabels{display:flex;justify-content:space-between;font-size:11px;color:#fff;}
+
+  /* ---------- settings ---------- */
+  .set-screen{position:relative;width:412px;height:720px;overflow:hidden;background:#111013;display:flex;flex-direction:column;}
+  .set-screen .wrap-cap{width:412px;}
+  .setlist{flex:1;overflow:hidden;padding:58px 0 6px;}
+  .srow{display:flex;align-items:center;gap:16px;padding:15px 20px;}
+  .srow .icn{width:21px;height:21px;fill:#CAC4D0;flex:none;}
+  .srow .tx{flex:1;}
+  .srow .tx .t{font-size:14.5px;color:#E6E1E5;}
+  .srow .tx .s{font-size:12px;color:#948F9E;margin-top:2px;}
+  .srow.new{background:rgba(208,188,255,0.08);border-left:3px solid var(--accent);}
+  .srow.new .icn{fill:var(--accent);}
+  .sw{width:44px;height:24px;border-radius:12px;background:rgba(208,188,255,0.35);position:relative;}
+  .sw::after{content:"";position:absolute;right:2px;top:2px;width:20px;height:20px;border-radius:50%;background:var(--accent);}
+  .setcap{padding:14px 18px 16px;border-top:1px solid #1E1E26;background:#101014;width:412px;}
+  .setcap h2{font-size:14px;font-weight:700;color:#fff;margin-bottom:5px;}
+  .setcap p{font-size:12px;line-height:1.5;color:#C9C9D2;}
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute">
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"/></symbol>
+  <symbol id="i-cut" viewBox="0 0 24 24"><path d="M9.64 7.64c.23-.5.36-1.05.36-1.64 0-2.21-1.79-4-4-4S2 3.79 2 6s1.79 4 4 4c.59 0 1.14-.13 1.64-.36L10 12l-2.36 2.36C7.14 14.13 6.59 14 6 14c-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4c0-.59-.13-1.14-.36-1.64L12 14l7 7h3v-1L9.64 7.64zM6 8a2 2 0 1 1 0-4 2 2 0 0 1 0 4zm0 12a2 2 0 1 1 0-4 2 2 0 0 1 0 4zM19 3l-6 6 2 2 7-7V3z"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><path d="M18 8h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm-6 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zm3.1-9H8.9V6c0-1.71 1.39-3.1 3.1-3.1 1.71 0 3.1 1.39 3.1 3.1v2z"/></symbol>
+  <symbol id="i-bright" viewBox="0 0 24 24"><path d="M12 9c-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3-1.34-3-3-3zm0-6l2.4 2.4h3.2v3.2L20 11l-2.4 2.4v3.2h-3.2L12 19l-2.4-2.4H6.4v-3.2L4 11l2.4-2.4V6.4h3.2L12 3z"/></symbol>
+  <symbol id="i-speed" viewBox="0 0 24 24"><path d="M20.38 8.57l-1.23 1.85a8 8 0 0 1-.22 7.58H5.07A8 8 0 0 1 15.58 6.85l1.85-1.23A10 10 0 0 0 3.35 19a2 2 0 0 0 1.72 1h13.85a2 2 0 0 0 1.74-1 10 10 0 0 0-.27-10.44zm-9.79 6.84a2 2 0 0 0 2.83 0l5.66-8.49-8.49 5.66a2 2 0 0 0 0 2.83z"/></symbol>
+  <symbol id="i-pip" viewBox="0 0 24 24"><path d="M19 11h-8v6h8v-6zm4 8V4.98C23 3.88 22.1 3 21 3H3c-1.1 0-2 .88-2 1.98V19c0 1.1.9 2 2 2h18c1.1 0 2-.9 2-2zm-2 .02H3V4.97h18v14.05z"/></symbol>
+  <symbol id="i-hist" viewBox="0 0 24 24"><path d="M13 3c-4.97 0-9 4.03-9 9H1l3.89 3.89.07.14L9 12H6c0-3.87 3.13-7 7-7s7 3.13 7 7-3.13 7-7 7c-1.93 0-3.68-.79-4.94-2.06l-1.42 1.42C8.27 19.99 10.51 21 13 21c4.97 0 9-4.03 9-9s-4.03-9-9-9zm-1 5v5l4.28 2.54.72-1.21-3.5-2.08V8H12z"/></symbol>
+  <symbol id="i-repeat" viewBox="0 0 24 24"><path d="M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4z"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></symbol>
+  <symbol id="i-edit" viewBox="0 0 24 24"><path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z"/></symbol>
+  <symbol id="i-replay" viewBox="0 0 24 24"><path d="M12 5V1L7 6l5 5V7c3.31 0 6 2.69 6 6s-2.69 6-6 6-6-2.69-6-6H4c0 4.42 3.58 8 8 8s8-3.58 8-8-3.58-8-8-8z"/></symbol>
+  <symbol id="i-fwd" viewBox="0 0 24 24"><path d="M12 5V1l5 5-5 5V7c-3.31 0-6 2.69-6 6s2.69 6 6 6 6-2.69 6-6h2c0 4.42-3.58 8-8 8s-8-3.58-8-8 3.58-8 8-8z"/></symbol>
+  <symbol id="i-zoom" viewBox="0 0 24 24"><path d="M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14zM11 7H9v2H7v2h2v2h2v-2h2V9h-2V7z"/></symbol>
+</svg>
+
+<!-- ============ OPTION 1 ============ -->
+<div class="wrap" id="opt1">
+  <div class="screen">
+    <div class="video">
+      <div class="kicker">CS 000 · LECTURE 7</div>
+      <div class="slide-title">Sample Lecture Slides</div>
+      <div class="slide-rule"></div>
+      <div class="bullet" style="top:170px;">Scaled dot-product attention replaces recurrence entirely</div>
+      <div class="bullet" style="top:200px;">Multi-head attention: 8 parallel projections per layer</div>
+      <div class="bullet" style="top:230px;">Training: 8 GPUs, 3.5 days on WMT14</div>
+      <div class="diagram">
+        <div class="dbox">Multi-Head Attention</div>
+        <div class="dbox">Add &amp; LayerNorm</div>
+        <div class="dbox">Feed Forward</div>
+        <div class="dbox" style="margin-bottom:0;">Add &amp; LayerNorm</div>
+      </div>
+      <div class="cam" style="bottom:160px;right:28px;"><div class="head"></div><div class="torso"></div></div>
+      <div class="vignette"></div>
+    </div>
+    <div class="topbar">
+      <div class="ibtn"><svg class="icn"><use href="#i-back"/></svg></div>
+      <div class="title">Sample Lecture.mp4</div>
+    </div>
+    <div class="bottom">
+      <!-- clip pill -->
+      <div class="clippill">
+        <span class="mark a"><span class="lbl">A</span><span class="tnum">00:41:52.4</span></span>
+        <span class="mark b"><span class="lbl">B</span><span class="tnum">00:41:59.7</span></span>
+        <span class="durwrap"><svg class="icn"><use href="#i-cut"/></svg><span class="dur tnum">7.3s</span></span>
+        <span class="savechip"><svg class="icn" style="width:13px;height:13px;fill:var(--on-accent);"><use href="#i-check"/></svg>Save clip</span>
+      </div>
+      <div class="seekt">
+        <span class="tnum">00:41:55</span>
+        <div class="track">
+          <div class="rail"></div>
+          <div class="fill" style="width:35.4%;"></div>
+          <div class="thumb" style="left:35.4%;"></div>
+        </div>
+        <span class="tnum">1:58:03</span>
+      </div>
+      <div class="transport">
+        <div class="ibtn"><svg class="icn"><use href="#i-replay"/></svg></div>
+        <div class="playbtn"><svg class="icn"><use href="#i-pause"/></svg></div>
+        <div class="ibtn"><svg class="icn"><use href="#i-fwd"/></svg></div>
+      </div>
+      <div class="scr">
+        <div class="ibtn sm"><svg class="icn"><use href="#i-hist"/></svg></div>
+        <div class="ibtn sm"><svg class="icn"><use href="#i-lock"/></svg></div>
+        <div class="ibtn sm"><svg class="icn"><use href="#i-bright"/></svg></div>
+        <div class="ibtn sm"><svg class="icn"><use href="#i-speed"/></svg></div>
+        <div class="ibtn sm active"><svg class="icn"><use href="#i-cut"/></svg></div>
+        <div class="ibtn sm"><svg class="icn"><use href="#i-pip"/></svg></div>
+      </div>
+    </div>
+  </div>
+  <div class="caption">
+    <h2><span class="num">Option 1</span>Mark A / Mark B while watching</h2>
+    <p>A scissors button joins the button row (next to brightness / speed). Tap it once: start A is marked at the playhead and keeps playing. Tap again: end B is marked. A slim pill appears showing A, B and clip length with a Save button. Save opens a small dialog with the name prefilled (<i>originalname_start-end</i>), editable, then writes the file to the Clips folder. Rewatch 30s back, tap, tap, save. Nothing covers the video.</p>
+    <div class="tags"><span class="tag good">Fastest while watching: 2 taps + save</span><span class="tag good">Zero visual noise</span><span class="tag bad">Precision limited to where you paused/played (± taps of seek)</span></div>
+  </div>
+</div>
+
+<!-- ============ OPTION 2 ============ -->
+<div class="wrap" id="opt2">
+  <div class="screen">
+    <div class="video">
+      <div class="kicker">CS 000 · LECTURE 7</div>
+      <div class="slide-title">Sample Lecture Slides</div>
+      <div class="slide-rule"></div>
+      <div class="bullet" style="top:170px;">Scaled dot-product attention replaces recurrence entirely</div>
+      <div class="bullet" style="top:200px;">Multi-head attention: 8 parallel projections per layer</div>
+      <div class="cam" style="bottom:170px;right:150px;"><div class="head"></div><div class="torso"></div></div>
+      <div class="vignette"></div>
+    </div>
+    <!-- corner brackets around previewed selection -->
+    <div class="bracket" style="left:26px;top:58px;border-right:none;border-bottom:none;"></div>
+    <div class="bracket" style="right:26px;top:58px;border-left:none;border-bottom:none;"></div>
+    <div class="bracket" style="left:26px;bottom:196px;border-right:none;border-top:none;"></div>
+    <div class="bracket" style="right:26px;bottom:196px;border-left:none;border-top:none;"></div>
+    <div class="framechip" style="left:70px;top:224px;"><svg class="icn" style="width:11px;height:11px;fill:#9FD8A8;"><use href="#i-play"/></svg>Start frame · paused at A</div>
+    <div class="scrim"></div>
+    <div class="topbar" style="background:transparent;">
+      <div class="ibtn"><svg class="icn"><use href="#i-back"/></svg></div>
+      <div class="title">New clip</div>
+      <div style="margin-left:auto;" class="btn tonal" >Preview ▶</div>
+    </div>
+    <div class="editor">
+      <div class="times">
+        <div class="side"><span class="cap">START</span><span class="tnum" style="color:var(--accent);font-weight:700;">00:41:52.4</span></div>
+        <span class="durmid tnum">0:07.3</span>
+        <div class="side b"><span class="cap">END</span><span class="tnum" style="color:#fff;font-weight:700;">00:41:59.7</span></div>
+      </div>
+      <div class="filmstrip">
+        <div class="strip">
+          <div class="th"></div><div class="th"></div><div class="th"></div><div class="th"></div><div class="th"></div>
+          <div class="th"></div><div class="th"></div><div class="th"></div><div class="th"></div><div class="th"></div>
+          <div class="th"></div><div class="th"></div><div class="th"></div><div class="th"></div>
+        </div>
+        <div class="shade l" style="width:40px;"></div>
+        <div class="shade r" style="width:64px;"></div>
+        <div class="handle" style="left:22px;"><div class="grip"></div><span class="taglbl">A</span></div>
+        <div class="handle" style="right:64px;"><div class="grip"></div><span class="taglbl">B</span></div>
+        <div class="playhead" style="left:60px;"></div>
+      </div>
+      <div class="edrow">
+        <div class="field"><svg class="icn"><use href="#i-edit"/></svg>Sample Lecture_00-41-52_00-41-59<span class="hint">.mp4</span></div>
+        <div class="btn filled">Save</div>
+      </div>
+    </div>
+  </div>
+  <div class="caption">
+    <h2><span class="num">Option 2</span>Filmstrip trim editor (Google Photos style)</h2>
+    <p>Tapping scissors opens a full trim view: the video pauses on the start frame with corner brackets, a filmstrip timeline appears with two drag handles (A/B), the length chip sits between the time stamps, and the name field + Save live at the bottom. Drag handles to trim, tap Preview to play just the selection, pinch the filmstrip to zoom for frame precision.</p>
+    <div class="tags"><span class="tag good">Familiar pattern, very precise (strip zoom)</span><span class="tag good">Visual: you see what you keep</span><span class="tag bad">Slower: leaves playback, more taps</span></div>
+  </div>
+</div>
+
+<!-- ============ OPTION 3 ============ -->
+<div class="wrap" id="opt3">
+  <div class="screen">
+    <div class="video">
+      <div class="kicker">CS 000 · LECTURE 7</div>
+      <div class="slide-title">Sample Lecture Slides</div>
+      <div class="slide-rule"></div>
+      <div class="bullet" style="top:170px;">Scaled dot-product attention replaces recurrence entirely</div>
+      <div class="bullet" style="top:200px;">Multi-head attention: 8 parallel projections per layer</div>
+      <div class="bullet" style="top:230px;">Training: 8 GPUs, 3.5 days on WMT14</div>
+      <div class="diagram" style="top:150px;">
+        <div class="dbox">Multi-Head Attention</div>
+        <div class="dbox">Add &amp; LayerNorm</div>
+        <div class="dbox">Feed Forward</div>
+        <div class="dbox" style="margin-bottom:0;">Add &amp; LayerNorm</div>
+      </div>
+      <div class="vignette"></div>
+    </div>
+    <div class="status">
+      <span class="stat"><span class="dot"></span><span class="tnum">Looping A → B · 0:07.3</span></span>
+      <span class="stat"><svg class="icn"><use href="#i-repeat"/></svg><span class="tnum">A 41:52.4 · B 41:59.7</span></span>
+    </div>
+    <div class="capture">
+      <div class="caprow1">
+        <span class="mark a"><span class="lbl">A</span><span class="tnum">00:41:52.4</span></span>
+        <span class="bigdur tnum">7.3s</span>
+        <span class="mark b"><span class="lbl">B</span><span class="tnum">00:41:59.7</span></span>
+        <span class="loop"><svg class="icn"><use href="#i-repeat"/></svg>looping for review</span>
+      </div>
+      <div class="caprow2">
+        <div class="nudge"><span style="font-size:11px;font-weight:800;color:var(--accent);">A</span><button>−1</button><button>−.1</button><span class="t tnum">41:52.4</span><button>+.1</button><button>+1</button></div>
+        <div class="nudge"><span style="font-size:11px;font-weight:800;color:#fff;">B</span><button>−1</button><button>−.1</button><span class="t tnum">41:59.7</span><button>+.1</button><button>+1</button></div>
+      </div>
+      <div class="caprow2" style="margin-top:8px;">
+        <div class="field"><svg class="icn"><use href="#i-edit"/></svg>the softmax insight</div>
+        <div class="btn filled" style="padding:8px 14px;"><svg class="icn" style="fill:var(--on-accent);"><use href="#i-check"/></svg></div>
+      </div>
+    </div>
+  </div>
+  <div class="caption">
+    <h2><span class="num">Option 3</span>Live capture, then loop &amp; fine-tune</h2>
+    <p>Tap scissors while watching: A is marked instantly and a small recording chip appears; the video keeps playing. Tap scissors again: B is marked and the player immediately jumps back to A and loops the segment so you can verify it by watching. A card at the bottom offers ±0.1s / ±1s nudge buttons for each end, a name field, and a checkmark to save. Fastest flow that still lets you verify and correct.</p>
+    <div class="tags"><span class="tag good">2 taps to define, verify by looping</span><span class="tag good">±0.1s nudges = precision without scrubbing</span><span class="tag bad">Card overlays video for a few seconds</span></div>
+  </div>
+</div>
+
+<!-- ============ OPTION 4 ============ -->
+<div class="wrap" id="opt4">
+  <div class="screen">
+    <div class="video">
+      <div class="kicker">CS 000 · LECTURE 7</div>
+      <div class="slide-title">Sample Lecture Slides</div>
+      <div class="slide-rule"></div>
+      <div class="bullet" style="top:170px;">Scaled dot-product attention replaces recurrence entirely</div>
+      <div class="cam" style="bottom:150px;"><div class="head"></div><div class="torso"></div></div>
+      <div class="vignette"></div>
+    </div>
+    <div class="sheetscrim"></div>
+    <div class="sheet">
+      <div class="grab"></div>
+      <h3><svg class="icn"><use href="#i-cut"/></svg>New clip · Sample Lecture.mp4</h3>
+      <div class="rtimes tnum"><span>41:40</span><span>41:50</span><span>42:00</span><span>42:10</span></div>
+      <div class="rangebar">
+        <div class="rail"></div>
+        <div class="win" style="left:28%;width:24%;"></div>
+        <div class="rthumb" style="left:28%;"></div>
+        <div class="rthumb" style="left:52%;"></div>
+        <div style="position:absolute;left:44%;top:15px;width:2px;height:14px;background:#fff;transform:translate(-50%,-50%);border-radius:1px;box-shadow:0 0 6px #fff;"></div>
+      </div>
+      <div class="stepper">
+        <span class="lab">START</span>
+        <button>−1s</button><button>−0.1</button>
+        <span class="t tnum" style="color:var(--accent);">00:41:52.4</span>
+        <button>+0.1</button><button>+1s</button>
+      </div>
+      <div class="stepper">
+        <span class="lab">END</span>
+        <button>−1s</button><button>−0.1</button>
+        <span class="t tnum">00:41:59.7</span>
+        <button>+0.1</button><button>+1s</button>
+      </div>
+      <div class="stepper">
+        <span class="lab">LENGTH</span>
+        <span class="t tnum" style="color:var(--accent);">0:07.3</span>
+        <span class="grow"></span>
+        <div class="btn tonal" style="padding:7px 14px;">▶ Play from A</div>
+      </div>
+      <div class="foot">
+        <div class="field"><svg class="icn"><use href="#i-edit"/></svg>Sample Lecture_00-41-52_00-41-59<span class="hint">.mp4</span></div>
+        <div class="btn filled">Save</div>
+        <div class="btn outline">Cancel</div>
+      </div>
+    </div>
+  </div>
+  <div class="caption">
+    <h2><span class="num">Option 4</span>Bottom-sheet editor with nudge steppers</h2>
+    <p>Scissors opens a half-screen sheet. A zoomed range slider (pinch to change zoom) gives coarse placement, then each end has its own −1s / −0.1s / +0.1s / +1s stepper row, so you can land on the exact frame by tapping buttons instead of dragging. Play-from-A checks the result. Name field and Save at the bottom. Most deliberate and precise of the five, at the cost of speed.</p>
+    <div class="tags"><span class="tag good">Frame-precise via buttons, no fat-finger risk</span><span class="tag good">Zoomed slider keeps context</span><span class="tag bad">Slowest: many taps for a quick grab</span></div>
+  </div>
+</div>
+
+<!-- ============ OPTION 5 ============ -->
+<div class="wrap" id="opt5">
+  <div class="screen">
+    <div class="video">
+      <div class="kicker">CS 000 · LECTURE 7</div>
+      <div class="slide-title">Sample Lecture Slides</div>
+      <div class="slide-rule"></div>
+      <div class="bullet" style="top:170px;">Scaled dot-product attention replaces recurrence entirely</div>
+      <div class="bullet" style="top:200px;">Multi-head attention: 8 parallel projections per layer</div>
+      <div class="bullet" style="top:230px;">Training: 8 GPUs, 3.5 days on WMT14</div>
+      <div class="diagram">
+        <div class="dbox">Multi-Head Attention</div>
+        <div class="dbox">Add &amp; LayerNorm</div>
+        <div class="dbox">Feed Forward</div>
+        <div class="dbox" style="margin-bottom:0;">Add &amp; LayerNorm</div>
+      </div>
+      <div class="cam" style="bottom:170px;right:28px;"><div class="head"></div><div class="torso"></div></div>
+      <div class="vignette"></div>
+    </div>
+    <div class="topbar">
+      <div class="ibtn"><svg class="icn"><use href="#i-back"/></svg></div>
+      <div class="title">Sample Lecture.mp4</div>
+      <span class="pill" style="margin-left:auto;margin-right:8px;"><svg class="icn"><use href="#i-cut"/></svg><span class="tnum" style="color:var(--accent);font-weight:700;">Clip 0:07.3</span></span>
+    </div>
+    <div class="bottom">
+      <div class="timelabels tnum"><span style="color:var(--accent);font-weight:700;">A 00:41:52.4</span><span>playhead 00:41:55.1</span><span style="font-weight:700;">B 00:41:59.7</span></div>
+      <div class="seekt" style="margin-top:2px;">
+        <div class="rtrack">
+          <div class="rail"></div>
+          <div class="diml" style="width:32%;"></div>
+          <div class="span" style="left:32%;width:5%;"></div>
+          <div style="position:absolute;left:34.5%;top:15.5px;width:2px;height:14px;background:#fff;transform:translate(-50%,-50%);border-radius:1px;box-shadow:0 0 6px #fff;"></div>
+          <div class="rthumb" style="left:32%;">A</div>
+          <div class="rthumb" style="left:37%;">B</div>
+        </div>
+      </div>
+      <div class="chips">
+        <span class="pill"><svg class="icn" style="fill:#fff;"><use href="#i-play"/></svg>Play from A</span>
+        <span class="pill">Set A here</span>
+        <span class="pill">Set B here</span>
+        <span class="savechip" style="margin-left:8px;"><svg class="icn" style="width:13px;height:13px;fill:var(--on-accent);"><use href="#i-check"/></svg>Save</span>
+        <span class="zoomhint"><svg class="icn" style="width:13px;height:13px;fill:rgba(255,255,255,0.55);"><use href="#i-zoom"/></svg>pinch bar to zoom</span>
+      </div>
+      <div class="transport" style="padding-top:4px;">
+        <div class="ibtn"><svg class="icn"><use href="#i-replay"/></svg></div>
+        <div class="playbtn"><svg class="icn"><use href="#i-pause"/></svg></div>
+        <div class="ibtn"><svg class="icn"><use href="#i-fwd"/></svg></div>
+      </div>
+      <div class="scr">
+        <div class="ibtn sm"><svg class="icn"><use href="#i-hist"/></svg></div>
+        <div class="ibtn sm"><svg class="icn"><use href="#i-lock"/></svg></div>
+        <div class="ibtn sm"><svg class="icn"><use href="#i-bright"/></svg></div>
+        <div class="ibtn sm"><svg class="icn"><use href="#i-speed"/></svg></div>
+        <div class="ibtn sm active"><svg class="icn"><use href="#i-cut"/></svg></div>
+        <div class="ibtn sm"><svg class="icn"><use href="#i-pip"/></svg></div>
+      </div>
+    </div>
+  </div>
+  <div class="caption">
+    <h2><span class="num">Option 5</span>Range selection on the real seek bar</h2>
+    <p>Scissors switches the existing bottom bar into clip mode: the seek bar grows two handles (A/B) at real timeline positions with the span highlighted, and the time labels swap to A / playhead / B. Set ends by dragging the handles, or park the playhead and tap "Set A/B here". Play-from-A checks it, Save prompts for the name. Pinch the bar to zoom into the span for precision. The clip always sits in the context of the full 2-hour timeline.</p>
+    <div class="tags"><span class="tag good">Everything in one familiar bar</span><span class="tag good">Sees where the clip sits in the lecture</span><span class="tag bad">Handles on a 2h bar are tiny unless zoomed</span></div>
+  </div>
+</div>
+
+<!-- ============ SETTINGS (common) ============ -->
+<div class="wrap" id="settings" style="width:412px;">
+  <div class="set-screen">
+    <div class="topbar" style="height:52px;">
+      <div class="ibtn"><svg class="icn"><use href="#i-back"/></svg></div>
+      <div class="title">Settings</div>
+    </div>
+    <div class="setlist">
+      <div class="srow"><svg class="icn"><use href="#i-speed"/></svg><div class="tx"><div class="t">Accent color</div><div class="s">Purple</div></div></div>
+      <div class="srow"><svg class="icn"><use href="#i-folder"/></svg><div class="tx"><div class="t">Default folder</div><div class="s">/ Movies / Lectures</div></div></div>
+      <div class="srow new"><svg class="icn"><use href="#i-cut"/></svg><div class="tx"><div class="t">Clips folder</div><div class="s">/ Movies / Lectures / Clips</div></div></div>
+      <div class="srow new"><svg class="icn"><use href="#i-edit"/></svg><div class="tx"><div class="t">Clip name template</div><div class="s">{name}_{start}-{end}</div></div></div>
+      <div class="srow"><svg class="icn"><use href="#i-repeat"/></svg><div class="tx"><div class="t">Sync playback progress</div><div class="s">Across devices</div></div><div class="sw"></div></div>
+    </div>
+  </div>
+  <div class="setcap">
+    <h2>Common to all options: Settings additions</h2>
+    <p>Whichever UX you pick, Settings gets a "Clips folder" picker (where new clip files land) and a name template. Default template appends start and end time to the original name; the UI always lets you override with a custom name at save time. Clips are copied without transcoding (stream copy, same container).</p>
+  </div>
+</div>
+
+</body>
+</html>

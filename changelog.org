@@ -1,3 +1,35 @@
+* Picture-in-picture (system PiP): player toolbar button, auto-enter on home, playback keeps running while floating
+<2026-10-23 Fri>
+
+The player now pops the video out into the system picture-in-picture
+window (built-in Android PiP, same surface as YouTube / Google Maps).
+
+- New PiP button at the end of the bottom toolbar's chrome row
+  (history / lock / brightness / speed / pip); the window is declared
+  =supportsPictureInPicture= with the aspect ratio taken from the
+  video's size. Entering is explicit user intent, so it works paused
+  too.
+- While floating, all chrome stands down (OSD, brightness HUD,
+  gestures) — the window is bare video; returning from PiP re-shows
+  the controls. Taps on the floating window belong to the system
+  (expand / dismiss), as in every other PiP app.
+- YouTube-style auto-enter: leaving the app while playing pops the
+  video out — =setAutoEnterEnabled= kept in sync with play state on
+  S+, =onUserLeaveHint= fallback for API 26-30. HOME while paused
+  does not enter PiP.
+- Playback is served by the existing MediaSessionService, so it keeps
+  running and advancing while floating and across expand. Dismissing
+  the PiP window stops playback; the video ending while floating
+  leaves PiP (no frozen last-frame window).
+- Layout fix that fell out of this: the transport row (Back 30s /
+  play / Forward 30s) and the chrome row used to overlap in one
+  line — in portrait the new button landed exactly on top of Back
+  30s. They now stack (transport above chrome).
+- e2e: new =pip= scenario (button, auto-enter, playback continuity,
+  expand, no-pip-while-paused), deterministic via =mWindowingMode=pinned=
+  and the active media-session record. All three movie_player scenarios
+  green with the layout pass.
+
 * Configurable player gestures; new defaults (tap=controls, hold=zoom, double-tap/two-finger-tap=play/pause), two-finger swipe brightness
 <2026-10-22 Thu>
 

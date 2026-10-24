@@ -1,9 +1,12 @@
 package com.connor.movieplayer
 
 import android.Manifest
+import android.app.PictureInPictureParams
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
+import android.util.Rational
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -12,21 +15,107 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.core.content.ContextCompat
+import androidx.media3.common.VideoSize
 import com.connor.movieplayer.ui.HomeScreen
 import com.connor.movieplayer.ui.PlayerScreen
 import com.connor.movieplayer.ui.Screen
 import com.connor.movieplayer.ui.SettingsScreen
 import com.connor.movieplayer.ui.theme.MovieTheme
 
+// True while the player activity's window is the system picture-in-picture
+// window. Observed by PlayerScreen so it can strip every on-screen control
+// down to the bare video while floating.
+val InPip = mutableStateOf(false)
+
+// Aspect-ratio bounds Android accepts for a PiP window.
+private val PipMinAspect = Rational(1000, 2390)
+private val PipMaxAspect = Rational(2390, 1000)
+
+/** PiP aspect ratio for a video, or null when the size is unknown. */
+fun pipAspectRatio(size: VideoSize): Rational? {
+    if (size.width <= 0 || size.height <= 0) return null
+    val rotated = size.unappliedRotationDegrees == 90 ||
+        size.unappliedRotationDegrees == 270
+    val r = if (rotated) Rational(size.height, size.width)
+    else Rational(size.width, size.height)
+    return r.coerceIn(PipMinAspect, PipMaxAspect)
+}
+
 class MainActivity : ComponentActivity() {
 
     private val requestNotification =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        // YouTube-style: leaving the app mid-playback pops the video out.
+        // On S+ this is handled by setAutoEnterEnabled (params kept fresh by
+        // PlayerScreen); the explicit enter here covers API 26-30, and only
+        // while actually playing.
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S &&
+            App.get().player.controller.value?.isPlaying == true
+        ) {
+            maybeEnterPip()
+        }
+    }
+
+    override fun onPictureInPictureModeChanged(
+        isInPictureInPictureMode: Boolean,
+        newConfig: Configuration
+    ) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        InPip.value = isInPictureInPictureMode
+        runCatching {
+            App.get().telemetry.event("pip", mapOf("inPip" to isInPictureInPictureMode))
+        }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        // onStop while still flagged as PiP means the PiP window was
+        // dismissed (the X), not expanded — an expanded activity restarts
+        // and resumes without stopping. Like other media apps, dismissal
+        // stops playback.
+        if (isInPictureInPictureMode) {
+            App.get().player.stop()
+        }
+    }
+
+    /**
+     * Enters system picture-in-picture now, if the device supports it and a
+     * video is loaded. Called by the player's PiP toolbar button and by
+     * [onUserLeaveHint] (pre-S auto-enter).
+     */
+    fun maybeEnterPip() {
+        if (InPip.value ||
+            !packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
+        ) return
+        val c = App.get().player.controller.value ?: return
+        if (c.currentMediaItem == null) return
+        val params = PictureInPictureParams.Builder().apply {
+            pipAspectRatio(c.videoSize)?.let { setAspectRatio(it) }
+        }.build()
+        enterPictureInPictureMode(params)
+    }
+
+    /**
+     * Keeps S+ auto-enter (swipe-up-to-home / home button) in sync with
+     * playback: popping out happens only while actually playing.
+     */
+    fun updatePipParams(videoSize: VideoSize, autoEnter: Boolean) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+        val params = PictureInPictureParams.Builder().apply {
+            pipAspectRatio(videoSize)?.let { setAspectRatio(it) }
+            setAutoEnterEnabled(autoEnter)
+        }.build()
+        setPictureInPictureParams(params)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)

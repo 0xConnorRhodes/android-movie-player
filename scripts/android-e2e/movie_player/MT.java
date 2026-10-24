@@ -23,6 +23,9 @@ import java.lang.reflect.Method;
  *                                      per-finger deltas (sloppy human swipe:
  *                                      fingers converge/diverge mid-swipe)
  *   pinch2 x1 y1 x2 y2 spread ms      two-finger pinch (span scales by `spread`)
+ *   tapswipe x y dx dy gap ms         single-finger tap at (x,y), finger up,
+ *                                      wait `gap` ms, down again at (x,y) and
+ *                                      drag by (dx,dy) over `ms` (tap-swipe)
  */
 public class MT {
     // Global input injection (the path the `input` binary uses). API 35's
@@ -82,6 +85,10 @@ public class MT {
             case "pinch2":
                 pinch2(f(args[1]), f(args[2]), f(args[3]), f(args[4]),
                        f(args[5]), Long.parseLong(args[6]));
+                break;
+            case "tapswipe":
+                tapswipe(f(args[1]), f(args[2]), f(args[3]), f(args[4]),
+                         Long.parseLong(args[5]), Long.parseLong(args[6]));
                 break;
             default:
                 throw new IllegalArgumentException("unknown cmd " + cmd);
@@ -193,5 +200,44 @@ public class MT {
         up2(downT, SystemClock.uptimeMillis(),
                 mx + (x1 - mx) * spread, my + (y1 - my) * spread,
                 mx + (x2 - mx) * spread, my + (y2 - my) * spread);
+    }
+
+    static void down1(long t, float x, float y) throws Exception {
+        send(obtain(t, t, MotionEvent.ACTION_DOWN,
+                new MotionEvent.PointerProperties[]{pp(0)},
+                new MotionEvent.PointerCoords[]{pc(x, y)}));
+    }
+
+    static void move1(long downT, long t, float x, float y) throws Exception {
+        send(obtain(downT, t, MotionEvent.ACTION_MOVE,
+                new MotionEvent.PointerProperties[]{pp(0)},
+                new MotionEvent.PointerCoords[]{pc(x, y)}));
+    }
+
+    static void up1(long downT, long t, float x, float y) throws Exception {
+        send(obtain(downT, t, MotionEvent.ACTION_UP,
+                new MotionEvent.PointerProperties[]{pp(0)},
+                new MotionEvent.PointerCoords[]{pc(x, y)}));
+    }
+
+    /** Tap, brief lift, then press again at the same spot and drag — the
+     * tap-swipe gesture. `gap` must stay under the app's tap-swipe window
+     * (400ms) for the second press to ride the recent tap. */
+    static void tapswipe(float x, float y, float dx, float dy,
+                         long gap, long ms) throws Exception {
+        long t = SystemClock.uptimeMillis();
+        down1(t, x, y);
+        Thread.sleep(60);
+        up1(t, SystemClock.uptimeMillis(), x, y);
+        Thread.sleep(gap);
+        long d2 = SystemClock.uptimeMillis();
+        down1(d2, x, y);
+        int steps = Math.max(2, (int) (ms / 16));
+        for (int i = 1; i <= steps; i++) {
+            float f = i / (float) steps;
+            move1(d2, SystemClock.uptimeMillis(), x + dx * f, y + dy * f);
+            Thread.sleep(ms / steps);
+        }
+        up1(d2, SystemClock.uptimeMillis(), x + dx, y + dy);
     }
 }

@@ -36,6 +36,39 @@ tap_retry() { # TEXT [TRIES]
     return 1
 }
 
+# tab_active TEXT — true when the bottom-nav item TEXT is selected. BACK from
+# the player lands on whatever tab started playback, so every tab switch
+# must be verified before acting on the new page. The selected flag sits on
+# the nav item container (empty text); the label is a descendant.
+tab_active() { # TEXT
+    e2e_dump | E2E_TAB="$1" python3 -c "
+import os, sys
+import xml.etree.ElementTree as ET
+root = ET.fromstring(sys.stdin.read())
+tab = os.environ['E2E_TAB']
+parents = {c: p for p in root.iter() for c in p}
+for el in root.iter():
+    if el.get('text') == tab:
+        p = el
+        while p is not None:
+            if p.get('selected') == 'true':
+                sys.exit(0)
+            p = parents.get(p)
+sys.exit(1)"
+}
+
+# goto_tab TEXT — tap the nav item and wait for it to be selected
+goto_tab() { # TEXT
+    local i
+    tap_retry "$1" || return 1
+    for i in $(seq 1 10); do
+        tab_active "$1" && return 0
+        sleep 1
+    done
+    echo "FAIL: tab never activated: $1" >&2
+    return 1
+}
+
 # wait_gone TEXT — poll until SUBSTRING no longer on screen
 wait_gone() { # TEXT [TIMEOUT_S]
     local text=$1 t=${2:-15} i
@@ -96,6 +129,7 @@ fi
 e2e_tap_text "e2e-testsrc.mp4"
 sleep 4
 adb_e shell input keyevent KEYCODE_BACK
+goto_tab "Recent" || exit 1
 e2e_wait_text "e2e-testsrc.mp4" 20
 e2e_screenshot 01-recents-entry
 
@@ -114,23 +148,25 @@ adb_e shell "ls $VID" >/dev/null 2>&1 || { echo "FAIL: remove deleted the file";
 e2e_screenshot 03-after-remove
 
 # --- 4. New tab long-press offers delete (same dialog), Cancel keeps it ---
-e2e_tap_text "Folders"
+goto_tab "Folders" || exit 1
 e2e_wait_text "e2e-testsrc.mp4" 15
 e2e_tap_text "e2e-testsrc.mp4"
 sleep 4
 adb_e shell input keyevent KEYCODE_BACK
+goto_tab "Recent" || exit 1
 e2e_wait_text "e2e-testsrc.mp4" 20
-e2e_tap_text "New"
+goto_tab "New" || exit 1
 e2e_wait_text "e2e-testsrc.mp4" 20
 long_press "e2e-testsrc.mp4"
 e2e_wait_text "permanently deletes" 10
 e2e_screenshot 04-new-tab-delete-dialog
 tap_retry "Cancel" || exit 1
+wait_gone "permanently deletes" 10 || { echo "FAIL: dialog stayed after Cancel"; exit 1; }
 sleep 1
 adb_e shell "ls $VID" >/dev/null 2>&1 || { echo "FAIL: cancel deleted the file"; exit 1; }
 
 # --- 5. Delete file from the sheet removes entry AND file ---
-e2e_tap_text "Recent"
+goto_tab "Recent" || exit 1
 e2e_wait_text "e2e-testsrc.mp4" 20
 long_press "e2e-testsrc.mp4"
 e2e_wait_text "Remove from Recents" 10

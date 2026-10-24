@@ -81,7 +81,7 @@ volume_percent() { # integer from the volume slider label, or fails
 }
 volume_percent_retry() {
     local i v
-    for i in 1 2 3; do v=$(volume_percent) && { echo "$v"; return 0; }; sleep 0.5; done
+    for i in 1 2 3; do v=$(volume_percent) && { echo "$v"; return 0; }; sleep 0.3; done
     return 1
 }
 
@@ -127,12 +127,13 @@ settle_paused() {
     return 1
 }
 
-# volume 0 — repeat tap-swipe down until the slider floor reads 0
+# volume 0 — repeat tap-swipe down until the slider floor reads 0.
+# No sleep before the first dump: the slider lingers only ~2s after lift
+# and a dump itself takes ~1.5s, so any leading delay races the fade.
 park_volume_zero() {
     local i v
     for i in 1 2 3 4; do
-        adb_e shell "$MT_SH tapswipe 540 $TAP_Y 0 1150 150 250"
-        sleep 0.6
+        adb_e shell "$MT_SH tapswipe 540 300 0 1900 150 300"
         v=$(volume_percent_retry) || return 1
         [ "$v" = "0" ] && return 0
     done
@@ -191,8 +192,7 @@ e2e_screenshot 02-volume-slider-zero
 
 # --- 2. tap-swipe up raises volume ---
 adb_e shell "$MT_SH tapswipe 540 $TAP_Y 0 -700 150 250"
-V1=$(volume_percent_retry) || { echo "FAIL: no volume slider after swipe up"; exit 1; }
-[ "$V1" -gt 0 ] || { echo "FAIL: swipe up left volume at 0"; exit 1; }
+V1=$(volume_percent_retry) || { echo "FAIL: no volume slider after swipe up"; exit 1; }[ "$V1" -gt 0 ] || { echo "FAIL: swipe up left volume at 0"; exit 1; }
 adb_e shell "$MT_SH tapswipe 540 $TAP_Y 0 -700 150 250"
 V2=$(volume_percent_retry) || { echo "FAIL: no volume slider after second swipe up"; exit 1; }
 [ "$V2" -gt "$V1" ] || { echo "FAIL: second swipe up did not raise volume ($V1 -> $V2)"; exit 1; }

@@ -299,17 +299,23 @@ private fun RecentsPage(
     }
 
     deleteFor?.let { entry ->
+        val context = LocalContext.current
         DeleteFileDialog(
             name = entry.title,
-            uri = entry.uri,
             onDismiss = { deleteFor = null },
-            onResult = { deleted ->
-                if (deleted) {
-                    recents.remove(entry.uri)
-                    App.get().positions.clear(entry.uri)
-                    refreshKey++
-                } else {
-                    scope.launch {
+            onConfirm = {
+                val target = entry
+                scope.launch {
+                    val ok = withContext(Dispatchers.IO) {
+                        runCatching {
+                            DocumentFile.fromSingleUri(context, Uri.parse(target.uri))?.delete()
+                        }.getOrDefault(false) == true
+                    }
+                    if (ok) {
+                        recents.remove(target.uri)
+                        App.get().positions.clear(target.uri)
+                        refreshKey++
+                    } else {
                         snackbar.showSnackbar(
                             "Could not delete — folder may be read-only. " +
                                 "Re-add it via the + button."
@@ -408,15 +414,21 @@ private fun NewPage(
     }
 
     deleteFor?.let { media ->
+        val context = LocalContext.current
         DeleteFileDialog(
             name = media.name,
-            uri = media.uri,
             onDismiss = { deleteFor = null },
-            onResult = { deleted ->
-                if (deleted) {
-                    refreshKey++
-                } else {
-                    scope.launch {
+            onConfirm = {
+                val target = media
+                scope.launch {
+                    val ok = withContext(Dispatchers.IO) {
+                        runCatching {
+                            DocumentFile.fromSingleUri(context, Uri.parse(target.uri))?.delete()
+                        }.getOrDefault(false) == true
+                    }
+                    if (ok) {
+                        refreshKey++
+                    } else {
                         snackbar.showSnackbar(
                             "Could not delete — folder may be read-only. " +
                                 "Re-add it via the + button."
@@ -649,19 +661,18 @@ private fun MediaActionSheet(
 }
 
 /**
- * Delete confirm + SAF delete by document uri. Same DocumentsContract delete
- * the Files tab's folder.findFile(name).delete() ends up in — works anywhere
- * the tree grant covers the file.
+ * Delete confirm for a SAF document uri — same DocumentsContract delete the
+ * Files tab's folder.findFile(name).delete() ends up in. The actual delete
+ * runs in the caller's onConfirm (page scope): this dialog's own scope is
+ * cancelled the moment onDismiss unmounts it, which would abort the
+ * delete/remove aftermath mid-flight.
  */
 @Composable
 private fun DeleteFileDialog(
     name: String,
-    uri: String,
     onDismiss: () -> Unit,
-    onResult: (deleted: Boolean) -> Unit,
+    onConfirm: () -> Unit,
 ) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Delete \"$name\"?") },
@@ -669,14 +680,7 @@ private fun DeleteFileDialog(
         confirmButton = {
             TextButton(onClick = {
                 onDismiss()
-                scope.launch {
-                    val ok = withContext(Dispatchers.IO) {
-                        runCatching {
-                            DocumentFile.fromSingleUri(context, Uri.parse(uri))?.delete()
-                        }.getOrDefault(false) == true
-                    }
-                    onResult(ok)
-                }
+                onConfirm()
             }) { Text("Delete") }
         },
         dismissButton = {

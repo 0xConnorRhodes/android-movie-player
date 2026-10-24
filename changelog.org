@@ -1,3 +1,34 @@
+* Two-finger swipe gestures classify live; brightness swipe now actually triggers (and tracks continuously)
+<2026-10-24 Sat>
+
+On-device telemetry showed deliberate two-finger brightness swipes almost
+never fired: the old classifier ran once, on lift, and required net focal
+travel to beat the finger-span drift — real swipes drift the span by
+200-700px (vertically-stacked fingers make the drift collinear with the
+swipe), so swipes kept resolving as pinches, sometimes leaving a stray
+zoom behind.
+
+- The two-finger gesture now commits to a mode mid-motion. SWIPE: both
+  fingers moved the same way (focal travel outpaces the differential
+  finger motion), dominant vertical, at 1x. PINCH: anything else — span
+  change beyond slop, or any two-finger motion while zoomed (which pans,
+  as before).
+- Committed swipes drive brightness continuously (one screen height of
+  focal travel = the full 0-1 range) with the level pill on screen for
+  the whole gesture; zoom/pan are never touched by a swipe. Undecided
+  motion applies no transform, so an aborted swipe can't leave a stray
+  zoom.
+- Brightness swipes are 1x-only: while zoomed, two-finger motion always
+  pans/zooms (the existing behavior the pinch-pan relies on).
+- Non-default swipe mappings keep the discrete fire-on-lift dispatch
+  through the gesture map.
+- New tunables =TwoFingerSwipeSlopDp= (20) / =TwoFingerPinchSlopDp= (30)
+  replace =TwoFingerSwipeMinDp=.
+- e2e: MT injector gains =swipe2x= (independent per-finger deltas for
+  sloppy human swipes); =gesture-defaults= now covers converging swipes,
+  stacked-finger swipes, the in-flight pill (two mid-gesture dumps), and
+  pinch/pan-while-zoomed not firing brightness.
+
 * Picture-in-picture (system PiP): player toolbar button, auto-enter on home, playback keeps running while floating
 <2026-10-23 Fri>
 

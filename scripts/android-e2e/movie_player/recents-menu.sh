@@ -14,10 +14,46 @@ ASSET="$(dirname "${BASH_SOURCE[0]}")/assets/e2e-testsrc.mp4"
 adb_e shell cmd connectivity airplane-mode enable >/dev/null 2>&1 || true
 adb_e shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS >/dev/null 2>&1 || true
 
-# long_press TEXT — same-coords swipe = long press on the exact-text node
+# row_center TEXT — center of the TEXT node in the list area (above the
+# now-playing bar). The bar also renders the media title, so bare text
+# checks can't tell a list row from the bar (cost run 4).
+row_center() { # TEXT
+    e2e_dump | E2E_TARGET="$1" python3 -c "
+import os, re, sys
+xml = sys.stdin.read(); target = os.environ['E2E_TARGET']
+for node in re.finditer(r'<node [^>]*>', xml):
+    t = node.group(0)
+    tm = re.search(r'text=\"([^\"]*)\"', t)
+    if not tm or tm.group(1) != target:
+        continue
+    bm = re.search(r'bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]\"', t)
+    if not bm:
+        continue
+    x1, y1, x2, y2 = map(int, bm.groups())
+    if (y1 + y2) // 2 < 1700:
+        print((x1 + x2) // 2, (y1 + y2) // 2)
+        sys.exit(0)
+sys.exit(1)"
+}
+
+tap_row() { # TEXT — tap the list row for TEXT
+    local c
+    c=$(row_center "$1") && adb_e shell input tap $c
+}
+
+wait_row_gone() { # TEXT [TIMEOUT_S]
+    local text=$1 t=${2:-15} i
+    for i in $(seq 1 "$t"); do
+        row_center "$text" >/dev/null 2>&1 || return 0
+        sleep 1
+    done
+    return 1
+}
+
+# long_press TEXT — same-coords swipe = long press on the exact-text row
 long_press() { # TEXT
     local c
-    c=$(e2e_node_center "$1") && adb_e shell input swipe ${c% *} ${c#* } ${c% *} ${c#* } 650
+    c=$(row_center "$1") && adb_e shell input swipe ${c% *} ${c#* } ${c% *} ${c#* } 650
 }
 
 # tap_retry TEXT — poll for the node, then tap. Overlays (sheets, dialogs)
@@ -126,7 +162,7 @@ if ! e2e_wait_text "e2e-testsrc.mp4" 15; then
 fi
 
 # --- 1. play the file once so it lands in Recents ---
-e2e_tap_text "e2e-testsrc.mp4"
+tap_row "e2e-testsrc.mp4" || { echo "FAIL: could not tap file row"; exit 1; }
 sleep 4
 adb_e shell input keyevent KEYCODE_BACK
 goto_tab "Recent" || exit 1
@@ -141,7 +177,7 @@ e2e_screenshot 02-sheet
 
 # --- 3. Remove from Recents drops the entry, keeps the file ---
 tap_retry "Remove from Recents" || exit 1
-if ! wait_gone "e2e-testsrc.mp4"; then
+if ! wait_row_gone "e2e-testsrc.mp4"; then
     echo "FAIL: entry still listed after Remove from Recents"; exit 1
 fi
 adb_e shell "ls $VID" >/dev/null 2>&1 || { echo "FAIL: remove deleted the file"; exit 1; }
@@ -150,7 +186,7 @@ e2e_screenshot 03-after-remove
 # --- 4. New tab long-press offers delete (same dialog), Cancel keeps it ---
 goto_tab "Folders" || exit 1
 e2e_wait_text "e2e-testsrc.mp4" 15
-e2e_tap_text "e2e-testsrc.mp4"
+tap_row "e2e-testsrc.mp4" || { echo "FAIL: could not re-tap file row"; exit 1; }
 sleep 4
 adb_e shell input keyevent KEYCODE_BACK
 goto_tab "Recent" || exit 1
@@ -175,7 +211,7 @@ tap_retry "Delete file" || exit 1
 e2e_wait_text "permanently deletes" 10
 e2e_screenshot 06-delete-confirm
 tap_retry "Delete" || exit 1
-if ! wait_gone "e2e-testsrc.mp4" 20; then
+if ! wait_row_gone "e2e-testsrc.mp4" 20; then
     echo "FAIL: entry still listed after delete"; exit 1
 fi
 if adb_e shell "ls $VID" >/dev/null 2>&1; then

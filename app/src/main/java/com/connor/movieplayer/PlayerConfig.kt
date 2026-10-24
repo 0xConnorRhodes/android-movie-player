@@ -37,9 +37,17 @@ object PlayerConfig {
      * ViewConfiguration double-tap slop, which Compose does not expose). */
     const val DoubleTapSlopDp = 100
 
-    /** Minimum vertical two-finger travel before a gesture counts as a
-     * two-finger swipe (vs. pinch/pan noise). */
-    const val TwoFingerSwipeMinDp = 48
+    /** Focal vertical travel that live-commits a two-finger gesture as a
+     * vertical swipe (vs. pinch). Deliberately smaller than a real swipe —
+     * real swipes travel 200-700px — but big enough that the parallel drift
+     * of an actual pinch doesn't misfire it. */
+    const val TwoFingerSwipeSlopDp = 20
+
+    /** Finger-span change that live-commits a two-finger gesture as a
+     * pinch. Larger than the swipe slop on purpose: real two-finger swipes
+     * drift the span by hundreds of px, and the swipe check must get first
+     * crack at classifying them. */
+    const val TwoFingerPinchSlopDp = 30
 
     /** Brightness change per discrete BRIGHTNESS_UP/DOWN gesture action. */
     const val BrightnessGestureStep = 0.125f

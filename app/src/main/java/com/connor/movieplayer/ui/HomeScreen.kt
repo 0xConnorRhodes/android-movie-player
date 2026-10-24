@@ -40,11 +40,12 @@ import androidx.compose.material.icons.filled.VideoFile
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
@@ -231,7 +232,6 @@ private fun RecentsPage(
         list = App.get().recentsRepo.load()
     }
 
-    var sheetFor by remember { mutableStateOf<RecentEntry?>(null) }
     var deleteFor by remember { mutableStateOf<RecentEntry?>(null) }
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
@@ -271,7 +271,11 @@ private fun RecentsPage(
                     RecentRow(
                         entry = entry,
                         onClick = { onPlay(entry.uri, entry.title) },
-                        onLongClick = { sheetFor = entry }
+                        onRemove = {
+                            recents.remove(entry.uri)
+                            refreshKey++
+                        },
+                        onDelete = { deleteFor = entry },
                     )
                 }
             }
@@ -279,22 +283,6 @@ private fun RecentsPage(
         SnackbarHost(
             hostState = snackbar,
             modifier = Modifier.align(Alignment.BottomCenter),
-        )
-    }
-
-    sheetFor?.let { entry ->
-        MediaActionSheet(
-            title = entry.title,
-            onDismiss = { sheetFor = null },
-            actions = listOf(
-                SheetAction("Remove from Recents", Icons.Filled.Close) {
-                    recents.remove(entry.uri)
-                    refreshKey++
-                },
-                SheetAction("Delete file", Icons.Filled.Delete, destructive = true) {
-                    deleteFor = entry
-                },
-            ),
         )
     }
 
@@ -402,7 +390,7 @@ private fun NewPage(
                     NewRow(
                         media = media,
                         onClick = { onPlay(media.uri, media.name) },
-                        onLongClick = { deleteFor = media },
+                        onDelete = { deleteFor = media },
                     )
                 }
             }
@@ -442,14 +430,20 @@ private fun NewPage(
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun NewRow(media: BrowseItem.Media, onClick: () -> Unit, onLongClick: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
+private fun NewRow(
+    media: BrowseItem.Media,
+    onClick: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    var menu by remember { mutableStateOf(false) }
+    Box {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .combinedClickable(onClick = onClick, onLongClick = { menu = true })
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
         Box(
             modifier = Modifier
                 .size(40.dp)
@@ -491,6 +485,14 @@ private fun NewRow(media: BrowseItem.Media, onClick: () -> Unit, onLongClick: ()
             tint = MaterialTheme.colorScheme.primary,
             modifier = Modifier.padding(start = 8.dp),
         )
+        }
+
+        MediaRowMenu(
+            expanded = menu,
+            onDismiss = { menu = false },
+            onRemove = null,
+            onDelete = onDelete,
+        )
     }
 }
 
@@ -499,16 +501,19 @@ private fun NewRow(media: BrowseItem.Media, onClick: () -> Unit, onLongClick: ()
 private fun RecentRow(
     entry: RecentEntry,
     onClick: () -> Unit,
-    onLongClick: () -> Unit
+    onRemove: () -> Unit,
+    onDelete: () -> Unit,
 ) {
     val ms = entry.positionMs
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
+    var menu by remember { mutableStateOf(false) }
+    Box {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .combinedClickable(onClick = onClick, onLongClick = { menu = true })
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
         Box(
             modifier = Modifier
                 .size(40.dp)
@@ -540,6 +545,54 @@ private fun RecentRow(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
+        }
+
+        MediaRowMenu(
+            expanded = menu,
+            onDismiss = { menu = false },
+            onRemove = onRemove,
+            onDelete = onDelete,
+        )
+    }
+}
+
+/**
+ * Long-press context menu, anchored to the row so the options appear right
+ * where the finger pressed (a bottom sheet forced a trip across the screen
+ * for rows near the top).
+ */
+@Composable
+private fun MediaRowMenu(
+    expanded: Boolean,
+    onDismiss: () -> Unit,
+    onRemove: (() -> Unit)?,
+    onDelete: () -> Unit,
+) {
+    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
+        if (onRemove != null) {
+            DropdownMenuItem(
+                text = { Text("Remove from Recents") },
+                leadingIcon = { Icon(Icons.Filled.Close, contentDescription = null) },
+                onClick = {
+                    onDismiss()
+                    onRemove()
+                },
+            )
+        }
+        DropdownMenuItem(
+            text = { Text("Delete file", color = MaterialTheme.colorScheme.error) },
+            leadingIcon = {
+                Icon(
+                    Icons.Filled.Delete,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.error,
+                )
+            },
+            onClick = {
+                onDismiss()
+                onDelete()
+            },
+        )
     }
 }
 
@@ -603,60 +656,6 @@ private fun EmptyLibrary(modifier: Modifier = Modifier, onAdd: () -> Unit) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center
         )
-    }
-}
-
-private data class SheetAction(
-    val label: String,
-    val icon: ImageVector,
-    val destructive: Boolean = false,
-    val onClick: () -> Unit,
-)
-
-/** Long-press context menu for media rows. */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun MediaActionSheet(
-    title: String,
-    onDismiss: () -> Unit,
-    actions: List<SheetAction>,
-) {
-    ModalBottomSheet(onDismissRequest = onDismiss) {
-        Text(
-            title,
-            style = MaterialTheme.typography.titleMedium,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
-        )
-        actions.forEach { action ->
-            val tint = if (action.destructive) MaterialTheme.colorScheme.error
-                else MaterialTheme.colorScheme.onSurface
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable {
-                        onDismiss()
-                        action.onClick()
-                    }
-                    .padding(horizontal = 24.dp, vertical = 16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(
-                    action.icon,
-                    contentDescription = null,
-                    tint = if (action.destructive) tint
-                        else MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Text(
-                    action.label,
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = tint,
-                    modifier = Modifier.padding(start = 16.dp),
-                )
-            }
-        }
-        Spacer(Modifier.height(16.dp))
     }
 }
 

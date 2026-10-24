@@ -1,3 +1,24 @@
+* Tap-swipe volume now drives the system media volume (STREAM_MUSIC), not a player multiplier
+<2026-10-24 Sat>
+
+The first cut of the tap-swipe gesture set =player.volume= — a
+per-player preamp layered under the system level, so swiping down only
+attenuated and the hardware volume keys still owned the real level.
+
+- The gesture now writes the system media stream via AudioManager:
+  continuous tracking maps the drag to =setStreamVolume(STREAM_MUSIC)=,
+  discrete =VOLUME_UP= / =VOLUME_DOWN= steps use =adjustStreamVolume=.
+  One shared level — exactly what the hardware volume keys change,
+  visible to every app.
+- The slider HUD reads the stream back after every change, so it shows
+  the device's real integer steps and follows externally-driven changes
+  (keys, other apps) instead of a private 0-1 float.
+- Drops the SettingsStore volume persistence (the OS holds the level;
+  nothing app-side to remember) and the =VolumeGestureStep= tunable.
+- e2e: assertions now check the actual stream index parsed from
+  =dumpsys audio= — parked at 0, raised, lowered, untouched by a plain
+drag, and equal across an app restart.
+
 * Tap-swipe volume gesture: tap, then swipe up/down adjusts the in-app volume with a right-edge slider
 <2026-10-23 Fri>
 

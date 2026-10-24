@@ -20,6 +20,22 @@ long_press() { # TEXT
     c=$(e2e_node_center "$1") && adb_e shell input swipe ${c% *} ${c#* } ${c% *} ${c#* } 650
 }
 
+# tap_retry TEXT — poll for the node, then tap. Overlays (sheets, dialogs)
+# animate in; a dump taken mid-animation comes back empty and a plain
+# e2e_tap_text would silently no-op (source of the first run's failure).
+tap_retry() { # TEXT [TRIES]
+    local text=$1 tries=${2:-10} i c
+    for i in $(seq 1 "$tries"); do
+        c=$(e2e_node_center "$text" 2>/dev/null) && {
+            adb_e shell input tap $c
+            return 0
+        }
+        sleep 1
+    done
+    echo "FAIL: node never appeared: $text" >&2
+    return 1
+}
+
 # wait_gone TEXT — poll until SUBSTRING no longer on screen
 wait_gone() { # TEXT [TIMEOUT_S]
     local text=$1 t=${2:-15} i
@@ -88,7 +104,7 @@ e2e_assert_text "Delete file"
 e2e_screenshot 02-sheet
 
 # --- 3. Remove from Recents drops the entry, keeps the file ---
-e2e_tap_text "Remove from Recents"
+tap_retry "Remove from Recents" || exit 1
 if ! wait_gone "e2e-testsrc.mp4"; then
     echo "FAIL: entry still listed after Remove from Recents"; exit 1
 fi
@@ -107,7 +123,7 @@ e2e_wait_text "e2e-testsrc.mp4" 20
 long_press "e2e-testsrc.mp4"
 e2e_wait_text "permanently deletes" 10
 e2e_screenshot 04-new-tab-delete-dialog
-e2e_tap_text "Cancel"
+tap_retry "Cancel" || exit 1
 sleep 1
 adb_e shell "ls $VID" >/dev/null 2>&1 || { echo "FAIL: cancel deleted the file"; exit 1; }
 
@@ -117,10 +133,10 @@ e2e_wait_text "e2e-testsrc.mp4" 20
 long_press "e2e-testsrc.mp4"
 e2e_wait_text "Remove from Recents" 10
 e2e_screenshot 05-sheet-again
-e2e_tap_text "Delete file"
+tap_retry "Delete file" || exit 1
 e2e_wait_text "permanently deletes" 10
 e2e_screenshot 06-delete-confirm
-e2e_tap_text "Delete"
+tap_retry "Delete" || exit 1
 if ! wait_gone "e2e-testsrc.mp4" 20; then
     echo "FAIL: entry still listed after delete"; exit 1
 fi

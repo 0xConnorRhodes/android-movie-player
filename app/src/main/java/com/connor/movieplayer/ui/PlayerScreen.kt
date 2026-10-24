@@ -2,6 +2,7 @@ package com.connor.movieplayer.ui
 
 import android.app.Activity
 import android.content.pm.ActivityInfo
+import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.os.SystemClock
 import android.provider.Settings
@@ -18,6 +19,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -39,6 +41,7 @@ import androidx.compose.material.icons.filled.Forward30
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Replay30
 import androidx.compose.material.icons.filled.Speed
@@ -86,9 +89,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.PlaybackParameters
+import androidx.media3.common.Player
+import androidx.media3.common.VideoSize
 import androidx.media3.ui.PlayerView
 import com.connor.movieplayer.App
 import com.connor.movieplayer.GestureDefaults
+import com.connor.movieplayer.InPip
+import com.connor.movieplayer.MainActivity
 import com.connor.movieplayer.PlayerAction
 import com.connor.movieplayer.PlayerConfig
 import com.connor.movieplayer.PlayerGesture
@@ -115,6 +122,12 @@ fun PlayerScreen(
     var position by remember { mutableLongStateOf(0L) }
     var duration by remember { mutableLongStateOf(0L) }
     var isPlaying by remember { mutableStateOf(false) }
+    var videoSize by remember { mutableStateOf(VideoSize.UNKNOWN) }
+    var ended by remember { mutableStateOf(false) }
+    // True while the activity is floating in system picture-in-picture —
+    // the OSD, HUD pills, and gestures all stand down so the window is
+    // nothing but video (the system owns taps: expand / menu / dismiss).
+    val inPip by InPip
     var speed by remember { mutableStateOf(c?.playbackParameters?.speed ?: 1.0f) }
     var controlsVisible by remember { mutableStateOf(true) }
     var speedExpanded by remember { mutableStateOf(false) }
@@ -155,6 +168,11 @@ fun PlayerScreen(
     val osdHits = remember { OsdHitRects() }
 
     val context = LocalContext.current
+    // PiP button only where the system actually supports it (virtually all
+    // phones / tablets; excluded on some TVs and emulators).
+    val pipSupported = remember {
+        context.packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
+    }
     val landscape =
         LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     // Native over-scroll driver for inertial panning (same physics Android
@@ -235,9 +253,31 @@ fun PlayerScreen(
                 position = p.currentPosition.coerceAtLeast(0L)
                 duration = if (p.duration > 0) p.duration else 0L
                 isPlaying = p.isPlaying
+                videoSize = p.videoSize
+                ended = p.playbackState == Player.STATE_ENDED
             }
             delay(300)
         }
+    }
+
+    // Keep S+ auto-enter PiP in sync with playback state / video aspect.
+    // While playing, swiping up to home (or pressing home) pops the video
+    // out; while paused it doesn't — same as YouTube.
+    LaunchedEffect(isPlaying, videoSize, inPip) {
+        (context as? MainActivity)?.updatePipParams(videoSize, autoEnter = isPlaying && !inPip)
+    }
+
+    // Returning from picture-in-picture: show the controls so the player
+    // greets the user with its full UI instead of a bare video.
+    LaunchedEffect(inPip) {
+        if (!inPip) controlsVisible = true
+    }
+
+    // When the video ends while floating in PiP, leave PiP (the window
+    // would otherwise sit on a frozen last frame) — other media apps close
+    // their PiP window on end too.
+    LaunchedEffect(ended, inPip) {
+        if (ended && inPip) (context as? Activity)?.moveTaskToBack(false)
     }
 
     LaunchedEffect(controlsVisible, isPlaying, dragging, interacting, locked, controlsActivity) {
@@ -355,8 +395,8 @@ fun PlayerScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Black)
-            .pointerInput(locked, c) {
-                if (locked) return@pointerInput
+            .pointerInput(locked, c, inPip) {
+                if (locked || inPip) return@pointerInput
                 awaitEachGesture {
                     val first = awaitFirstDown()
                     // A new touch interrupts any in-flight inertial pan.
@@ -738,7 +778,7 @@ fun PlayerScreen(
         // (The OSD brightness slider row only exists while the controls are
         // visible, which they usually aren't when gesturing on the video.)
         AnimatedVisibility(
-            visible = brightnessHud,
+            visible = brightnessHud && !inPip,
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier.align(Alignment.Center)
@@ -754,7 +794,7 @@ fun PlayerScreen(
         }
 
         AnimatedVisibility(
-            visible = controlsVisible && !locked,
+            visible = controlsVisible && !locked && !inPip,
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier.align(Alignment.TopCenter)
@@ -790,7 +830,7 @@ fun PlayerScreen(
         }
 
         AnimatedVisibility(
-            visible = controlsVisible && !locked,
+            visible = controlsVisible && !locked && !inPip,
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier.align(Alignment.BottomCenter)
@@ -912,15 +952,19 @@ fun PlayerScreen(
                         color = Color.White
                     )
                 }
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 4.dp),
-                    // Portrait is too narrow for centered skip/play on top of
-                    // the left-side chrome (history/lock/brightness/speed).
-                    contentAlignment = if (landscape) Alignment.Center else Alignment.CenterEnd
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                // Transport (seek / play) and chrome (history / lock /
+                // brightness / speed / pip) used to share one overlaid line,
+                // but portrait ran out of width — the pip button sat exactly
+                // on top of Back 30s. Stack them instead: transport (centered
+                // in landscape, end-aligned in portrait), then chrome.
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 2.dp),
+                        horizontalArrangement = if (landscape) Arrangement.Center else Arrangement.End,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         IconButton(onClick = { controlsActivity++; c?.seekBack() }) {
                             Icon(Icons.Filled.Replay30, contentDescription = "Back 30s", tint = Color.White)
                         }
@@ -938,7 +982,7 @@ fun PlayerScreen(
                     }
 
                     Row(
-                        modifier = Modifier.align(Alignment.CenterStart),
+                        modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Box {
@@ -1025,13 +1069,28 @@ fun PlayerScreen(
                                 modifier = Modifier.padding(start = 4.dp)
                             )
                         }
+                        if (pipSupported) {
+                            IconButton(onClick = {
+                                controlsActivity++
+                                // Strip the chrome immediately so the pop-out
+                                // transition animates from bare video.
+                                controlsVisible = false
+                                (context as? MainActivity)?.maybeEnterPip()
+                            }) {
+                                Icon(
+                                    Icons.Filled.PictureInPictureAlt,
+                                    contentDescription = "Picture in picture",
+                                    tint = Color.White
+                                )
+                            }
+                        }
                     }
                 }
             }
         }
 
         AnimatedVisibility(
-            visible = controlsVisible && locked,
+            visible = controlsVisible && locked && !inPip,
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier

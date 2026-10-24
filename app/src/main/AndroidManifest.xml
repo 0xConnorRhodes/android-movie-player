@@ -24,6 +24,7 @@
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode|density"
             android:exported="true"
             android:launchMode="singleTask"
+            android:supportsPictureInPicture="true"
             android:theme="@style/Theme.MoviePlayer">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

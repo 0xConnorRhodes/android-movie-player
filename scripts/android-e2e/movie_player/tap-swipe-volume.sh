@@ -85,6 +85,12 @@ volume_percent_retry() {
     return 1
 }
 
+# SYSTEM media-stream volume index (the level the hardware volume keys
+# change). The gesture must move THIS, not a per-player multiplier.
+stream_vol() {
+    adb_e shell dumpsys audio | awk '/- STREAM_MUSIC:/{f=1;next} f&&/streamVolume:/{split($0,a,":");print a[2];exit}'
+}
+
 dump_state() {
     local xml
     xml=$(e2e_dump) || { OSD=0; PLAY=""; PB=""; return 1; }
@@ -186,8 +192,12 @@ sleep 3
 settle_paused || { echo "FAIL: could not reach paused+OSD state at start"; exit 1; }
 e2e_screenshot 01-player-osd
 
-# --- 1. tap-swipe down parks volume at 0, slider appears ---
+# --- 1. tap-swipe down parks volume at 0, slider appears, SYSTEM
+# stream volume follows to its floor ---
 park_volume_zero || { echo "FAIL: tap-swipe down never showed slider / hit 0"; exit 1; }
+SV0=$(stream_vol)
+[ "$SV0" = "0" ] \
+    || { echo "FAIL: system stream volume not at 0 (stream=$SV0) — gesture drove a player multiplier?"; exit 1; }
 e2e_screenshot 02-volume-slider-zero
 
 # --- 2. tap-swipe up raises volume ---
@@ -197,12 +207,18 @@ V1=$(volume_percent_retry) || { echo "FAIL: no volume slider after swipe up"; ex
 adb_e shell "$MT_SH tapswipe 540 $TAP_Y 0 -700 150 250"
 V2=$(volume_percent_retry) || { echo "FAIL: no volume slider after second swipe up"; exit 1; }
 [ "$V2" -gt "$V1" ] || { echo "FAIL: second swipe up did not raise volume ($V1 -> $V2)"; exit 1; }
+SV2=$(stream_vol)
+[ "$SV2" -gt 0 ] \
+    || { echo "FAIL: system stream volume still 0 after swipe up (stream=$SV2)"; exit 1; }
 e2e_screenshot 03-volume-raised
 
 # --- 3. tap-swipe down lowers it ---
 adb_e shell "$MT_SH tapswipe 540 $TAP_Y 0 1150 150 250"
 V3=$(volume_percent_retry) || { echo "FAIL: no volume slider after swipe down"; exit 1; }
 [ "$V3" -lt "$V2" ] || { echo "FAIL: swipe down did not lower volume ($V2 -> $V3)"; exit 1; }
+SV3=$(stream_vol)
+[ "$SV3" -lt "$SV2" ] \
+    || { echo "FAIL: system stream volume did not follow swipe down ($SV2 -> $SV3)"; exit 1; }
 e2e_screenshot 04-volume-lowered
 
 # --- 4. live feedback: slider is on screen WHILE the swipe is in flight
@@ -218,12 +234,17 @@ wait $MT_PID
 [ "$M2" -gt "$M1" ] || { echo "FAIL: in-flight swipe did not raise volume progressively ($M1 -> $M2)"; exit 1; }
 e2e_screenshot 05-live-slider
 
-# --- 5. a plain vertical drag (no preceding tap) is NOT a tap-swipe ---
+# --- 5. a plain vertical drag (no preceding tap) is NOT a tap-swipe,
+# and moves neither the slider nor the system volume ---
 sleep 2.5
+SV_BEFORE=$(stream_vol)
 adb_e shell input swipe 540 1600 540 500 300
 sleep 1
 [ -n "$(volume_percent)" ] \
     && { echo "FAIL: plain drag without tap fired the volume slider"; exit 1; }
+SV_AFTER=$(stream_vol)
+[ "$SV_AFTER" = "$SV_BEFORE" ] \
+    || { echo "FAIL: plain drag changed system volume ($SV_BEFORE -> $SV_AFTER)"; exit 1; }
 e2e_screenshot 06-plain-drag-no-volume
 
 # --- 6. tap + HORIZONTAL swipe is not a tap-swipe (dominant vertical
@@ -254,12 +275,17 @@ S2=$(play_state)
 e2e_screenshot 08-double-tap-toggled
 settle_paused || { echo "FAIL: settle after double tap"; exit 1; }
 
-# --- 8. volume persists across an app restart ---
+# --- 8. volume persists across an app restart (it IS the system
+# stream volume, so the OS holds it) ---
 park_volume_zero || { echo "FAIL: could not park volume at 0 before restart"; exit 1; }
-adb_e shell "$MT_SH tapswipe 540 1200 0 -1000 150 250"   # ~ -1000/2400 -> ~41%
+adb_e shell "$MT_SH tapswipe 540 1200 0 -1000 150 250"   # ~ -1000/2340 -> ~+40%
 V4=$(volume_percent_retry) || { echo "FAIL: no slider reading before restart"; exit 1; }
+SV4=$(stream_vol)
 open_player
 settle_paused || { echo "FAIL: settle after restart"; exit 1; }
+SV5=$(stream_vol)
+[ "$SV5" = "$SV4" ] \
+    || { echo "FAIL: system volume did not persist across restart ($SV4 -> $SV5)"; exit 1; }
 # nudge down ~12%: persisted (~30%) vs fresh install (88%) are far apart
 adb_e shell "$MT_SH tapswipe 540 $TAP_Y 0 300 150 250"
 V5=$(volume_percent_retry) || { echo "FAIL: no slider reading after restart"; exit 1; }

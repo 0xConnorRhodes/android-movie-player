@@ -2,7 +2,6 @@ package com.connor.movieplayer.data
 
 import android.content.Context
 import android.os.Build
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
@@ -53,18 +52,6 @@ class SettingsStore(context: Context) {
         apiBaseState.value = base
     }
 
-    // --- Player volume ---
-
-    /** Player volume multiplier (0..1), persisted so the level survives
-     *  app restarts. PlayerScreen applies it to the controller whenever
-     *  the controller (re)connects or the value changes. */
-    val volumeState = mutableFloatStateOf(prefs.getFloat(KEY_VOLUME, 1f))
-
-    fun setVolume(v: Float) {
-        prefs.edit { putFloat(KEY_VOLUME, v) }
-        volumeState.value = v
-    }
-
     // --- Player gesture bindings ---
 
     /**
@@ -101,7 +88,6 @@ class SettingsStore(context: Context) {
         private const val KEY_SYNC_ENABLED = "sync_enabled"
         private const val KEY_DEVICE = "device_name"
         private const val KEY_API_BASE = "api_base"
-        private const val KEY_VOLUME = "player_volume"
 
         val DefaultAccent: Color = Color(0xFFD0BCFF)
         val AccentPalette: List<Color> = listOf(

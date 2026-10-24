@@ -1,9 +1,11 @@
 package com.connor.movieplayer.ui
 
 import android.app.Activity
+import android.content.Context
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.content.res.Configuration
+import android.media.AudioManager
 import android.os.SystemClock
 import android.provider.Settings
 import android.view.LayoutInflater
@@ -112,6 +114,7 @@ import kotlinx.coroutines.launch
 import kotlin.coroutines.coroutineContext
 import kotlin.math.abs
 import kotlin.math.hypot
+import kotlin.math.roundToInt
 
 @Composable
 fun PlayerScreen(
@@ -338,6 +341,39 @@ fun PlayerScreen(
         volumeHud = false
     }
 
+    // The gesture drives the SYSTEM media stream (STREAM_MUSIC — what the
+    // hardware volume keys change), not a per-player multiplier: one shared
+    // level across the OS. The slider reads the stream back after every
+    // change, so it shows exactly what the system holds (clamped to the
+    // device's integer steps), even if something else moved the volume.
+    val audioManager = remember {
+        context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    }
+    fun streamVolumeFraction(): Float {
+        val max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+        val v = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+        return if (max <= 0) 0f else v.toFloat() / max
+    }
+    var volumePct by remember {
+        mutableIntStateOf((streamVolumeFraction() * 100).toInt())
+    }
+    fun applyStreamVolume(fraction: Float) {
+        val max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+        val target = (fraction * max).roundToInt().coerceIn(0, max)
+        runCatching {
+            audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0)
+        }
+        volumePct = (streamVolumeFraction() * 100).toInt()
+    }
+    fun nudgeStreamVolume(direction: Int) {
+        runCatching {
+            audioManager.adjustStreamVolume(
+                AudioManager.STREAM_MUSIC, direction, 0
+            )
+        }
+        volumePct = (streamVolumeFraction() * 100).toInt()
+    }
+
     // The map is snapshot state (Settings remaps recompose readers), mirrored
     // into a plain holder the long-running pointerInput coroutine reads —
     // same always-fresh pattern as [OsdHitRects].
@@ -345,12 +381,6 @@ fun PlayerScreen(
     val gestureMap by appSettings.gestureMapState
     val gestures = remember { GestureDispatch() }
     LaunchedEffect(gestureMap) { gestures.map = gestureMap }
-
-    // Player volume (0..1 multiplier on the player's audio), persisted by
-    // SettingsStore so the level survives restarts. Applied to the
-    // controller whenever it (re)connects or the value changes.
-    var volume by appSettings.volumeState
-    LaunchedEffect(c, volume) { c?.volume = volume }
 
     val doubleTapSlopPx = with(LocalDensity.current) {
         PlayerConfig.DoubleTapSlopDp.dp.toPx()
@@ -422,13 +452,11 @@ fun PlayerScreen(
                 brightnessHudSeq++
             }
             PlayerAction.VOLUME_UP -> {
-                volume = (volume + PlayerConfig.VolumeGestureStep).coerceAtMost(1f)
-                appSettings.setVolume(volume)
+                nudgeStreamVolume(AudioManager.ADJUST_RAISE)
                 volumeHudSeq++
             }
             PlayerAction.VOLUME_DOWN -> {
-                volume = (volume - PlayerConfig.VolumeGestureStep).coerceAtLeast(0f)
-                appSettings.setVolume(volume)
+                nudgeStreamVolume(AudioManager.ADJUST_LOWER)
                 volumeHudSeq++
             }
         }
@@ -780,7 +808,7 @@ fun PlayerScreen(
                                         tapSwipeActive = true
                                         longPressJob.cancel()
                                         significantMove = true
-                                        volumeSwipeStart = volume
+                                        volumeSwipeStart = streamVolumeFraction()
                                         volumeSwipeStartY = p.y
                                         if (tapSwipeContinuous) {
                                             swipingVolume = true
@@ -801,9 +829,11 @@ fun PlayerScreen(
                                     // never apply, so a sloppy swipe can't
                                     // move even a zoomed picture.
                                     if (tapSwipeContinuous) {
-                                        volume = (volumeSwipeStart -
-                                            (p.y - volumeSwipeStartY) / h)
-                                            .coerceIn(0f, 1f)
+                                        applyStreamVolume(
+                                            (volumeSwipeStart -
+                                                (p.y - volumeSwipeStartY) / h)
+                                                .coerceIn(0f, 1f)
+                                        )
                                     }
                                     trace.sample(now, 1, p, zoom, panX, panY)
                                 } else {
@@ -883,8 +913,7 @@ fun PlayerScreen(
                             swipingVolume = false
                             interacting = false
                             volumeHudSeq++ // linger the slider ~2s past lift
-                            appSettings.setVolume(volume)
-                            trace.note("continuous=1 vol=%.2f".format(volume))
+                            trace.note("continuous=1 vol=${volumePct}%")
                         } else {
                             val dy = singlePrev.y - first.position.y
                             val swipe = if (dy < 0) {
@@ -1071,7 +1100,7 @@ fun PlayerScreen(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth(1f)
-                            .fillMaxHeight(volume)
+                            .fillMaxHeight(volumePct / 100f)
                             .align(Alignment.BottomCenter)
                             .clip(RoundedCornerShape(50))
                             .background(Color.White)
@@ -1079,7 +1108,7 @@ fun PlayerScreen(
                 }
                 Spacer(Modifier.height(10.dp))
                 Text(
-                    "Volume ${(volume * 100).toInt()}%",
+                    "Volume ${volumePct}%",
                     color = Color.White,
                     style = MaterialTheme.typography.labelSmall
                 )

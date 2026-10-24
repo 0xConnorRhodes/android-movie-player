@@ -1,5 +1,6 @@
 package com.connor.movieplayer.ui
 
+import android.net.Uri
 import android.text.format.DateUtils
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -26,6 +27,8 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Movie
@@ -41,9 +44,12 @@ import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -66,6 +72,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.documentfile.provider.DocumentFile
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.connor.movieplayer.App
 import com.connor.movieplayer.data.BrowseItem
@@ -224,64 +231,92 @@ private fun RecentsPage(
         list = App.get().recentsRepo.load()
     }
 
-    var pendingRemove by remember { mutableStateOf<String?>(null) }
+    var sheetFor by remember { mutableStateOf<RecentEntry?>(null) }
+    var deleteFor by remember { mutableStateOf<RecentEntry?>(null) }
+    val scope = rememberCoroutineScope()
+    val snackbar = remember { SnackbarHostState() }
 
-    if (list.isEmpty()) {
-        Column(
-            modifier = Modifier.fillMaxSize(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
-        ) {
-            Icon(
-                Icons.Filled.History,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(72.dp)
-            )
-            Spacer(Modifier.height(16.dp))
-            Text("Nothing played yet", style = MaterialTheme.typography.titleMedium)
-            Spacer(Modifier.height(8.dp))
-            Text(
-                "Pick a file from your Folders to start watching.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.padding(horizontal = 32.dp)
-            )
-            Spacer(Modifier.height(12.dp))
-            TextButton(onClick = onOpenFolders) { Text("Browse folders") }
-        }
-    } else {
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(vertical = 8.dp)
-        ) {
-            items(list, key = { it.uri }) { entry ->
-                RecentRow(
-                    entry = entry,
-                    onClick = { onPlay(entry.uri, entry.title) },
-                    onRemove = { pendingRemove = entry.uri }
+    Box(Modifier.fillMaxSize()) {
+        if (list.isEmpty()) {
+            Column(
+                modifier = Modifier.fillMaxSize(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                Icon(
+                    Icons.Filled.History,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(72.dp)
                 )
+                Spacer(Modifier.height(16.dp))
+                Text("Nothing played yet", style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "Pick a file from your Folders to start watching.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(horizontal = 32.dp)
+                )
+                Spacer(Modifier.height(12.dp))
+                TextButton(onClick = onOpenFolders) { Text("Browse folders") }
+            }
+        } else {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(vertical = 8.dp)
+            ) {
+                items(list, key = { it.uri }) { entry ->
+                    RecentRow(
+                        entry = entry,
+                        onClick = { onPlay(entry.uri, entry.title) },
+                        onLongClick = { sheetFor = entry }
+                    )
+                }
             }
         }
+        SnackbarHost(
+            hostState = snackbar,
+            modifier = Modifier.align(Alignment.BottomCenter),
+        )
     }
 
-    pendingRemove?.let { uri ->
-        val title = list.firstOrNull { it.uri == uri }?.title ?: "this entry"
-        AlertDialog(
-            onDismissRequest = { pendingRemove = null },
-            title = { Text("Remove from recent?") },
-            text = { Text("Removes \"$title\" from the recent list. The file is not deleted.") },
-            confirmButton = {
-                TextButton(onClick = {
-                    recents.remove(uri)
-                    pendingRemove = null
+    sheetFor?.let { entry ->
+        MediaActionSheet(
+            title = entry.title,
+            onDismiss = { sheetFor = null },
+            actions = listOf(
+                SheetAction("Remove from Recents", Icons.Filled.Close) {
+                    recents.remove(entry.uri)
                     refreshKey++
-                }) { Text("Remove") }
+                },
+                SheetAction("Delete file", Icons.Filled.Delete, destructive = true) {
+                    deleteFor = entry
+                },
+            ),
+        )
+    }
+
+    deleteFor?.let { entry ->
+        DeleteFileDialog(
+            name = entry.title,
+            uri = entry.uri,
+            onDismiss = { deleteFor = null },
+            onResult = { deleted ->
+                if (deleted) {
+                    recents.remove(entry.uri)
+                    App.get().positions.clear(entry.uri)
+                    refreshKey++
+                } else {
+                    scope.launch {
+                        snackbar.showSnackbar(
+                            "Could not delete — folder may be read-only. " +
+                                "Re-add it via the + button."
+                        )
+                    }
+                }
             },
-            dismissButton = {
-                TextButton(onClick = { pendingRemove = null }) { Text("Cancel") }
-            }
         )
     }
 }
@@ -324,50 +359,82 @@ private fun NewPage(
     }
 
     val list = result
-    when {
-        target == null -> EmptyLibrary(Modifier.fillMaxSize(), onAdd = onAddFolder)
-        list == null -> Box(
-            modifier = Modifier.fillMaxSize(),
-            contentAlignment = Alignment.Center,
-        ) {
-            CircularProgressIndicator()
-        }
+    var deleteFor by remember { mutableStateOf<BrowseItem.Media?>(null) }
+    val scope = rememberCoroutineScope()
+    val snackbar = remember { SnackbarHostState() }
 
-        list.isEmpty() -> Column(
-            modifier = Modifier.fillMaxSize(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
-        ) {
-            Icon(
-                Icons.Filled.NewReleases,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(72.dp)
-            )
-            Spacer(Modifier.height(16.dp))
-            Text("No media files yet", style = MaterialTheme.typography.titleMedium)
-        }
+    Box(Modifier.fillMaxSize()) {
+        when {
+            target == null -> EmptyLibrary(Modifier.fillMaxSize(), onAdd = onAddFolder)
+            list == null -> Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center,
+            ) {
+                CircularProgressIndicator()
+            }
 
-        else -> LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(vertical = 8.dp),
-        ) {
-            items(list, key = { it.uri }) { media ->
-                NewRow(
-                    media = media,
-                    onClick = { onPlay(media.uri, media.name) },
+            list.isEmpty() -> Column(
+                modifier = Modifier.fillMaxSize(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
+                Icon(
+                    Icons.Filled.NewReleases,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(72.dp)
                 )
+                Spacer(Modifier.height(16.dp))
+                Text("No media files yet", style = MaterialTheme.typography.titleMedium)
+            }
+
+            else -> LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(vertical = 8.dp),
+            ) {
+                items(list, key = { it.uri }) { media ->
+                    NewRow(
+                        media = media,
+                        onClick = { onPlay(media.uri, media.name) },
+                        onLongClick = { deleteFor = media },
+                    )
+                }
             }
         }
+        SnackbarHost(
+            hostState = snackbar,
+            modifier = Modifier.align(Alignment.BottomCenter),
+        )
+    }
+
+    deleteFor?.let { media ->
+        DeleteFileDialog(
+            name = media.name,
+            uri = media.uri,
+            onDismiss = { deleteFor = null },
+            onResult = { deleted ->
+                if (deleted) {
+                    refreshKey++
+                } else {
+                    scope.launch {
+                        snackbar.showSnackbar(
+                            "Could not delete — folder may be read-only. " +
+                                "Re-add it via the + button."
+                        )
+                    }
+                }
+            },
+        )
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun NewRow(media: BrowseItem.Media, onClick: () -> Unit) {
+private fun NewRow(media: BrowseItem.Media, onClick: () -> Unit, onLongClick: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -420,13 +487,13 @@ private fun NewRow(media: BrowseItem.Media, onClick: () -> Unit) {
 private fun RecentRow(
     entry: RecentEntry,
     onClick: () -> Unit,
-    onRemove: () -> Unit
+    onLongClick: () -> Unit
 ) {
     val ms = entry.positionMs
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .combinedClickable(onClick = onClick, onLongClick = onRemove)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -525,4 +592,95 @@ private fun EmptyLibrary(modifier: Modifier = Modifier, onAdd: () -> Unit) {
             textAlign = TextAlign.Center
         )
     }
+}
+
+private data class SheetAction(
+    val label: String,
+    val icon: ImageVector,
+    val destructive: Boolean = false,
+    val onClick: () -> Unit,
+)
+
+/** Long-press context menu for media rows. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun MediaActionSheet(
+    title: String,
+    onDismiss: () -> Unit,
+    actions: List<SheetAction>,
+) {
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Text(
+            title,
+            style = MaterialTheme.typography.titleMedium,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
+        )
+        actions.forEach { action ->
+            val tint = if (action.destructive) MaterialTheme.colorScheme.error
+                else MaterialTheme.colorScheme.onSurface
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable {
+                        onDismiss()
+                        action.onClick()
+                    }
+                    .padding(horizontal = 24.dp, vertical = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    action.icon,
+                    contentDescription = null,
+                    tint = if (action.destructive) tint
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    action.label,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = tint,
+                    modifier = Modifier.padding(start = 16.dp),
+                )
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+    }
+}
+
+/**
+ * Delete confirm + SAF delete by document uri. Same DocumentsContract delete
+ * the Files tab's folder.findFile(name).delete() ends up in — works anywhere
+ * the tree grant covers the file.
+ */
+@Composable
+private fun DeleteFileDialog(
+    name: String,
+    uri: String,
+    onDismiss: () -> Unit,
+    onResult: (deleted: Boolean) -> Unit,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Delete \"$name\"?") },
+        text = { Text("This permanently deletes the file from storage.") },
+        confirmButton = {
+            TextButton(onClick = {
+                onDismiss()
+                scope.launch {
+                    val ok = withContext(Dispatchers.IO) {
+                        runCatching {
+                            DocumentFile.fromSingleUri(context, Uri.parse(uri))?.delete()
+                        }.getOrDefault(false) == true
+                    }
+                    onResult(ok)
+                }
+            }) { Text("Delete") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        },
+    )
 }

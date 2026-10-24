@@ -1,12 +1,17 @@
-* Long-press menu is anchored to the pressed row
+* Long-press menu is anchored to the pressed row, horizontally centered
 <2026-10-24 Sat>
 
 The context menu was a modal bottom sheet, so it always rose from the
 screen bottom — a long-press on a row near the top meant reaching all
 the way down for the options. Each Recent/New row now opens a
 =DropdownMenu= anchored at itself: the options drop down right beside
-the finger. Same items as before (Remove from Recents / Delete file on
-Recent, Delete file on New); delete still confirms first.
+the finger. The menu has a fixed 220dp width and its popup offset is
+=(screenWidth − menuWidth)/2=, so it centers horizontally over the list
+instead of hanging off the row's left edge (=DropdownMenu= can only
+offset from the anchor's left edge, and its natural width isn't known
+until layout). Same items as before (Remove from Recents / Delete file
+on Recent, Delete file on New); delete still confirms first. The
+e2e asserts the menu window's center lands mid-screen.
 
 * Recents long-press opens a context sheet; New tab gets long-press delete
 <2026-10-24 Sat>

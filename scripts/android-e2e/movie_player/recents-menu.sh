@@ -169,10 +169,20 @@ goto_tab "Recent" || exit 1
 e2e_wait_text "e2e-testsrc.mp4" 20
 e2e_screenshot 01-recents-entry
 
-# --- 2. long-press opens the context sheet with both options ---
+# --- 2. long-press opens the context menu with both options, centered ---
 long_press "e2e-testsrc.mp4"
 e2e_wait_text "Remove from Recents" 10
 e2e_assert_text "Delete file"
+# while the menu is the dumped window, its root bounds center on the screen
+# (1080px wide emulator; with the menu open uiautomator dumps the popup only)
+e2e_dump | python3 -c "
+import re, sys
+xml = sys.stdin.read()
+root = re.search(r'<node [^>]*>', xml)
+b = re.search(r'bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]\"', root.group(0))
+x1, y1, x2, y2 = map(int, b.groups())
+cx = (x1 + x2) // 2
+sys.exit(0 if abs(cx - 540) < 60 else 1)" || { echo "FAIL: menu not centered (root center != 540)"; exit 1; }
 e2e_screenshot 02-sheet
 
 # --- 3. Remove from Recents drops the entry, keeps the file ---

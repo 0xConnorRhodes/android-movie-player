@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
@@ -69,9 +70,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.documentfile.provider.DocumentFile
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -559,7 +562,10 @@ private fun RecentRow(
 /**
  * Long-press context menu, anchored to the row so the options appear right
  * where the finger pressed (a bottom sheet forced a trip across the screen
- * for rows near the top).
+ * for rows near the top). DropdownMenu can only offset from its anchor's
+ * left edge and its natural width is unknown until layout, so a fixed menu
+ * width is what makes horizontal centering possible (rows are full-width,
+ * so the anchor's left edge is the screen edge).
  */
 @Composable
 private fun MediaRowMenu(
@@ -568,7 +574,14 @@ private fun MediaRowMenu(
     onRemove: (() -> Unit)?,
     onDelete: () -> Unit,
 ) {
-    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
+    val menuW = 220.dp
+    val screenW = LocalConfiguration.current.screenWidthDp.dp
+    DropdownMenu(
+        expanded = expanded,
+        onDismissRequest = onDismiss,
+        modifier = Modifier.width(menuW),
+        offset = DpOffset((screenW - menuW) / 2, 0.dp),
+    ) {
         if (onRemove != null) {
             DropdownMenuItem(
                 text = { Text("Remove from Recents") },

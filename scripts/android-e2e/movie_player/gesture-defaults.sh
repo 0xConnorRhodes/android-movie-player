@@ -258,19 +258,19 @@ for i in 1 2 3; do B5=$(brightness_percent) && break; sleep 0.5; done
     || { echo "FAIL: stacked-finger swipe did not raise brightness ($B4 -> $B5)"; exit 1; }
 
 # --- 7d. live feedback: the pill is on screen WHILE the swipe is in
-# flight, not only after lift. Dump mid-gesture (swipe runs 4.5s, dump
-# takes ~1.5s). ---
+# flight and dims progressively. Two dumps mid-gesture (swipe runs 6s);
+# no post-lift assertion — the pill fades ~2s after lift, racing
+# uiautomator's ~1.5s dumps. ---
 sleep 2.5   # let the previous pill fade so the in-flight value is unambiguous
-adb_e shell "$MT_SH swipe2x 490 1900 590 1900 0 900 0 900 4500" &
+adb_e shell "$MT_SH swipe2x 490 1900 590 1900 0 1200 0 1200 6000" &
 MT_PID=$!
 sleep 1.0
 for i in 1 2 3; do BM=$(brightness_percent) && break; sleep 0.5; done
-wait $MT_PID
-sleep 0.5
-for i in 1 2 3; do BF=$(brightness_percent) && break; sleep 0.5; done
 [ -n "$BM" ] || { echo "FAIL: no brightness pill while swipe in flight"; exit 1; }
-[ -n "$BF" ] && [ "$BF" -lt "$BM" ] \
-    || { echo "FAIL: in-flight swipe did not dim progressively ($BM -> $BF)"; exit 1; }
+for i in 1 2 3; do BM2=$(brightness_percent) && break; sleep 0.5; done
+wait $MT_PID
+[ -n "$BM2" ] && [ "$BM2" -lt "$BM" ] \
+    || { echo "FAIL: in-flight swipe did not dim progressively ($BM -> $BM2)"; exit 1; }
 e2e_screenshot 09d-live-pill
 
 # --- 7e. a pinch is not a swipe: spreading fingers must zoom, not fire

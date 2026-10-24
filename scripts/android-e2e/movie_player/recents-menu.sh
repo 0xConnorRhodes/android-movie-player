@@ -194,8 +194,11 @@ e2e_wait_text "e2e-testsrc.mp4" 20
 goto_tab "New" || exit 1
 e2e_wait_text "e2e-testsrc.mp4" 20
 long_press "e2e-testsrc.mp4"
+e2e_wait_text "Delete file" 10
+e2e_screenshot 04-new-tab-menu
+tap_retry "Delete file" || exit 1
 e2e_wait_text "permanently deletes" 10
-e2e_screenshot 04-new-tab-delete-dialog
+e2e_screenshot 04b-new-tab-delete-dialog
 tap_retry "Cancel" || exit 1
 wait_gone "permanently deletes" 10 || { echo "FAIL: dialog stayed after Cancel"; exit 1; }
 sleep 1
@@ -206,7 +209,7 @@ goto_tab "Recent" || exit 1
 e2e_wait_text "e2e-testsrc.mp4" 20
 long_press "e2e-testsrc.mp4"
 e2e_wait_text "Remove from Recents" 10
-e2e_screenshot 05-sheet-again
+e2e_screenshot 05-menu-again
 tap_retry "Delete file" || exit 1
 e2e_wait_text "permanently deletes" 10
 e2e_screenshot 06-delete-confirm

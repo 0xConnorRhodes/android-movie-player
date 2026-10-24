@@ -1,3 +1,13 @@
+* Long-press menu is anchored to the pressed row
+<2026-10-24 Sat>
+
+The context menu was a modal bottom sheet, so it always rose from the
+screen bottom — a long-press on a row near the top meant reaching all
+the way down for the options. Each Recent/New row now opens a
+=DropdownMenu= anchored at itself: the options drop down right beside
+the finger. Same items as before (Remove from Recents / Delete file on
+Recent, Delete file on New); delete still confirms first.
+
 * Recents long-press opens a context sheet; New tab gets long-press delete
 <2026-10-24 Sat>
 

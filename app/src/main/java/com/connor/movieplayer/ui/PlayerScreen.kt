@@ -334,6 +334,10 @@ fun PlayerScreen(
     var volumeHud by remember { mutableStateOf(false) }
     var volumeHudSeq by remember { mutableIntStateOf(0) }
     var swipingVolume by remember { mutableStateOf(false) }
+    // Which edge the slider hugs: the OPPOSITE side of the screen from the
+    // finger that summoned it (swipe on the right -> slider on the left),
+    // so the hand never covers its own feedback.
+    var volumeHudLeft by remember { mutableStateOf(false) }
     LaunchedEffect(volumeHudSeq) {
         if (volumeHudSeq == 0) return@LaunchedEffect
         volumeHud = true
@@ -453,10 +457,12 @@ fun PlayerScreen(
             }
             PlayerAction.VOLUME_UP -> {
                 nudgeStreamVolume(AudioManager.ADJUST_RAISE)
+                volumeHudLeft = pos.x >= w / 2f
                 volumeHudSeq++
             }
             PlayerAction.VOLUME_DOWN -> {
                 nudgeStreamVolume(AudioManager.ADJUST_LOWER)
+                volumeHudLeft = pos.x >= w / 2f
                 volumeHudSeq++
             }
         }
@@ -810,6 +816,7 @@ fun PlayerScreen(
                                         significantMove = true
                                         volumeSwipeStart = streamVolumeFraction()
                                         volumeSwipeStartY = p.y
+                                        volumeHudLeft = first.position.x >= w / 2f
                                         if (tapSwipeContinuous) {
                                             swipingVolume = true
                                             interacting = true
@@ -1066,15 +1073,23 @@ fun PlayerScreen(
         }
 
         // Tap-swipe volume feedback: vertical level slider pinned to the
-        // right edge (the volume-side convention), live for the whole
-        // gesture and ~2s after a discrete step. Drag-driven, not tappable.
+        // edge OPPOSITE the finger that summoned it (the volume-side
+        // convention was fixed-to-right; a right-thumb swipe then hid the
+        // slider under the hand). Live for the whole gesture and ~2s after
+        // a discrete step. Drag-driven, not tappable.
         AnimatedVisibility(
             visible = (volumeHud || swipingVolume) && !inPip,
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier
-                .align(Alignment.CenterEnd)
-                .padding(end = 28.dp)
+                .align(
+                    if (volumeHudLeft) Alignment.CenterStart
+                    else Alignment.CenterEnd
+                )
+                .padding(
+                    start = if (volumeHudLeft) 28.dp else 0.dp,
+                    end = if (volumeHudLeft) 0.dp else 28.dp
+                )
         ) {
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,

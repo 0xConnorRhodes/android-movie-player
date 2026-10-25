@@ -1,5 +1,8 @@
 package com.connor.movieplayer.ui
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -40,8 +43,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.documentfile.provider.DocumentFile
 import com.connor.movieplayer.App
 import com.connor.movieplayer.PlayerAction
 import com.connor.movieplayer.PlayerGesture
@@ -126,6 +131,12 @@ fun SettingsScreen(onBack: () -> Unit) {
             Spacer(Modifier.height(24.dp))
 
             PlaybackSyncSection(settings)
+
+            Spacer(Modifier.height(24.dp))
+            HorizontalDivider()
+            Spacer(Modifier.height(24.dp))
+
+            ClipsSection(settings)
         }
     }
 }
@@ -173,6 +184,59 @@ private fun GestureSection(settings: SettingsStore) {
         color = MaterialTheme.colorScheme.primary,
         modifier = Modifier.clickable { settings.resetGestures() }
     )
+}
+
+@Composable
+private fun ClipsSection(settings: SettingsStore) {
+    val tree by settings.clipsTreeState
+    val context = LocalContext.current
+    val picker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocumentTree()
+    ) { uri -> if (uri != null) settings.setClipsTree(uri) }
+
+    Text("Clips", style = MaterialTheme.typography.titleMedium)
+    Spacer(Modifier.height(4.dp))
+    Text(
+        "\"Make a clip\" in the player copies the selected span into a new " +
+            "file without re-encoding.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+    Spacer(Modifier.height(12.dp))
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text("Clips folder", fontWeight = FontWeight.Medium)
+            Text(
+                text = tree?.let {
+                    runCatching {
+                        DocumentFile.fromTreeUri(context, Uri.parse(it))?.name
+                    }.getOrNull() ?: it
+                } ?: "Next to the video, in a \"Clips\" subfolder",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Text(
+            if (tree == null) "Choose" else "Change",
+            color = MaterialTheme.colorScheme.primary,
+            fontWeight = FontWeight.Medium,
+            modifier = Modifier
+                .clickable { picker.launch(null) }
+                .padding(12.dp)
+        )
+    }
+    if (tree != null) {
+        Text(
+            "Reset to next-to-video",
+            color = MaterialTheme.colorScheme.primary,
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.clickable { settings.setClipsTree(null) }
+        )
+    }
 }
 
 @Composable

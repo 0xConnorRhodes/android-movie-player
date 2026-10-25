@@ -1,3 +1,33 @@
+* Filmstrip clip editor: cut 10-15s spans out of a video without transcoding
+<2026-10-24 Sat>
+
+New scissors button in the player OSD opens a full trim overlay (the
+"filmstrip trim editor" from =docs/clip-ux-options/=):
+
+- Thumbnail filmstrip with two drag handles (A = start, B = end); the
+  video under a handle previews live while dragging. Pinch zooms the
+  timeline window from the full file down to 2s across the screen for
+  frame-level edges; drag pans; tap seeks.
+- Transport in the overlay: play/pause, ±30s and ±1s shuttle, and a
+  "From A" button. Playback started inside the span auto-pauses at B, so
+  "play up to the right anchor" verifies the end exactly. Starting
+  outside the span (or at its end) jumps back to A first.
+- Save = stream copy (MediaExtractor → MediaMuxer, no re-encode): an
+  h264/hevc+aac lecture becomes a new .mp4 in well under a second;
+  vp8/vp9/av1/opus sources become .webm. Stream copies start at the key
+  frame at-or-before A (a copy can't start mid-GOP); the end is exact.
+- Clip name defaults to =<original>_<start>_<end>= and is editable
+  before saving; files land in a =Clips= subfolder next to the video, or
+  in a user-chosen folder via the new Settings → Clips section
+  (SAF tree picker, persisted grant).
+
+Trim state lives in =TrimOverlay.kt=; export in =data/ClipExporter.kt=.
+While the overlay is open the player's video gestures and OSD stand down
+(same gating pattern as the PiP path). e2e: new =trim= scenario —
+open/close, ±30s seek, From-A + auto-pause-at-B (media session
+assertions), handle drag, pinch zoom, and an exported-clip ffprobe
+check.
+
 * Volume slider overlay appears opposite the swiping finger
 <2026-10-24 Sat>
 

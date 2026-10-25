@@ -1,3 +1,16 @@
+* Volume slider overlay appears opposite the swiping finger
+<2026-10-24 Sat>
+
+The tap-swipe volume slider was pinned to the right edge, so a
+right-thumb swipe covered its own feedback with the swiping hand
+(the "I can't see it" report). The slider now hugs whichever edge is
+OPPOSITE the finger that summoned it: the side is recorded from the
+gesture's own down position (=first.position.x= vs screen midline)
+when a continuous swipe commits, and from the dispatch position for
+remapped discrete =VOLUME_UP/DOWN= tap-swipes. e2e gained 3b: a
+right-half swipe must land the slider's label left of mid-screen and
+vice versa.
+
 * Long-press menu is anchored to the pressed row, horizontally centered
 <2026-10-24 Sat>
 

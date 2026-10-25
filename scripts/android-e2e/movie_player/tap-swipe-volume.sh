@@ -85,6 +85,21 @@ volume_percent_retry() {
     return 1
 }
 
+# x-center of the slider's "Volume N%" label node, or fails. Used to
+# assert WHICH edge the slider hugs.
+volume_label_x() {
+    e2e_dump | python3 -c '
+import re, sys
+xml = sys.stdin.read()
+for node in re.finditer(r"<node [^>]*>", xml):
+    tag = node.group(0)
+    if not re.search(r"text=\"Volume [0-9]+%\"", tag): continue
+    bm = re.search(r"bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]\"", tag)
+    if not bm: continue
+    x1,_,x2,_ = map(int, bm.groups()); print((x1+x2)//2); sys.exit(0)
+sys.exit(1)'
+}
+
 # SYSTEM media-stream volume index (the level the hardware volume keys
 # change). The gesture must move THIS, not a per-player multiplier.
 stream_vol() {
@@ -220,6 +235,22 @@ SV3=$(stream_vol)
 [ "$SV3" -lt "$SV2" ] \
     || { echo "FAIL: system stream volume did not follow swipe down ($SV2 -> $SV3)"; exit 1; }
 e2e_screenshot 04-volume-lowered
+
+# --- 3b. the slider hugs the edge OPPOSITE the swiping finger: a
+# right-half swipe parks it on the left edge, a left-half swipe on
+# the right (finger never covers its own feedback) ---
+sleep 2.5
+adb_e shell "$MT_SH tapswipe 900 $TAP_Y 0 -500 150 250"   # finger: right half
+X=$(volume_label_x) || { echo "FAIL: no slider after right-half swipe"; exit 1; }
+[ "$X" -lt $CENTER_X ] \
+    || { echo "FAIL: right-finger swipe put slider at x=$X, expected left edge"; exit 1; }
+e2e_screenshot 04a-slider-left-of-right-finger
+sleep 2.5
+adb_e shell "$MT_SH tapswipe 180 $TAP_Y 0 -500 150 250"   # finger: left half
+X=$(volume_label_x) || { echo "FAIL: no slider after left-half swipe"; exit 1; }
+[ "$X" -gt $CENTER_X ] \
+    || { echo "FAIL: left-finger swipe put slider at x=$X, expected right edge"; exit 1; }
+e2e_screenshot 04b-slider-right-of-left-finger
 
 # --- 4. live feedback: slider is on screen WHILE the swipe is in flight
 # and climbs progressively (two mid-gesture dumps; swipe runs 6s) ---

@@ -11,6 +11,7 @@ import android.provider.Settings
 import android.view.LayoutInflater
 import android.view.WindowManager
 import android.widget.OverScroller
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
@@ -43,6 +44,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.BrightnessHigh
+import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.Forward30
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Lock
@@ -151,6 +153,11 @@ fun PlayerScreen(
 
     var showHistory by remember { mutableStateOf(false) }
     var historyList by remember { mutableStateOf<List<Long>>(emptyList()) }
+
+    // Filmstrip trim editor (clip making). While open, all video gestures
+    // stand down and the OSD chrome is hidden — the overlay owns the screen.
+    var showTrim by remember { mutableStateOf(false) }
+    BackHandler(enabled = showTrim) { showTrim = false }
 
     var locked by remember { mutableStateOf(false) }
     val holdProgress = remember { Animatable(0f) }
@@ -472,8 +479,8 @@ fun PlayerScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Black)
-            .pointerInput(locked, c, inPip) {
-                if (locked || inPip) return@pointerInput
+            .pointerInput(locked, c, inPip, showTrim) {
+                if (locked || inPip || showTrim) return@pointerInput
                 awaitEachGesture {
                     val first = awaitFirstDown()
                     // A new touch interrupts any in-flight inertial pan.
@@ -1131,7 +1138,7 @@ fun PlayerScreen(
         }
 
         AnimatedVisibility(
-            visible = controlsVisible && !locked && !inPip,
+            visible = controlsVisible && !locked && !inPip && !showTrim,
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier.align(Alignment.TopCenter)
@@ -1167,7 +1174,7 @@ fun PlayerScreen(
         }
 
         AnimatedVisibility(
-            visible = controlsVisible && !locked && !inPip,
+            visible = controlsVisible && !locked && !inPip && !showTrim,
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier.align(Alignment.BottomCenter)
@@ -1406,6 +1413,19 @@ fun PlayerScreen(
                                 modifier = Modifier.padding(start = 4.dp)
                             )
                         }
+                        if (duration > 0 && uri != null) {
+                            IconButton(onClick = {
+                                controlsActivity++
+                                controlsVisible = false
+                                showTrim = true
+                            }) {
+                                Icon(
+                                    Icons.Filled.ContentCut,
+                                    contentDescription = "Make a clip",
+                                    tint = Color.White
+                                )
+                            }
+                        }
                         if (pipSupported) {
                             IconButton(onClick = {
                                 controlsActivity++
@@ -1470,6 +1490,19 @@ fun PlayerScreen(
                     modifier = Modifier.size(24.dp)
                 )
             }
+        }
+
+        if (showTrim && c != null && duration > 0 && uri != null) {
+            TrimOverlay(
+                controller = c,
+                durationMs = duration,
+                title = title,
+                srcUri = uri,
+                onDismiss = {
+                    showTrim = false
+                    controlsVisible = true
+                },
+            )
         }
     }
 }

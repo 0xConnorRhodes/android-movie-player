@@ -26,6 +26,25 @@ sys.exit(1)'
 }
 tap_exact() { local c; c=$(node_exact "$1") && adb_e shell input tap $c; }
 
+scroll_and_tap() { # TEXT MAX_SWIPES — scroll until TEXT is visible, tap it
+    local text="$1" max="$2" i
+    for i in $(seq 1 "$max"); do
+        if e2e_text_on_screen "$text"; then tap_exact "$text"; return 0; fi
+        adb_e shell input swipe 540 1800 540 600 400
+        sleep 1
+    done
+    e2e_text_on_screen "$text" && { tap_exact "$text"; return 0; }
+    return 1
+}
+
+# --- seed the video + folder grant (fresh emulators have neither) ---
+VID=/sdcard/sync/vids/e2e-testsrc.mp4
+ASSET="$(dirname "${BASH_SOURCE[0]}")/assets/e2e-testsrc.mp4"
+adb_e shell mkdir -p /sdcard/sync/vids
+if ! adb_e shell "ls $VID" >/dev/null 2>&1; then
+    adb_e push "$ASSET" "$VID" >/dev/null
+fi
+
 # ensure_row ROW_LABEL — scroll the settings column until the row label
 # is on screen WITH its chips (label at least ~600px above the bottom so
 # the wrapped FlowRow lines below it are visible too). Scrolls down first,
@@ -33,7 +52,7 @@ tap_exact() { local c; c=$(node_exact "$1") && adb_e shell input tap $c; }
 ensure_row() { # ROW_LABEL [MAX_Y=1700] — scroll until the label sits
     # above MAX_Y (default leaves room for the row's wrapped chips below)
     local i y maxy="${2:-1700}"
-    for i in 1 2 3 4 5 6 7 8 9 10; do
+    for i in $(seq 1 20); do
         y=$(e2e_dump | E2E_TARGET="$1" python3 -c '
 import os, re, sys
 xml = sys.stdin.read(); target = os.environ["E2E_TARGET"]
@@ -46,9 +65,11 @@ for n in re.finditer(r"<node [^>]*>", xml):
 sys.exit(1)
 ') || true
         if [ -n "$y" ] && [ "$y" -lt "$maxy" ] 2>/dev/null; then return 0; fi
-        if [ "$i" -le 5 ]; then
+        if [ "$i" -le 10 ]; then
             adb_e shell input swipe 540 1800 540 1300 400
         else
+            # The gestures list keeps growing (Clips section now sits below
+            # sync) — allow enough up-swipes to return to the very top.
             adb_e shell input swipe 540 1000 540 1800 400
         fi
         sleep 1
@@ -242,7 +263,28 @@ adb_e shell am force-stop "$PKG"
 # remapped it (wipe prefs; the SAF grant lives in the system, not prefs)
 adb_e shell "run-as $PKG rm shared_prefs/settings.xml" >/dev/null 2>&1 || true
 e2e_launch "$PKG"
-e2e_wait_text "e2e-testsrc.mp4" 30
+e2e_wait_text "Movie Player" 30
+
+if ! e2e_text_on_screen "e2e-testsrc.mp4"; then
+    # fresh emulator: grant the sync/vids folder through the SAF picker
+    # (same flow as gesture-defaults)
+    e2e_tap_text "Folders"
+    e2e_wait_text "Add folder" 15
+    tap_exact "Add folder"
+    sleep 2
+    e2e_wait_text "USE THIS FOLDER" 20
+    if ! e2e_text_on_screen "e2e-testsrc.mp4"; then
+        sleep 2
+        scroll_and_tap "sync" 5
+        sleep 1.5
+        scroll_and_tap "vids" 5
+        sleep 1.5
+    fi
+    tap_exact "USE THIS FOLDER"
+    e2e_wait_text "ALLOW" 10 || true
+    tap_exact "ALLOW" 2>/dev/null || true
+    e2e_wait_text "e2e-testsrc.mp4" 20
+fi
 tap_exact "e2e-testsrc.mp4"
 sleep 3
 settle_paused || { echo "FAIL: could not reach paused+OSD state at start"; exit 1; }

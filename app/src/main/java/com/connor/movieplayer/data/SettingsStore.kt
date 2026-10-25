@@ -1,6 +1,7 @@
 package com.connor.movieplayer.data
 
 import android.content.Context
+import android.net.Uri
 import android.os.Build
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.graphics.Color
@@ -14,6 +15,7 @@ import com.connor.movieplayer.net.PlaybackApi
 class SettingsStore(context: Context) {
     private val prefs = context.applicationContext
         .getSharedPreferences("settings", Context.MODE_PRIVATE)
+    private val appContext = context.applicationContext
 
     val accentState = mutableStateOf(loadAccent())
 
@@ -52,6 +54,26 @@ class SettingsStore(context: Context) {
         apiBaseState.value = base
     }
 
+    // --- Clips ---
+
+    /**
+     * SAF tree where clip exports land. Null = a "Clips" subfolder created
+     * next to the video being clipped.
+     */
+    val clipsTreeState = mutableStateOf(prefs.getString(KEY_CLIPS_TREE, null))
+
+    val clipsTreeUri: String? get() = clipsTreeState.value
+
+    fun setClipsTree(uri: Uri?) {
+        if (uri == null) {
+            prefs.edit { remove(KEY_CLIPS_TREE) }
+        } else {
+            persistUriWriteGrant(appContext, uri)
+            prefs.edit { putString(KEY_CLIPS_TREE, uri.toString()) }
+        }
+        clipsTreeState.value = uri?.toString()
+    }
+
     // --- Player gesture bindings ---
 
     /**
@@ -88,6 +110,7 @@ class SettingsStore(context: Context) {
         private const val KEY_SYNC_ENABLED = "sync_enabled"
         private const val KEY_DEVICE = "device_name"
         private const val KEY_API_BASE = "api_base"
+        private const val KEY_CLIPS_TREE = "clips_tree"
 
         val DefaultAccent: Color = Color(0xFFD0BCFF)
         val AccentPalette: List<Color> = listOf(

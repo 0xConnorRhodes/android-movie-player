@@ -2,7 +2,9 @@
 # movie_player gesture-defaults — verifies the default gesture map on a real
 # player: single tap toggles the on-screen controls, long press toggles zoom,
 # double tap and two-finger tap toggle play/pause, two-finger swipes adjust
-# brightness (pill + direction), and the seek button still works.
+# brightness (pill + direction) — at 1x AND while zoomed in — plus the
+# zoomed-in hijack regressions (slow double tap, lazy-dwell tap-swipe must
+# not fire the long-press zoom toggle), and the seek button still works.
 #
 # Two-finger input is injected with MT.java (app_process multi-pointer
 # injector — see MT.java for why the emulator's own touch devices can't do
@@ -17,6 +19,7 @@
 PKG="${E2E_PKG:?}"
 MT_SH="CLASSPATH=/data/local/tmp/mtinject.dex app_process /system/bin MT"
 CENTER_X=540; CENTER_Y=1150
+TAP_Y=1000          # mid-screen video, clear of top/bottom chrome (dtap/tapswipe)
 VID=/sdcard/sync/vids/e2e-testsrc.mp4
 ASSET="$(dirname "${BASH_SOURCE[0]}")/assets/e2e-testsrc.mp4"
 
@@ -84,6 +87,19 @@ osd_visible() { e2e_text_on_screen "Back 30s"; }
 
 brightness_percent() { # prints integer or fails
     e2e_dump | grep -oE 'Brightness [0-9]+%' | head -1 | grep -oE '[0-9]+'
+}
+brightness_percent_retry() {
+    local i b
+    for i in 1 2 3; do b=$(brightness_percent) && { echo "$b"; return 0; }; sleep 0.5; done
+    return 1
+}
+volume_percent() { # integer from the tap-swipe slider label, or fails
+    e2e_dump | grep -oE 'Volume [0-9]+%' | head -1 | grep -oE '[0-9]+'
+}
+volume_percent_retry() {
+    local i v
+    for i in 1 2 3; do v=$(volume_percent) && { echo "$v"; return 0; }; sleep 0.3; done
+    return 1
 }
 
 # dump_state — ONE dump snapshot into globals: OSD=1 if controls visible,
@@ -273,24 +289,66 @@ wait $MT_PID
     || { echo "FAIL: in-flight swipe did not dim progressively ($BM -> $BM2)"; exit 1; }
 e2e_screenshot 09d-live-pill
 
-# --- 7e. a pinch is not a swipe: spreading fingers must zoom, not fire
-# the brightness pill; and two-finger motion while zoomed pans, never
-# brightens (the brightness swipe is a 1x-only gesture) ---
+# --- 7e. a pinch is not a swipe at ANY zoom: spreading fingers must
+# zoom, not fire the brightness pill; two-finger motion while zoomed
+# that is not swipe-shaped (horizontal pan) still pans and never
+# brightens; and a VERTICAL two-finger swipe while zoomed now drives
+# brightness too — the same live-classifier slops as at 1x (the
+# "brightness is 1x-only" rule used to swallow it into pinch-pan,
+# and the span drift then zoomed the video back out) ---
 sleep 2.5   # let the previous pill fade
 adb_e shell "$MT_SH pinch2 300 1150 780 1150 1.8 500"
 sleep 0.5
 [ -n "$(brightness_percent)" ] \
     && { echo "FAIL: pinch fired the brightness pill"; exit 1; }
-adb_e shell "$MT_SH swipe2 490 1150 590 1150 0 500 400"
+e2e_screenshot 09e-pinch-zoomed-no-brightness
+# horizontal two-finger pan while zoomed: no pill
+adb_e shell "$MT_SH swipe2 490 1150 590 1150 500 0 400"
 sleep 0.5
 [ -n "$(brightness_percent)" ] \
-    && { echo "FAIL: two-finger pan while zoomed fired the brightness pill"; exit 1; }
-e2e_screenshot 09e-pinch-pan-no-brightness
-# long press toggles the zoom back off, and must not fire the pill either
+    && { echo "FAIL: horizontal two-finger pan while zoomed fired the brightness pill"; exit 1; }
+# park brightness low so the zoomed swipe-up has headroom
+adb_e shell "$MT_SH swipe2 490 1150 590 1150 0 600 400"
+adb_e shell "$MT_SH swipe2 490 1150 590 1150 0 600 400"
+sleep 0.5
+BL=$(brightness_percent_retry) || { echo "FAIL: no pill for zoomed swipe-down"; exit 1; }
+# vertical two-finger swipe while zoomed: pill appears and raises
+adb_e shell "$MT_SH swipe2 490 1150 590 1150 0 -700 400"
+BU=$(brightness_percent_retry) || { echo "FAIL: no pill for zoomed swipe-up"; exit 1; }
+[ "$BU" -gt "$BL" ] \
+    || { echo "FAIL: zoomed two-finger swipe up did not raise brightness ($BL -> $BU)"; exit 1; }
+e2e_screenshot 09e2-zoomed-swipe-brightness
+
+# --- 7f. slow double tap while zoomed stays a double tap: each press
+# dwells 300ms+, past the old 200ms long-press threshold that fired
+# TOGGLE_ZOOM mid-gesture (zooming the video out under the attempt).
+# Now the threshold is 400ms and the armed second press never arms the
+# long-press at all -> play/pause toggles, zoom untouched ---
+S1=$(play_state)
+adb_e shell "$MT_SH dtap 540 $TAP_Y 320 60 350"
+sleep 1
+S2=$(play_state)
+[ -n "$S1" ] && [ -n "$S2" ] && [ "$S1" != "$S2" ] \
+    || { echo "FAIL: slow double tap while zoomed did not toggle play/pause ($S1 -> $S2) — long-press hijack?"; exit 1; }
+e2e_screenshot 09f-slow-dtap-zoomed
+
+# --- 7g. tap-swipe volume with a lazy dwell while zoomed: the second
+# press holds still 500ms before dragging — the real-hand shape whose
+# dwell used to fire TOGGLE_ZOOM (zoom-out) before the swipe committed.
+# The volume slider must appear and the video must still be zoomed ---
+adb_e shell "$MT_SH tapswipe2 540 $TAP_Y 0 -600 150 500 300"
+V=$(volume_percent_retry) || { echo "FAIL: no volume slider for dwelled tap-swipe while zoomed"; exit 1; }
+e2e_screenshot 09g-dwell-tapswipe-zoomed
+
+# --- 7h. a deliberate long-press hold (500ms, past the 400ms
+# threshold) still toggles the zoom back off, and must not fire the
+# pill either ---
+settle_paused || { echo "FAIL: settle before zoom-off long press"; exit 1; }
 adb_e shell input swipe $CENTER_X $CENTER_Y $CENTER_X $CENTER_Y 500
 sleep 0.5
 [ -n "$(brightness_percent)" ] \
     && { echo "FAIL: zoom-off long press fired the brightness pill"; exit 1; }
+e2e_screenshot 09h-zoom-off-long-press
 
 # --- 8. transport still works: seek back changes position ---
 settle_paused || { echo "FAIL: settle before seek"; exit 1; }

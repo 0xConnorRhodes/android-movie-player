@@ -619,28 +619,34 @@ fun PlayerScreen(
 
                     // Tap-and-hold fires the long-press action (toggle zoom by
                     // default). Cancelled if the finger moves past slop or a
-                    // second finger joins.
-                    val longPressJob = scope.launch {
-                        delay(PlayerConfig.ControlsLongPressMs)
-                        if (!significantMove && maxPointers < 2) {
-                            // Don't fire from a hold that lands on the OSD
-                            // chrome — only holds on the video act.
-                            if (controlsVisible && osdHits.contains(first.position)) {
-                                return@launch
+                    // second finger joins. A press that could still be the
+                    // second half of a double tap or a tap-swipe never arms it
+                    // at all: a lazy second press used to fire TOGGLE_ZOOM
+                    // mid-gesture and dump a zoomed video back to 1x under the
+                    // double-tap / volume attempt.
+                    val longPressJob: Job? =
+                        if (downForDoubleTap || tapSwipeArmed) null
+                        else scope.launch {
+                            delay(PlayerConfig.ControlsLongPressMs)
+                            if (!significantMove && maxPointers < 2) {
+                                // Don't fire from a hold that lands on the OSD
+                                // chrome — only holds on the video act.
+                                if (controlsVisible && osdHits.contains(first.position)) {
+                                    return@launch
+                                }
+                                longPressFired = true
+                                val action = gestures.map[PlayerGesture.LONG_PRESS]
+                                    ?: PlayerAction.NONE
+                                trace.type = "longPress"
+                                trace.note("action=$action")
+                                trace.endT = SystemClock.uptimeMillis()
+                                trace.endZoom = zoom
+                                trace.endPanX = panX
+                                trace.endPanY = panY
+                                telemetry.event("gesture", trace.toPayload())
+                                performGestureAction(action, first.position, w, h, center)
                             }
-                            longPressFired = true
-                            val action = gestures.map[PlayerGesture.LONG_PRESS]
-                                ?: PlayerAction.NONE
-                            trace.type = "longPress"
-                            trace.note("action=$action")
-                            trace.endT = SystemClock.uptimeMillis()
-                            trace.endZoom = zoom
-                            trace.endPanX = panX
-                            trace.endPanY = panY
-                            telemetry.event("gesture", trace.toPayload())
-                            performGestureAction(action, first.position, w, h, center)
                         }
-                    }
 
                     // Continuous brightness tracking applies when both swipe
                     // directions are still bound to their default brightness
@@ -675,7 +681,7 @@ fun PlayerScreen(
                         val transitioned = count != prevCount
 
                         if (count >= 2) {
-                            longPressJob.cancel()
+                            longPressJob?.cancel()
                             // A second finger joining aborts any in-flight
                             // tap-swipe volume tracking (the two-finger
                             // classifier takes over below).
@@ -698,9 +704,13 @@ fun PlayerScreen(
                             //   SWIPE — both fingers moved the same way
                             //     (focal travel outpaces the differential
                             //     finger motion) with dominant vertical focal
-                            //     travel, at 1x zoom.
+                            //     travel, at ANY zoom — the same slops at 1x
+                            //     and zoomed in, so brightness stays reachable
+                            //     while zoomed (vertical two-finger pan while
+                            //     zoomed is the sacrifice; one finger pans).
                             //   PINCH — anything else: span change beyond
-                            //     slop, or any two-finger motion while zoomed
+                            //     slop (a real pinch, at any zoom), or any
+                            //     non-swipe two-finger motion while zoomed
                             //     (focal motion pans a zoomed video).
                             // While UNDECIDED no transform applies, so an
                             // aborted swipe can't leave a stray zoom.
@@ -729,15 +739,14 @@ fun PlayerScreen(
                                     viewConfiguration.touchSlop
                                 ) {
                                     significantMove = true
-                                    longPressJob.cancel()
+                                    longPressJob?.cancel()
                                 }
-                                if (zoom <= 1f &&
-                                    abs(focalDy) >= twoFingerSwipeSlopPx &&
+                                if (abs(focalDy) >= twoFingerSwipeSlopPx &&
                                     abs(focalDy) > abs(focalDx) &&
                                     focalTravel > fingerDiff
                                 ) {
                                     twoFingerMode = TwoFingerMode.SWIPE
-                                    longPressJob.cancel()
+                                    longPressJob?.cancel()
                                     swipeStartBrightness = brightness
                                     swipeStartFocalY = focal.y
                                     if (swipeContinuous) {
@@ -748,8 +757,14 @@ fun PlayerScreen(
                                     (zoom > 1f &&
                                         focalTravel >= twoFingerSwipeSlopPx)
                                 ) {
+                                    // The zoomed focal-travel clause only
+                                    // reaches motion that failed the swipe
+                                    // check above, so it is the two-finger
+                                    // PAN path while zoomed — a swipe-shaped
+                                    // vertical gesture already committed as
+                                    // SWIPE.
                                     twoFingerMode = TwoFingerMode.PINCH
-                                    longPressJob.cancel()
+                                    longPressJob?.cancel()
                                 }
                             }
                             if (twoFingerMode == TwoFingerMode.PINCH &&
@@ -761,7 +776,7 @@ fun PlayerScreen(
                                 trace.twoFingerTravel = traveled
                                 if (traveled > viewConfiguration.touchSlop) {
                                     significantMove = true
-                                    longPressJob.cancel()
+                                    longPressJob?.cancel()
                                 }
                                 val scaleFactor =
                                     (dist / prevDist).coerceIn(0.5f, 2.5f)
@@ -852,7 +867,7 @@ fun PlayerScreen(
                                         abs(totDy) > abs(totDx)
                                     ) {
                                         tapSwipeActive = true
-                                        longPressJob.cancel()
+                                        longPressJob?.cancel()
                                         significantMove = true
                                         volumeSwipeStart = streamVolumeFraction()
                                         volumeSwipeStartY = p.y
@@ -892,7 +907,7 @@ fun PlayerScreen(
                                     // pans the video; at 1x it's a no-op.
                                     if (moved > viewConfiguration.touchSlop) {
                                         significantMove = true
-                                        longPressJob.cancel()
+                                        longPressJob?.cancel()
                                     }
                                     if (zoom > 1f && !deadZone) {
                                         singleFingerPanned = true
@@ -910,7 +925,7 @@ fun PlayerScreen(
                         prevCount = count
                     } while (event.changes.any { it.pressed })
 
-                    longPressJob.cancel()
+                    longPressJob?.cancel()
 
                     // ---- all fingers up: gesture complete ----
                     trace.endT = SystemClock.uptimeMillis()

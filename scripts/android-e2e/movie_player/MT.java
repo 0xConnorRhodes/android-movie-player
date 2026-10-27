@@ -26,6 +26,14 @@ import java.lang.reflect.Method;
  *   tapswipe x y dx dy gap ms         single-finger tap at (x,y), finger up,
  *                                      wait `gap` ms, down again at (x,y) and
  *                                      drag by (dx,dy) over `ms` (tap-swipe)
+ *   tapswipe2 x y dx dy gap dwell ms   tap-swipe whose second press holds
+ *                                      still for `dwell` ms before dragging
+ *                                      (the lazy real-hand shape that used to
+ *                                      trip the long-press mid-gesture)
+ *   dtap x y press gap press2          double tap with exact per-press dwell
+ *                                      times (a slow double tap: both presses
+ *                                      exceed the old 200ms long-press
+ *                                      threshold)
  */
 public class MT {
     // Global input injection (the path the `input` binary uses). API 35's
@@ -89,6 +97,16 @@ public class MT {
             case "tapswipe":
                 tapswipe(f(args[1]), f(args[2]), f(args[3]), f(args[4]),
                          Long.parseLong(args[5]), Long.parseLong(args[6]));
+                break;
+            case "tapswipe2":
+                tapswipe2(f(args[1]), f(args[2]), f(args[3]), f(args[4]),
+                          Long.parseLong(args[5]), Long.parseLong(args[6]),
+                          Long.parseLong(args[7]));
+                break;
+            case "dtap":
+                dtap(f(args[1]), f(args[2]),
+                     Long.parseLong(args[3]), Long.parseLong(args[4]),
+                     Long.parseLong(args[5]));
                 break;
             default:
                 throw new IllegalArgumentException("unknown cmd " + cmd);
@@ -225,6 +243,19 @@ public class MT {
      * (400ms) for the second press to ride the recent tap. */
     static void tapswipe(float x, float y, float dx, float dy,
                          long gap, long ms) throws Exception {
+        tapswipeCore(x, y, dx, dy, gap, 0, ms);
+    }
+
+    /** Same, but the second press holds still for `dwell` ms before the
+     * drag starts — real hands often land, pause, then swipe, and that
+     * pause is exactly what used to fire the long-press mid-gesture. */
+    static void tapswipe2(float x, float y, float dx, float dy,
+                          long gap, long dwell, long ms) throws Exception {
+        tapswipeCore(x, y, dx, dy, gap, dwell, ms);
+    }
+
+    static void tapswipeCore(float x, float y, float dx, float dy,
+                             long gap, long dwell, long ms) throws Exception {
         long t = SystemClock.uptimeMillis();
         down1(t, x, y);
         Thread.sleep(60);
@@ -232,6 +263,7 @@ public class MT {
         Thread.sleep(gap);
         long d2 = SystemClock.uptimeMillis();
         down1(d2, x, y);
+        Thread.sleep(dwell);
         int steps = Math.max(2, (int) (ms / 16));
         for (int i = 1; i <= steps; i++) {
             float f = i / (float) steps;
@@ -239,5 +271,21 @@ public class MT {
             Thread.sleep(ms / steps);
         }
         up1(d2, SystemClock.uptimeMillis(), x + dx, y + dy);
+    }
+
+    /** Double tap with exact per-press dwell times: press1 for `press1Ms`,
+     * lift, `gap` ms, press2 for `press2Ms`. Slow presses (300ms+) are the
+     * human shape that a too-short long-press threshold used to swallow. */
+    static void dtap(float x, float y,
+                     long press1Ms, long gap, long press2Ms) throws Exception {
+        long t = SystemClock.uptimeMillis();
+        down1(t, x, y);
+        Thread.sleep(press1Ms);
+        up1(t, SystemClock.uptimeMillis(), x, y);
+        Thread.sleep(gap);
+        long t2 = SystemClock.uptimeMillis();
+        down1(t2, x, y);
+        Thread.sleep(press2Ms);
+        up1(t2, SystemClock.uptimeMillis(), x, y);
     }
 }

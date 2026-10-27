@@ -9,10 +9,14 @@ package com.connor.movieplayer
 object PlayerConfig {
     /**
      * How long to press and hold on the video before the long-press action
-     * (whatever it is mapped to — toggle zoom by default) fires.
-     * Android's default long-press timeout is ~500ms.
+     * (whatever it is mapped to — toggle zoom by default) fires. 400ms, the
+     * standard Android long-press timeout: the old 200ms fired from the lazy
+     * first press of a slow double tap or the tap half of a tap-swipe,
+     * zooming a zoomed video out mid-gesture (armed presses never arm the
+     * long-press at all now, but a cold lazy press still needs a threshold
+     * that only a deliberate hold can meet).
      */
-    const val ControlsLongPressMs = 200L
+    const val ControlsLongPressMs = 400L
 
     /**
      * Fraction of screen height at the top AND bottom that does not pan

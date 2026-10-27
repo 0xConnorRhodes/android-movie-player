@@ -1,3 +1,35 @@
+* Two-finger swipes + double-tap/tap-swipe work while zoomed in; zoom needs a real pinch
+<2026-10-27 Tue>
+
+Gesture telemetry showed two ways a zoomed-in video escaped zoom under
+gestures meant for something else. First, the live two-finger classifier
+ran different rules at zoom > 1x — any two-finger motion committed PINCH —
+so a vertical brightness swipe just panned the zoomed video, and the
+200-700px span drift of real swipes then melted the zoom back to 1x
+(type=pinch traces like 1.13->1). Brightness was a 1x-only gesture by
+design; that design is gone. Second, the 200ms long-press
+(TOGGLE_ZOOM) fired from the lazy first press of a slow double tap or
+the tap half of a tap-swipe — type=tapSwipe docs carrying an
+action=TOGGLE_ZOOM note are the smoking gun (the long-press event fired
+mid-gesture into the same trace).
+
+- The SWIPE/PINCH slops now apply at ANY zoom: a parallel vertical
+  two-finger gesture (focal travel outpaces differential finger motion,
+  dominant vertical, 20dp) commits SWIPE — brightness — even while
+  zoomed; PINCH needs a real 30dp span change (a pinch, at any zoom) or
+  non-swipe-shaped motion while zoomed (the two-finger pan path).
+  Vertical two-finger pan while zoomed is the deliberate trade: one
+  finger pans vertically.
+- Long-press zoom toggle is harder to hit by accident: the threshold is
+  400ms (Android's standard long-press timeout, was 200), and a press
+  that could still be the second half of a double tap or the swipe half
+  of a tap-swipe never arms the long-press at all.
+- e2e: gesture-defaults covers zoomed two-finger swipes (vertical
+  brightens, horizontal pan doesn't), the slow double tap (dtap) and
+  lazy-dwell tap-swipe (tapswipe2) hijack regressions while zoomed, and
+  the deliberate 500ms hold still toggling zoom off. MT.java gained
+  both injections.
+
 * Brightness override only applies while foreground, only if modified
 <2026-10-27 Mon>
 

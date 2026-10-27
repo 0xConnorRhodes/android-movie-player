@@ -93,6 +93,9 @@ import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -213,6 +216,38 @@ fun PlayerScreen(
                 ?.takeIf { it in 0f..1f }
                 ?: systemBrightness
         )
+    }
+    // True once the user has set a custom brightness this player session.
+    // The window override below only ever applies a modified value, so an
+    // untouched player always follows the system brightness.
+    var brightnessModified by remember { mutableStateOf(false) }
+
+    // Apply the override to the window only while the player is the visible
+    // foreground UI. Entering PiP or being hidden to the background (e.g.
+    // audio-only playback after swiping home) clears it so the system
+    // brightness slider owns the screen; returning to the foreground
+    // re-applies the modified value.
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var foreground by remember {
+        mutableStateOf(
+            lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+        )
+    }
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, _ ->
+            foreground = lifecycleOwner.lifecycle.currentState
+                .isAtLeast(Lifecycle.State.RESUMED)
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    LaunchedEffect(brightness, brightnessModified, inPip, foreground) {
+        val w = window ?: return@LaunchedEffect
+        val lp = w.attributes
+        lp.screenBrightness =
+            if (brightnessModified && foreground && !inPip) brightness
+            else WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+        w.attributes = lp
     }
 
     // Full immersive mode while in the player: hide both the status bar and
@@ -406,13 +441,11 @@ fun PlayerScreen(
         PlayerConfig.TwoFingerPinchSlopDp.dp.toPx()
     }
 
+    // Only records the value — the LaunchedEffect above owns the window
+    // (applying or clearing the override as foreground/PiP state changes).
     fun applyBrightness(v: Float) {
         brightness = v
-        window?.let { w ->
-            val lp = w.attributes
-            lp.screenBrightness = v
-            w.attributes = lp
-        }
+        brightnessModified = true
     }
 
     // Toggle zoom: out to 1x, or in to the saved pinch target centered on

@@ -184,6 +184,11 @@ e2e_wait_text "Movie Player" 30
 
 if ! e2e_text_on_screen "e2e-testsrc.mp4"; then
     e2e_tap_text "Folders"
+    sleep 2
+    # persisted system SAF grant (per-app AVD survives runs) -> the
+    # Folders tab lists the video directly; the picker flow below is the
+    # fresh-install path
+    if ! e2e_text_on_screen "e2e-testsrc.mp4"; then
     e2e_wait_text "Add folder" 15
     tap_exact "Add folder"
     sleep 2
@@ -200,6 +205,7 @@ if ! e2e_text_on_screen "e2e-testsrc.mp4"; then
     e2e_wait_text "ALLOW" 10
     tap_exact "ALLOW"
     e2e_wait_text "e2e-testsrc.mp4" 20
+    fi
 fi
 tap_exact "e2e-testsrc.mp4"
 sleep 3

@@ -165,10 +165,15 @@ e2e_launch "$PKG"
 e2e_wait_text "Movie Player" 30
 
 if ! e2e_text_on_screen "e2e-testsrc.mp4"; then
+    e2e_tap_text "Folders"                 # Folders tab (nav label)
+    sleep 2
+    if ! e2e_text_on_screen "e2e-testsrc.mp4"; then
     # fresh install: grant the sync/vids folder through the SAF picker.
     # The picker usually opens directly at vids (the app passes an initial
     # URI); only when that fails does it land on the storage root.
-    e2e_tap_text "Folders"                 # Folders tab (nav label)
+    # (If the video IS listed after switching to Folders, a persisted
+    # system SAF grant already covers it — the per-app AVD survives runs —
+    # and this whole picker flow is skipped.)
     e2e_wait_text "Add folder" 15
     tap_exact "Add folder"
     sleep 2
@@ -185,6 +190,7 @@ if ! e2e_text_on_screen "e2e-testsrc.mp4"; then
     e2e_wait_text "ALLOW" 10
     tap_exact "ALLOW"
     e2e_wait_text "e2e-testsrc.mp4" 20
+    fi
 fi
 tap_exact "e2e-testsrc.mp4"
 sleep 3

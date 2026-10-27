@@ -313,14 +313,24 @@ adb_e shell "$MT_SH swipe2 490 1150 590 1150 500 0 400"
 sleep 0.5
 [ -n "$(brightness_percent)" ] \
     && { echo "FAIL: horizontal two-finger pan while zoomed fired the brightness pill"; exit 1; }
-# park brightness low so the zoomed swipe-up has headroom
+# park brightness low so the zoomed swipe-up assertion has range
 adb_e shell "$MT_SH swipe2 490 1150 590 1150 0 600 400"
 adb_e shell "$MT_SH swipe2 490 1150 590 1150 0 600 400"
-sleep 0.5
-BL=$(brightness_percent_retry) || { echo "FAIL: no pill for zoomed swipe-down"; exit 1; }
-# vertical two-finger swipe while zoomed: pill appears and raises
-adb_e shell "$MT_SH swipe2 490 1150 590 1150 0 -700 400"
-BU=$(brightness_percent_retry) || { echo "FAIL: no pill for zoomed swipe-up"; exit 1; }
+sleep 2.5   # let the pill fade so mid-gesture values are unambiguous
+# zoomed swipe-down: pill on screen WHILE the swipe is in flight (post-lift
+# dumps race the 2s fade — see the e2e learnings)
+adb_e shell "$MT_SH swipe2 490 1150 590 1150 0 1200 3000" &
+MT_PID=$!
+sleep 1.0
+BL=$(brightness_percent_retry) || { echo "FAIL: no pill while zoomed swipe-down in flight"; exit 1; }
+wait $MT_PID
+sleep 2.5   # let the pill fade
+# zoomed swipe-up: pill in flight AND value above the parked level
+adb_e shell "$MT_SH swipe2 490 1150 590 1150 0 -1200 3000" &
+MT_PID=$!
+sleep 1.0
+BU=$(brightness_percent_retry) || { echo "FAIL: no pill while zoomed swipe-up in flight"; exit 1; }
+wait $MT_PID
 [ "$BU" -gt "$BL" ] \
     || { echo "FAIL: zoomed two-finger swipe up did not raise brightness ($BL -> $BU)"; exit 1; }
 e2e_screenshot 09e2-zoomed-swipe-brightness

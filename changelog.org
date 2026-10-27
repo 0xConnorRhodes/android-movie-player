@@ -1,3 +1,23 @@
+* Brightness override only applies while foreground, only if modified
+<2026-10-27 Mon>
+
+The player's two-finger/gesture brightness override used to persist on
+the window after swiping home: floating in PiP (or hidden, playing only
+audio), the phone's system brightness slider had no effect on the app.
+
+The window override now applies only while the user has actually
+modified brightness this session AND the player is the visible
+foreground UI. Entering PiP (button or swipe-home auto-enter) or being
+hidden to the background clears the override — the system slider owns
+the screen there — and returning to the foreground re-applies the
+modified value. An untouched player never overrides at all.
+
+e2e: new =brightness-override= scenario asserting the PowerManager
+window-brightness override (=mScreenBrightnessOverrideFromWindowManager=
+from =dumpsys power=, NaN = none): NaN fresh, set after a two-finger
+swipe, cleared in both PiP paths and while hidden, re-applied on every
+return.
+
 * Filmstrip clip editor: cut 10-15s spans out of a video without transcoding
 <2026-10-24 Sat>
 

@@ -19,6 +19,16 @@ class SettingsStore(context: Context) {
 
     val accentState = mutableStateOf(loadAccent())
 
+    // --- Preamp (apps/android/learnings/preamp-db-standard.md) ---
+
+    val defaultGainDbState = mutableStateOf(prefs.getFloat(KEY_DEFAULT_GAIN, 0f))
+    val defaultGainDb: Float get() = defaultGainDbState.value
+
+    fun setDefaultGainDb(gain: Float) {
+        prefs.edit { putFloat(KEY_DEFAULT_GAIN, gain.coerceIn(-25f, 25f)) }
+        defaultGainDbState.value = gain.coerceIn(-25f, 25f)
+    }
+
     fun setAccent(color: Color) {
         prefs.edit { putInt(KEY_ACCENT, color.toArgb()) }
         accentState.value = color
@@ -107,6 +117,7 @@ class SettingsStore(context: Context) {
 
     companion object {
         private const val KEY_ACCENT = "accent"
+        private const val KEY_DEFAULT_GAIN = "defaultGainDb"
         private const val KEY_SYNC_ENABLED = "sync_enabled"
         private const val KEY_DEVICE = "device_name"
         private const val KEY_API_BASE = "api_base"

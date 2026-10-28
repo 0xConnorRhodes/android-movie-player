@@ -26,6 +26,16 @@ class PositionStore(context: Context) {
         prefs.edit { putFloat(speedKey(uri), speed) }
     }
 
+    /** Per-file preamp override in dB, or null to follow the app default.
+     *  True dB (apps/android/learnings/preamp-db-standard.md). */
+    fun getGain(uri: String): Float? =
+        if (prefs.contains(gainKey(uri))) prefs.getFloat(gainKey(uri), 0f) else null
+
+    fun setGain(uri: String, gainDb: Float?) {
+        if (gainDb == null) prefs.edit { remove(gainKey(uri)) }
+        else prefs.edit { putFloat(gainKey(uri), gainDb.coerceIn(-25f, 25f)) }
+    }
+
     /** Recent seek targets for [uri], newest first. */
     fun history(uri: String): List<Long> {
         val raw = prefs.getString(historyKey(uri), null) ?: return emptyList()
@@ -121,6 +131,7 @@ class PositionStore(context: Context) {
     private fun key(uri: String) = "pos:$uri"
     private fun historyKey(uri: String) = "hist:$uri"
     private fun speedKey(uri: String) = "spd:$uri"
+    private fun gainKey(uri: String) = "db:$uri"
     private fun serverHistoryKey(uri: String) = "shist:$uri"
     private fun syncAtKey(uri: String) = "syn:$uri"
     private fun syncPosKey(uri: String) = "syp:$uri"

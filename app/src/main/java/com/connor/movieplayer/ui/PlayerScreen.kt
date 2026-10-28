@@ -52,12 +52,15 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Replay30
+import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.Slider
+import androidx.compose.material3.TextButtonDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -104,6 +107,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
 import androidx.media3.ui.PlayerView
 import com.connor.movieplayer.App
+import com.connor.movieplayer.player.Preamp
 import com.connor.movieplayer.GestureDefaults
 import com.connor.movieplayer.InPip
 import com.connor.movieplayer.MainActivity
@@ -144,6 +148,11 @@ fun PlayerScreen(
     var controlsVisible by remember { mutableStateOf(true) }
     var speedExpanded by remember { mutableStateOf(false) }
     var brightnessExpanded by remember { mutableStateOf(false) }
+    var gainExpanded by remember { mutableStateOf(false) }
+    // Per-file preamp (override or app default), applied via Preamp.
+    var gainValue by remember(uri) {
+        mutableStateOf(App.get().positions.getGain(uri) ?: App.get().settings.defaultGainDb)
+    }
     var dragging by remember { mutableStateOf(false) }
     var dragValue by remember { mutableFloatStateOf(0f) }
     // True while the user is actively dragging the speed/brightness slider (or
@@ -1279,6 +1288,54 @@ fun PlayerScreen(
                     }
                 }
 
+                AnimatedVisibility(visible = gainExpanded) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Preamp", color = Color.White)
+                        TextButton(onClick = {
+                            // clear the override: follow the app default
+                            uri?.let { App.get().positions.setGain(it, null) }
+                            gainValue = App.get().settings.defaultGainDb
+                            Preamp.set(gainValue)
+                        }) {
+                            Text(
+                                "Default",
+                                color = Color.White,
+                                style = MaterialTheme.typography.labelSmall
+                            )
+                        }
+                        Slider(
+                            value = gainValue,
+                            valueRange = -25f..25f,
+                            onValueChange = { v ->
+                                gainValue = v
+                                Preamp.set(v)
+                                interacting = true
+                            },
+                            onValueChangeFinished = {
+                                interacting = false
+                                uri?.let { App.get().positions.setGain(it, gainValue) }
+                            },
+                            colors = SliderDefaults.colors(
+                                thumbColor = MaterialTheme.colorScheme.primary,
+                                activeTrackColor = MaterialTheme.colorScheme.primary
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(horizontal = 12.dp)
+                        )
+                        Text(
+                            "${gainValue.toInt()} dB",
+                            color = Color.White,
+                            modifier = Modifier.width(52.dp)
+                        )
+                    }
+                }
+
                 AnimatedVisibility(visible = speedExpanded) {
                     Row(
                         modifier = Modifier
@@ -1430,7 +1487,10 @@ fun PlayerScreen(
                                 .clickable {
                                     controlsActivity++
                                     brightnessExpanded = !brightnessExpanded
-                                    if (brightnessExpanded) speedExpanded = false
+                                    if (brightnessExpanded) {
+                                        speedExpanded = false
+                                        gainExpanded = false
+                                    }
                                 }
                                 .padding(horizontal = 15.dp, vertical = 9.dp),
                             verticalAlignment = Alignment.CenterVertically
@@ -1449,7 +1509,10 @@ fun PlayerScreen(
                                 .clickable {
                                     controlsActivity++
                                     speedExpanded = !speedExpanded
-                                    if (speedExpanded) brightnessExpanded = false
+                                    if (speedExpanded) {
+                                        brightnessExpanded = false
+                                        gainExpanded = false
+                                    }
                                 }
                                 .padding(horizontal = 12.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically
@@ -1457,6 +1520,28 @@ fun PlayerScreen(
                             Icon(Icons.Filled.Speed, contentDescription = "Speed", tint = Color.White, modifier = Modifier.size(18.dp))
                             Text(
                                 MediaSupport.speedLabel(speed),
+                                color = Color.White,
+                                modifier = Modifier.padding(start = 4.dp)
+                            )
+                        }
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(Color(0x33FFFFFF))
+                                .clickable {
+                                    controlsActivity++
+                                    gainExpanded = !gainExpanded
+                                    if (gainExpanded) {
+                                        brightnessExpanded = false
+                                        speedExpanded = false
+                                    }
+                                }
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Filled.GraphicEq, contentDescription = "Preamp", tint = Color.White, modifier = Modifier.size(18.dp))
+                            Text(
+                                "${gainValue.toInt()}dB",
                                 color = Color.White,
                                 modifier = Modifier.padding(start = 4.dp)
                             )

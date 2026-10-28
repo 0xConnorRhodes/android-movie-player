@@ -37,7 +37,11 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.material3.Slider
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -123,6 +127,11 @@ fun SettingsScreen(onBack: () -> Unit) {
             Spacer(Modifier.height(24.dp))
             HorizontalDivider()
             Spacer(Modifier.height(24.dp))
+
+            PreampSection(settings)
+
+            Spacer(Modifier.height(24.dp))
+            HorizontalDivider()
 
             GestureSection(settings)
 
@@ -304,6 +313,34 @@ private fun PlaybackSyncSection(settings: SettingsStore) {
                 label = { Text("Server URL") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
+            )
+        }
+    }
+}
+
+@Composable
+private fun PreampSection(settings: SettingsStore) {
+    var gain by remember { mutableStateOf(settings.defaultGainDb) }
+    Column {
+        Text("Default preamp", style = MaterialTheme.typography.titleMedium)
+        Text(
+            "Applied to videos without their own dB override. True dB, same " +
+                "scale as the podcasts and audiobook players.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Slider(
+                value = gain,
+                onValueChange = { gain = it },
+                onValueChangeFinished = { settings.setDefaultGainDb(gain) },
+                valueRange = -25f..25f,
+                modifier = Modifier.weight(1f)
+            )
+            Text(
+                "${gain.toInt()} dB",
+                style = MaterialTheme.typography.labelLarge,
+                modifier = Modifier.padding(start = 12.dp)
             )
         }
     }

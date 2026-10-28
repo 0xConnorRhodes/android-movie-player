@@ -1,3 +1,13 @@
+* Preamp: default + per-file dB slider (true dB, fleet-standard scale)
+<2026-10-28 Tue>
+
+New preamp in the player controls (GraphicEq pill next to Speed): a dB
+slider over -25..+25, stored per file, over a Settings default. Applied
+live via LoudnessEnhancer with true millibels — the same dB value sounds
+the same as in the podcasts and audiobook players
+(=apps/android/learnings/preamp-db-standard.md=). "Default" in the
+expanded row clears the file's override.
+
 * Two-finger swipes + double-tap/tap-swipe work while zoomed in; zoom needs a real pinch
 <2026-10-27 Tue>
 

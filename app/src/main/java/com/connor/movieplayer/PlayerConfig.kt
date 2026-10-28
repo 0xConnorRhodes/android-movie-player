@@ -53,6 +53,15 @@ object PlayerConfig {
      * crack at classifying them. */
     const val TwoFingerPinchSlopDp = 30
 
+    /** How long two fingers must REST on the video (touch-slop-still)
+     * before the two-finger swipe mode arms: a glow fills at each
+     * fingertip over this window, then locks the gesture into swipe
+     * mode (vertical drag = brightness, pinch suspended). Motion before
+     * the hold completes classifies as pinch/pan instead — the swipe is
+     * always HELD into, never moved into, so a sloppy swipe can never
+     * misfire into a pinch mid-drag. */
+    const val TwoFingerHoldMs = 500L
+
     /** Brightness change per discrete BRIGHTNESS_UP/DOWN gesture action. */
     const val BrightnessGestureStep = 0.125f
 

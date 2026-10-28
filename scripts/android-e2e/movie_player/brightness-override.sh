@@ -146,7 +146,7 @@ e2e_screenshot 01-paused-osd
 override NaN "fresh player" || fail "fresh player overrides brightness (should follow system)"
 
 # --- 2. two-finger swipe up: override applied while foreground ---
-adb_e shell "$MT_SH swipe2 490 1650 590 1650 0 -700 400"
+adb_e shell "$MT_SH hswipe2 490 1650 590 1650 0 -700 0 -700 700 400"
 sleep 1
 override set "after swipe" || fail "swipe did not apply brightness override"
 e2e_screenshot 02-override-applied

@@ -13,8 +13,8 @@ enum class PlayerGesture(val label: String) {
     DOUBLE_TAP("Double tap"),
     LONG_PRESS("Long press"),
     TWO_FINGER_TAP("Two-finger tap"),
-    TWO_FINGER_SWIPE_UP("Two-finger swipe up"),
-    TWO_FINGER_SWIPE_DOWN("Two-finger swipe down"),
+    TWO_FINGER_SWIPE_UP("Two-finger hold + swipe up"),
+    TWO_FINGER_SWIPE_DOWN("Two-finger hold + swipe down"),
     TAP_SWIPE_UP("Tap, then swipe up"),
     TAP_SWIPE_DOWN("Tap, then swipe down"),
 }

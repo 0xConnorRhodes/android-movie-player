@@ -14,9 +14,11 @@ import android.widget.OverScroller
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -82,7 +84,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.input.pointer.pointerInput
@@ -374,6 +378,22 @@ fun PlayerScreen(
     // pill on screen for the whole gesture (brightnessHudSeq only lingers it
     // ~2s after a discrete step).
     var swipingBrightness by remember { mutableStateOf(false) }
+    // Two-finger hold-to-arm feedback: while two RESTING fingers charge the
+    // swipe mode, a soft glow fills at each fingertip
+    // ([twoFingerHoldProgress] 0..1 over TwoFingerHoldMs); when the hold
+    // completes the rings flash ([armedFlashSeq] bumps a ~400ms fade) to
+    // confirm the gesture locked — from there vertical dragging adjusts
+    // brightness and pinch interpretation is suspended.
+    var holdGlowOn by remember { mutableStateOf(false) }
+    var twoFingerHoldProgress by remember { mutableFloatStateOf(0f) }
+    var holdGlowA by remember { mutableStateOf(Offset.Zero) }
+    var holdGlowB by remember { mutableStateOf(Offset.Zero) }
+    var armedFlashSeq by remember { mutableIntStateOf(0) }
+    var armedFlashAlpha by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(armedFlashSeq) {
+        if (armedFlashSeq == 0) return@LaunchedEffect
+        animate(1f, 0f, animationSpec = tween(400)) { v, _ -> armedFlashAlpha = v }
+    }
     LaunchedEffect(brightnessHudSeq) {
         if (brightnessHudSeq == 0) return@LaunchedEffect
         brightnessHud = true
@@ -574,6 +594,12 @@ fun PlayerScreen(
                     // soon as the motion is unambiguous (see the classifier
                     // below); UNDECIDED two-finger motion applies no transform.
                     var twoFingerMode = TwoFingerMode.UNDECIDED
+                    // Hold-to-arm watch for the two-finger swipe: fills the
+                    // fingertip glow over TwoFingerHoldMs, then locks the
+                    // gesture into SWIPE. Cancelled by any motion past slop
+                    // (the swipe must be HELD into), by pinch commitment,
+                    // and at gesture end.
+                    var twoFingerHoldJob: Job? = null
                     // Brightness-swipe anchors, captured when the swipe
                     // commits (mid-gesture), so re-anchoring the origin on a
                     // pointer re-land can't eat the accumulated swipe.
@@ -704,27 +730,21 @@ fun PlayerScreen(
                         }
 
                         if (count >= 2) {
-                            // Two-finger transform, classified LIVE.
-                            // On-device traces showed the old
-                            // classify-on-lift rule (|focal dy| > |span
-                            // change|) almost never held: real two-finger
-                            // swipes drift the finger span by 200-700px, so
-                            // deliberate brightness swipes kept resolving as
-                            // pinches (leaving a stray zoom behind). The
-                            // gesture now commits to a mode mid-motion:
-                            //   SWIPE — both fingers moved the same way
-                            //     (focal travel outpaces the differential
-                            //     finger motion) with dominant vertical focal
-                            //     travel, at ANY zoom — the same slops at 1x
-                            //     and zoomed in, so brightness stays reachable
-                            //     while zoomed (vertical two-finger pan while
-                            //     zoomed is the sacrifice; one finger pans).
-                            //   PINCH — anything else: span change beyond
-                            //     slop (a real pinch, at any zoom), or any
-                            //     non-swipe two-finger motion while zoomed
-                            //     (focal motion pans a zoomed video).
+                            // Two-finger transform. The swipe is HELD into,
+                            // never moved into: two resting fingers arm
+                            // swipe mode after TwoFingerHoldMs (a glow fills
+                            // at each fingertip over the hold, then locks),
+                            // and from then on vertical focal motion drives
+                            // brightness continuously while pinch
+                            // interpretation is suspended — finger spread
+                            // can't zoom, at 1x or zoomed in. Motion before
+                            // the hold completes classifies as:
+                            //   PINCH — span change beyond slop (a real
+                            //     pinch, at any zoom), or non-holding
+                            //     two-finger motion while zoomed (focal
+                            //     motion pans a zoomed video).
                             // While UNDECIDED no transform applies, so an
-                            // aborted swipe can't leave a stray zoom.
+                            // aborted gesture can't leave a stray zoom.
                             val a = downIds.values.elementAt(0)
                             val b = downIds.values.elementAt(1)
                             val dist = (a - b).getDistance()
@@ -734,8 +754,38 @@ fun PlayerScreen(
                                 twoFingerOriginDist = dist
                                 twoFingerOriginA = a
                                 twoFingerOriginB = b
+                                // Fresh two-finger phase: start (or restart)
+                                // the hold-to-arm watch.
+                                twoFingerHoldJob?.cancel()
+                                twoFingerHoldJob = scope.launch {
+                                    twoFingerHoldProgress = 0f
+                                    holdGlowOn = true
+                                    animate(
+                                        0f, 1f,
+                                        animationSpec = tween(PlayerConfig.TwoFingerHoldMs.toInt()),
+                                    ) { v, _ -> twoFingerHoldProgress = v }
+                                    if (twoFingerMode == TwoFingerMode.UNDECIDED &&
+                                        !significantMove && downIds.size >= 2
+                                    ) {
+                                        // Hold completed: lock into swipe
+                                        // mode, anchored where the fingers
+                                        // now rest.
+                                        twoFingerMode = TwoFingerMode.SWIPE
+                                        swipeStartBrightness = brightness
+                                        swipeStartFocalY = twoFingerLastFocal.y
+                                        holdGlowOn = false
+                                        armedFlashSeq++
+                                        longPressJob?.cancel()
+                                        if (swipeContinuous) {
+                                            swipingBrightness = true
+                                            interacting = true
+                                        }
+                                    }
+                                }
                             }
                             if (twoFingerMode == TwoFingerMode.UNDECIDED) {
+                                holdGlowA = a
+                                holdGlowB = b
                                 val focalDx = focal.x - twoFingerOriginFocal.x
                                 val focalDy = focal.y - twoFingerOriginFocal.y
                                 val focalTravel = hypot(focalDx, focalDy)
@@ -751,31 +801,28 @@ fun PlayerScreen(
                                 ) {
                                     significantMove = true
                                     longPressJob?.cancel()
+                                    // The fingers moved before the hold
+                                    // completed — the swipe mode was not
+                                    // HELD into, so it stays unavailable for
+                                    // this gesture: kill the arming glow and
+                                    // let pinch/pan classification run.
+                                    twoFingerHoldJob?.cancel()
+                                    twoFingerHoldJob = null
+                                    holdGlowOn = false
+                                    twoFingerHoldProgress = 0f
                                 }
-                                if (abs(focalDy) >= twoFingerSwipeSlopPx &&
-                                    abs(focalDy) > abs(focalDx) &&
-                                    focalTravel > fingerDiff
-                                ) {
-                                    twoFingerMode = TwoFingerMode.SWIPE
-                                    longPressJob?.cancel()
-                                    swipeStartBrightness = brightness
-                                    swipeStartFocalY = focal.y
-                                    if (swipeContinuous) {
-                                        swipingBrightness = true
-                                        interacting = true
-                                    }
-                                } else if (spanDelta >= twoFingerPinchSlopPx ||
+                                if (spanDelta >= twoFingerPinchSlopPx ||
                                     (zoom > 1f &&
                                         focalTravel >= twoFingerSwipeSlopPx)
                                 ) {
-                                    // The zoomed focal-travel clause only
-                                    // reaches motion that failed the swipe
-                                    // check above, so it is the two-finger
-                                    // PAN path while zoomed — a swipe-shaped
-                                    // vertical gesture already committed as
-                                    // SWIPE.
+                                    // A real pinch (span change, any zoom) or
+                                    // the two-finger PAN path while zoomed.
                                     twoFingerMode = TwoFingerMode.PINCH
                                     longPressJob?.cancel()
+                                    twoFingerHoldJob?.cancel()
+                                    twoFingerHoldJob = null
+                                    holdGlowOn = false
+                                    twoFingerHoldProgress = 0f
                                 }
                             }
                             if (twoFingerMode == TwoFingerMode.PINCH &&
@@ -937,6 +984,9 @@ fun PlayerScreen(
                     } while (event.changes.any { it.pressed })
 
                     longPressJob?.cancel()
+                    twoFingerHoldJob?.cancel()
+                    holdGlowOn = false
+                    twoFingerHoldProgress = 0f
 
                     // ---- all fingers up: gesture complete ----
                     trace.endT = SystemClock.uptimeMillis()
@@ -946,21 +996,31 @@ fun PlayerScreen(
                     trace.endPanY = panY
 
                     if (twoFingerMode == TwoFingerMode.SWIPE) {
-                        // Gesture committed live as a vertical swipe. The
+                        // Gesture committed by HOLD as a vertical swipe. The
                         // continuous mapping already applied brightness
                         // frame-by-frame; other mappings dispatch once here.
+                        // A hold that never dragged (net dy under the swipe
+                        // slop) is an armed-then-abandoned gesture — no
+                        // action fires.
                         if (swipeContinuous) {
                             swipingBrightness = false
                             interacting = false
-                            brightnessHudSeq++ // linger the pill ~2s past lift
                         }
                         val dy = twoFingerLastFocal.y - twoFingerOriginFocal.y
+                        trace.type = "twoFingerSwipe"
+                        if (abs(dy) < twoFingerSwipeSlopPx) {
+                            trace.note("armed=hold nodrag")
+                            telemetry.event("gesture", trace.toPayload())
+                            return@awaitEachGesture
+                        }
+                        if (swipeContinuous) {
+                            brightnessHudSeq++ // linger the pill ~2s past lift
+                        }
                         val swipe = if (dy < 0) {
                             PlayerGesture.TWO_FINGER_SWIPE_UP
                         } else {
                             PlayerGesture.TWO_FINGER_SWIPE_DOWN
                         }
-                        trace.type = "twoFingerSwipe"
                         trace.note("dir=${if (dy < 0) "up" else "down"}")
                         if (swipeContinuous) {
                             trace.note(
@@ -1136,6 +1196,51 @@ fun PlayerScreen(
                     .background(Color(0x88000000))
                     .padding(horizontal = 16.dp, vertical = 8.dp)
             )
+        }
+
+        // Two-finger hold-to-arm glow: soft light at each resting fingertip
+        // while the swipe mode charges (progress 0..1 over the hold), then a
+        // brief ring flash at lock-in confirming the gesture owns the screen
+        // from here on (pinch suspended; vertical drag adjusts brightness).
+        if ((holdGlowOn || armedFlashAlpha > 0.01f) && !inPip && !showTrim) {
+            Canvas(Modifier.fillMaxSize()) {
+                if (holdGlowOn) {
+                    val p = twoFingerHoldProgress
+                    val r = (30.dp + 24.dp * p).toPx()
+                    val a = 0.12f + 0.55f * p
+                    listOf(holdGlowA, holdGlowB).forEach { c ->
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                colorStops = arrayOf(
+                                    0f to Color.White.copy(alpha = a),
+                                    1f to Color.White.copy(alpha = 0f),
+                                ),
+                                center = c,
+                                radius = r,
+                            ),
+                            radius = r,
+                            center = c,
+                        )
+                        drawCircle(
+                            color = Color.White.copy(alpha = 0.25f + 0.6f * p),
+                            radius = 2.5.dp.toPx(),
+                            center = c,
+                        )
+                    }
+                }
+                if (armedFlashAlpha > 0.01f) {
+                    val a = armedFlashAlpha
+                    val r = (58.dp + 22.dp * (1f - a)).toPx()
+                    listOf(holdGlowA, holdGlowB).forEach { c ->
+                        drawCircle(
+                            color = Color.White.copy(alpha = 0.85f * a),
+                            radius = r,
+                            center = c,
+                            style = Stroke(width = 2.5.dp.toPx()),
+                        )
+                    }
+                }
+            }
         }
 
         // Tap-swipe volume feedback: vertical level slider pinned to the

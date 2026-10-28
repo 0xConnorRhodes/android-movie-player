@@ -144,6 +144,8 @@ class PlayerConnection(
         val resume = positions.get(uri)
         val startMs = if (resume > 1000) resume else 0L
         val savedSpeed = positions.getSpeed(uri)
+        // Preamp: this file's override or the app default (true dB).
+        Preamp.set(positions.getGain(uri) ?: App.get().settings.defaultGainDb)
         val item = MediaItem.Builder()
             .setMediaId(uri)
             .setUri(Uri.parse(uri))

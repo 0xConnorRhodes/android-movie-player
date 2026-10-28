@@ -90,6 +90,12 @@ public class MT {
                        f(args[5]), f(args[6]), f(args[7]), f(args[8]),
                        Long.parseLong(args[9]));
                 break;
+            case "hswipe2":
+                // x1 y1 x2 y2 dx1 dy1 dx2 dy2 hold ms
+                swipe2x(f(args[1]), f(args[2]), f(args[3]), f(args[4]),
+                       f(args[5]), f(args[6]), f(args[7]), f(args[8]),
+                       Long.parseLong(args[10]), Long.parseLong(args[9]));
+                break;
             case "pinch2":
                 pinch2(f(args[1]), f(args[2]), f(args[3]), f(args[4]),
                        f(args[5]), Long.parseLong(args[6]));
@@ -187,8 +193,18 @@ public class MT {
     static void swipe2x(float x1, float y1, float x2, float y2,
                         float dx1, float dy1, float dx2, float dy2,
                         long ms) throws Exception {
+        swipe2x(x1, y1, x2, y2, dx1, dy1, dx2, dy2, ms, 0L);
+    }
+
+    /** swipe2x with a stationary two-finger hold before the drag — the
+     * player arms its swipe mode after a ~500ms rest, so brightness-swipe
+     * injections must HOLD first (holdMs=0 degenerates to swipe2x). */
+    static void swipe2x(float x1, float y1, float x2, float y2,
+                        float dx1, float dy1, float dx2, float dy2,
+                        long ms, long holdMs) throws Exception {
         long downT = SystemClock.uptimeMillis();
         down2(downT, x1, y1, x2, y2);
+        Thread.sleep(holdMs);
         int steps = Math.max(2, (int) (ms / 16));
         for (int i = 1; i <= steps; i++) {
             float f = i / (float) steps;

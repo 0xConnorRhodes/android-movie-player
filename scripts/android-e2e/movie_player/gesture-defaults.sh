@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 # movie_player gesture-defaults — verifies the default gesture map on a real
 # player: single tap toggles the on-screen controls, long press toggles zoom,
-# double tap and two-finger tap toggle play/pause, two-finger swipes adjust
-# brightness (pill + direction) — at 1x AND while zoomed in — plus the
-# zoomed-in hijack regressions (slow double tap, lazy-dwell tap-swipe must
-# not fire the long-press zoom toggle), and the seek button still works.
+# double tap and two-finger tap toggle play/pause, and two-finger
+# HOLD-then-swipe adjusts brightness (fingertip arming glow, pill,
+# direction) at 1x and while zoomed in, with finger spread ignored once
+# armed. Also covers the zoomed-in hijack regressions (slow double tap,
+# lazy-dwell tap-swipe must not fire the long-press zoom toggle) and the
+# seek button.
 #
 # Two-finger input is injected with MT.java (app_process multi-pointer
 # injector — see MT.java for why the emulator's own touch devices can't do
@@ -240,23 +242,42 @@ e2e_screenshot 07-two-finger-tap-toggled
 settle_paused || { echo "FAIL: settle after two-finger tap"; exit 1; }
 
 # --- 6. two-finger swipe up raises brightness (pill appears, value rises) ---
-# Park the level at the floor first so every later "raises" assertion has
-# headroom regardless of the emulator's system brightness.
-adb_e shell "$MT_SH swipe2 490 1500 590 1500 0 900 400"
-adb_e shell "$MT_SH swipe2 490 1500 590 1500 0 900 400"
+# The swipe is HELD into: every injection rests both fingers 700ms (past
+# the 500ms arming hold) before dragging. Park the level at the floor
+# first so every later "raises" assertion has headroom regardless of the
+# emulator's system brightness.
+adb_e shell "$MT_SH hswipe2 490 1500 590 1500 0 900 0 900 700 400"
+adb_e shell "$MT_SH hswipe2 490 1500 590 1500 0 900 0 900 700 400"
 sleep 0.3
-adb_e shell "$MT_SH swipe2 490 1650 590 1650 0 -700 400"
+# 6a. the arming glow is on screen while the fingers REST (hold runs
+# 1500ms; screenshot at ~700ms captures the charging fingertip rings)
+adb_e shell "$MT_SH hswipe2 490 1500 590 1500 0 300 0 300 1500 400" &
+GLOW_PID=$!
+sleep 0.7
+e2e_screenshot 08a-hold-glow
+wait $GLOW_PID
+sleep 0.5
+adb_e shell "$MT_SH hswipe2 490 1650 590 1650 0 -700 0 -700 700 400"
 B1=""
 for i in 1 2 3; do B1=$(brightness_percent) && break; sleep 0.5; done
-[ -n "$B1" ] || { echo "FAIL: no brightness pill after swipe up"; exit 1; }
+[ -n "$B1" ] || { echo "FAIL: no brightness pill after held swipe up"; exit 1; }
 e2e_screenshot 08-brightness-pill
-adb_e shell "$MT_SH swipe2 490 1650 590 1650 0 -700 400"
+adb_e shell "$MT_SH hswipe2 490 1650 590 1650 0 -700 0 -700 700 400"
 for i in 1 2 3; do B2=$(brightness_percent) && break; sleep 0.5; done
 [ -n "$B2" ] && [ "$B2" -gt "$B1" ] \
     || { echo "FAIL: second swipe up did not raise brightness ($B1 -> $B2)"; exit 1; }
 
+# --- 6b. an INSTANT vertical swipe (no hold) must NOT fire brightness:
+# the swipe is held into, never moved into ---
+sleep 2.5   # let the pill fade
+adb_e shell "$MT_SH swipe2 490 1650 590 1650 0 -700 400"
+sleep 0.5
+[ -n "$(brightness_percent)" ] \
+    && { echo "FAIL: instant (no-hold) swipe fired the brightness pill"; exit 1; }
+e2e_screenshot 08b-instant-swipe-no-brightness
+
 # --- 7. two-finger swipe down lowers it ---
-adb_e shell "$MT_SH swipe2 490 1000 590 1000 0 700 400"
+adb_e shell "$MT_SH hswipe2 490 1000 590 1000 0 700 0 700 700 400"
 for i in 1 2 3; do B3=$(brightness_percent) && break; sleep 0.5; done
 [ -n "$B3" ] && [ "$B3" -lt "$B2" ] \
     || { echo "FAIL: swipe down did not lower brightness ($B2 -> $B3)"; exit 1; }
@@ -265,28 +286,40 @@ e2e_screenshot 09-brightness-lowered
 # --- 7b. sloppy human swipe still triggers: fingers converge while
 # swiping up (span drifts ~260px mid-swipe — the motion shape from
 # on-device traces that the old classify-on-lift rule lost to the span
-# change, so deliberate swipes resolved as pinches) ---
-adb_e shell "$MT_SH swipe2x 490 1600 590 1650 0 -700 0 -350 500"
+# change; the hold makes the mode explicit so the drift no longer
+# matters at all) ---
+adb_e shell "$MT_SH hswipe2 490 1600 590 1650 0 -700 0 -350 700 500"
 for i in 1 2 3; do B4=$(brightness_percent) && break; sleep 0.5; done
 [ -n "$B4" ] && [ "$B4" -gt "$B3" ] \
     || { echo "FAIL: converging two-finger swipe did not raise brightness ($B3 -> $B4)"; exit 1; }
 e2e_screenshot 09b-sloppy-swipe-brightness
 
+# --- 7b2. armed mode ignores finger spread entirely: hold, then drag
+# up while the fingers SPREAD APART horizontally more than they travel
+# (finger diff 1400px > focal travel 600px — a guaranteed pinch under
+# motion classification; the hold locked swipe mode, so brightness
+# still fires and the zoom is untouched) ---
+adb_e shell "$MT_SH hswipe2 490 1150 590 1150 -700 -600 700 -600 700 500"
+for i in 1 2 3; do B4X=$(brightness_percent) && break; sleep 0.5; done
+[ -n "$B4X" ] && [ "$B4X" -gt "$B4" ] \
+    || { echo "FAIL: spread-during-armed-swipe did not raise brightness ($B4 -> $B4X)"; exit 1; }
+e2e_screenshot 09b2-armed-spread-ignored
+
 # --- 7c. vertically-stacked fingers, uneven travel (top finger 400px,
 # bottom 800px — real-hand shape from on-device gesture traces) ---
-adb_e shell "$MT_SH swipe2x 540 900 560 1700 0 -400 0 -800 700"
+adb_e shell "$MT_SH hswipe2 540 900 560 1700 0 -400 0 -800 700 700"
 for i in 1 2 3; do B5=$(brightness_percent) && break; sleep 0.5; done
-[ -n "$B5" ] && [ "$B5" -gt "$B4" ] \
-    || { echo "FAIL: stacked-finger swipe did not raise brightness ($B4 -> $B5)"; exit 1; }
+[ -n "$B5" ] && [ "$B5" -gt "$B4X" ] \
+    || { echo "FAIL: stacked-finger swipe did not raise brightness ($B4X -> $B5)"; exit 1; }
 
 # --- 7d. live feedback: the pill is on screen WHILE the swipe is in
 # flight and dims progressively. Two dumps mid-gesture (swipe runs 6s);
 # no post-lift assertion — the pill fades ~2s after lift, racing
 # uiautomator's ~1.5s dumps. ---
 sleep 2.5   # let the previous pill fade so the in-flight value is unambiguous
-adb_e shell "$MT_SH swipe2x 490 1900 590 1900 0 1200 0 1200 6000" &
+adb_e shell "$MT_SH hswipe2 490 1900 590 1900 0 1200 0 1200 700 6000" &
 MT_PID=$!
-sleep 1.0
+sleep 1.5
 for i in 1 2 3; do BM=$(brightness_percent) && break; sleep 0.5; done
 [ -n "$BM" ] || { echo "FAIL: no brightness pill while swipe in flight"; exit 1; }
 for i in 1 2 3; do BM2=$(brightness_percent) && break; sleep 0.5; done
@@ -314,19 +347,19 @@ sleep 0.5
 [ -n "$(brightness_percent)" ] \
     && { echo "FAIL: horizontal two-finger pan while zoomed fired the brightness pill"; exit 1; }
 # park brightness low so the zoomed swipe-up assertion has range
-adb_e shell "$MT_SH swipe2 490 1150 590 1150 0 600 400"
-adb_e shell "$MT_SH swipe2 490 1150 590 1150 0 600 400"
+adb_e shell "$MT_SH hswipe2 490 1150 590 1150 0 600 0 600 700 400"
+adb_e shell "$MT_SH hswipe2 490 1150 590 1150 0 600 0 600 700 400"
 sleep 2.5   # let the pill fade so mid-gesture values are unambiguous
 # zoomed swipe-down: pill on screen WHILE the swipe is in flight (post-lift
 # dumps race the 2s fade — see the e2e learnings)
-adb_e shell "$MT_SH swipe2 490 1150 590 1150 0 1200 3000" &
+adb_e shell "$MT_SH hswipe2 490 1150 590 1150 0 1200 0 1200 700 3000" &
 MT_PID=$!
 sleep 1.0
 BL=$(brightness_percent_retry) || { echo "FAIL: no pill while zoomed swipe-down in flight"; exit 1; }
 wait $MT_PID
 sleep 2.5   # let the pill fade
 # zoomed swipe-up: pill in flight AND value above the parked level
-adb_e shell "$MT_SH swipe2 490 1150 590 1150 0 -1200 3000" &
+adb_e shell "$MT_SH hswipe2 490 1150 590 1150 0 -1200 0 -1200 700 3000" &
 MT_PID=$!
 sleep 1.0
 BU=$(brightness_percent_retry) || { echo "FAIL: no pill while zoomed swipe-up in flight"; exit 1; }

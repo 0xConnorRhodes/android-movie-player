@@ -1,5 +1,5 @@
 * Preamp: default + per-file dB slider (true dB, fleet-standard scale)
-<2026-10-28 Tue>
+<2026-10-28 Wed>
 
 New preamp in the player controls (GraphicEq pill next to Speed): a dB
 slider over -25..+25, stored per file, over a Settings default. Applied
@@ -7,6 +7,33 @@ live via LoudnessEnhancer with true millibels — the same dB value sounds
 the same as in the podcasts and audiobook players
 (=apps/android/learnings/preamp-db-standard.md=). "Default" in the
 expanded row clears the file's override.
+
+* Two-finger brightness swipe is HELD into: fingertip arming glow, pinch suspended once armed
+<2026-10-28 Wed>
+
+While zoomed in, sloppy two-finger brightness swipes could still land on
+the wrong side of the live classifier (fingers traveling unevenly make
+the differential finger motion outpace the focal travel, committing
+PINCH — the swipe brightness died and the span drift zoomed instead).
+Ask: make the swipe explicit instead of inferred.
+
+- The two-finger swipe is now armed by RESTING both fingers on the
+  video for 500ms (=TwoFingerHoldMs=): a soft glow fills at each
+  fingertip over the hold, flashes at lock-in, and from then on
+  vertical focal motion drives brightness continuously while pinch
+  interpretation is suspended — finger spread, however large, can
+  never zoom or hijack the drag, at 1x or zoomed in. Same paradigm at
+  any zoom; non-default swipe mappings keep fire-on-lift dispatch (a
+  hold that never drags fires nothing).
+- Motion before the hold completes classifies as pinch/pan only, so an
+  instant (no-hold) vertical swipe is a deliberate no-op at 1x and a
+  two-finger pan while zoomed. A quick two-finger tap is unchanged.
+- Settings labels: "Two-finger hold + swipe up/down".
+- e2e: =hswipe2= MT injection (hold-then-drag) for every brightness
+  swipe; new asserts — the arming glow on screen mid-hold (vision),
+  instant swipe firing nothing, and a hold-then-spread-farther-than-
+  traveled drag still brightening (a guaranteed pinch under motion
+  classification). All 7 scenarios green.
 
 * Two-finger swipes + double-tap/tap-swipe work while zoomed in; zoom needs a real pinch
 <2026-10-27 Tue>

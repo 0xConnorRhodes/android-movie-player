@@ -303,7 +303,7 @@ open_gesture_settings
 ensure_row "Show / hide controls" && chip_state "Show / hide controls" "Single tap" | awk '{print "default controls/single:", $3}'
 ensure_row "Toggle zoom" && chip_state "Toggle zoom" "Long press" | awk '{print "default zoom/longpress:", $3}'
 ensure_row "Play / pause" && chip_state "Play / pause" "Two-finger tap" | awk '{print "default play/twofinger:", $3}'
-ensure_row "Brightness up" && chip_state "Brightness up" "Two-finger swipe up" | awk '{print "default bright/swipeup:", $3}'
+ensure_row "Brightness up" && chip_state "Brightness up" "Two-finger hold + swipe up" | awk '{print "default bright/swipeup:", $3}'
 e2e_screenshot 01-gesture-settings-defaults
 
 # ---------------------------------------------------------------- remap

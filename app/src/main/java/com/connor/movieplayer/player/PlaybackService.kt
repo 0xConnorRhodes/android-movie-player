@@ -24,20 +24,19 @@ class PlaybackService : MediaSessionService() {
 
     override fun onCreate() {
         super.onCreate()
-        val player = NoSeekBarPlayer(
-            ExoPlayer.Builder(this)
-                .setAudioAttributes(
-                    AudioAttributes.Builder()
-                        .setUsage(C.USAGE_MEDIA)
-                        .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
-                        .build(),
-                    /* handleAudioFocus = */ true
-                )
-                .setHandleAudioBecomingNoisy(true)
-                .setSeekBackIncrementMs(30_000)
-                .setSeekForwardIncrementMs(30_000)
-                .build()
-        )
+        val exo = ExoPlayer.Builder(this)
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(C.USAGE_MEDIA)
+                    .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+                    .build(),
+                /* handleAudioFocus = */ true
+            )
+            .setHandleAudioBecomingNoisy(true)
+            .setSeekBackIncrementMs(30_000)
+            .setSeekForwardIncrementMs(30_000)
+            .build()
+        val player = NoSeekBarPlayer(exo)
 
         val sessionActivity = Intent(this, MainActivity::class.java)
             .apply { flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP }
@@ -53,18 +52,18 @@ class PlaybackService : MediaSessionService() {
         // Preamp (apps/android/learnings/preamp-db-standard.md): attach a
         // LoudnessEnhancer to whatever audio session the player uses and
         // re-apply on every gain change.
-        val playerImpl = player
-        playerImpl.addListener(object : androidx.media3.common.Player.Listener {
+        player.addListener(object : androidx.media3.common.Player.Listener {
             var lastSessionId = 0
             override fun onAudioSessionIdChanged(audioSessionId: Int) {
                 attach(audioSessionId)
             }
 
             override fun onEvents(
-                player: androidx.media3.common.Player,
+                p: androidx.media3.common.Player,
                 events: androidx.media3.common.Player.Events
             ) {
-                val sid = playerImpl.audioSessionId
+                // Player has no audioSessionId; read it off the raw ExoPlayer.
+                val sid = exo.audioSessionId
                 if (sid != C.AUDIO_SESSION_ID_UNSET && sid != lastSessionId) {
                     lastSessionId = sid
                     attach(sid)

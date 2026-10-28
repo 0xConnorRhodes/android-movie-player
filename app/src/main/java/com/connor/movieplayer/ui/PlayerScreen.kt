@@ -58,9 +58,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.Slider
-import androidx.compose.material3.TextButtonDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -151,7 +150,10 @@ fun PlayerScreen(
     var gainExpanded by remember { mutableStateOf(false) }
     // Per-file preamp (override or app default), applied via Preamp.
     var gainValue by remember(uri) {
-        mutableStateOf(App.get().positions.getGain(uri) ?: App.get().settings.defaultGainDb)
+        mutableStateOf(
+            uri?.let { App.get().positions.getGain(it) }
+                ?: App.get().settings.defaultGainDb
+        )
     }
     var dragging by remember { mutableStateOf(false) }
     var dragValue by remember { mutableFloatStateOf(0f) }

@@ -91,12 +91,13 @@ scroll_and_tap() { # TEXT MAX_SWIPES — find after scrolling, or fail soft
 
 adb_e shell cmd connectivity airplane-mode enable >/dev/null 2>&1 || true
 adb_e shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS >/dev/null 2>&1 || true
-# wipe prefs (persisted tap-swipe volume, gain overrides) WITHOUT pm clear —
-# pm clear would drop the system SAF folder grant. Same trick tap-swipe uses.
-adb_e shell "run-as $PKG sh -c 'rm -f shared_prefs/*'" >/dev/null 2>&1 || true
+# wipe prefs (persisted tap-swipe volume, gain overrides, resume position)
+# WITHOUT pm clear — pm clear would drop the system SAF folder grant. Keep
+# movie_library.xml (the SAF roots). Same trick tap-swipe uses.
+adb_e shell "run-as $PKG sh -c 'rm -f shared_prefs/movie_positions.xml shared_prefs/movie_recents.xml'" >/dev/null 2>&1 || true
 adb_e shell am force-stop "$PKG"
 adb_e shell mkdir -p /sdcard/sync/vids
-adb_e push "$(dirname "${BASH_SOURCE[0]}")/assets/e2e-tonesrc.mp4" /sdcard/sync/vids/e2e-tonesrc.mp4 >/dev/null
+adb_e push "$(dirname "${BASH_SOURCE[0]}")/assets/e2e-tonesrc.m4a" /sdcard/sync/vids/e2e-tonesrc.m4a >/dev/null
 
 node_center() { # SUBSTRING — prints "x y" or empty (dump_and_find with substring match)
   dump_and_find "$1"
@@ -107,9 +108,9 @@ e2e_wait_text "Movie Player" 30
 
 # browse to the fixture: Folders tab (SAF grant on this AVD) or the
 # fresh-install picker flow
-if ! dump_and_find "e2e-tonesrc.mp4" | grep -q .; then
+if ! dump_and_find "e2e-tonesrc.m4a" | grep -q .; then
   taptext "Folders"
-  if ! dump_and_find "e2e-tonesrc.mp4" | grep -q .; then
+  if ! dump_and_find "e2e-tonesrc.m4a" | grep -q .; then
     taptext "Add folder"
     # DocumentsUI first launch is slow — wait for the root list
     for i in $(seq 10); do
@@ -133,10 +134,10 @@ if ! dump_and_find "e2e-tonesrc.mp4" | grep -q .; then
 fi
 # wait for the fixture to appear in the granted folder list
 for i in $(seq 10); do
-  C=$(dump_and_find "e2e-tonesrc.mp4"); [ -n "$C" ] && break
+  C=$(dump_and_find "e2e-tonesrc.m4a"); [ -n "$C" ] && break
   sleep 2
 done
-taptext "e2e-tonesrc.mp4"
+taptext "e2e-tonesrc.m4a"
 for i in $(seq 15); do started && break; sleep 2; done
 started || { echo "e2e: FAIL — playback never started" >&2; exit 1; }
 # SystemUI immersive-education overlay ("Viewing full screen … Got it")

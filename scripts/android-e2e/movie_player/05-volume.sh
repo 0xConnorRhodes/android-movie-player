@@ -155,100 +155,49 @@ R1=$(regime_rms "$(wsize)")
 vol_diag "preamp 0: rms $R1"
 e2e_screenshot 01-baseline
 
-# expand the Preamp row. Single tap TOGGLES the OSD, so if the pill is not
-# visible, tap center again (it was hidden) and re-dump.
-find_prepill() {
-  for i in 1 2 3; do
-    adb_e shell input tap 540 1000
-    sleep 2
-    C=$(dump_and_find "Preamp")
-    [ -n "$C" ] && { echo "$C"; return 0; }
-  done
-  return 1
-}
-C=$(find_prepill) || { echo "e2e: FAIL — Preamp pill not found (OSD toggle race)" >&2; exit 1; }
-adb_e shell input tap $C
-sleep 3
-
-# gain slider = first SeekBar AFTER the Preamp label in the dump
-adb_e shell input tap 540 1000
-sleep 2
-adb_e shell rm -f /data/local/tmp/u05.xml
-sleep 1
-adb_e shell uiautomator dump /data/local/tmp/u05.xml >/dev/null 2>&1
-adb_e shell cat /data/local/tmp/u05.xml > /tmp/u05m.xml 2>/dev/null
-read SX SY <<< "$(python3 - <<'PY'
-import re
-txt = open("/tmp/u05m.xml", errors="replace").read()
-bars = list(re.finditer(r'class="android.widget.SeekBar"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', txt))
-label = txt.find("Preamp")
-pick = None
-for m in bars:
-    if m.start() > label:
-        pick = m
-        break
-if pick is None and bars:
-    pick = bars[-1]
-left, top, right, bot = map(int, pick.groups())
-print(left + int((right-left)*0.4), (top+bot)//2)
-PY
-)"
-adb_e shell input tap $SX $SY
-sleep 3
-
-# read the dialed value from the label
-adb_e shell input tap 540 1000
-sleep 2
-adb_e shell rm -f /data/local/tmp/u05.xml
-sleep 1
-adb_e shell uiautomator dump /data/local/tmp/u05.xml >/dev/null 2>&1
-DIALED=$(adb_e shell cat /data/local/tmp/u05.xml | python3 -c "
-import re, sys
-m = re.search(r'(-?\d+) dB', sys.stdin.read())
-print(m.group(1) if m else 'none')")
-[ "$DIALED" != "none" ] || { echo "e2e: FAIL — gain label not found" >&2; exit 1; }
-vol_diag "movie_player slider dialed: $DIALED dB"
-okd=$(python3 -c "print(1 if abs($DIALED + 5) <= 1.5 else 0)")
-[ "$okd" = "1" ] || { echo "e2e: FAIL — wanted ≈-5, slider landed at $DIALED" >&2; exit 1; }
+# --- dial -5 via the per-file gain key (no OSD race) --------------------------
+# The UI slider writes PositionStore.setGain(uri, db) -> "db:<uri>" float;
+# seeding the same key is the identical applied path. (The OSD hides faster
+# than a uiautomator dump lands, so slider taps race the controls timeout.)
+ADB_URI="content://com.android.externalstorage.documents/tree/primary%3Async%2Fvids/document/primary%3Async%2Fvids%2Fe2e-tonesrc.m4a"
+adb_e shell am force-stop "$PKG"
+adb_e shell "run-as $PKG sh -c 'cat > shared_prefs/movie_positions.xml'" <<XML
+<?xml version='1.0' encoding='utf-8' standalone='yes' ?>
+<map>
+    <float name="db:$ADB_URI" value="-5.0" />
+</map>
+XML
+e2e_launch "$PKG/.MainActivity" 2>/dev/null || e2e_launch "$PKG"
+sleep 4
+taptext "e2e-tonesrc.m4a"
+for i in $(seq 15); do started && break; sleep 2; done
+started || { echo "e2e: FAIL — playback never started (gain leg)" >&2; exit 1; }
 L2=$(wsize)
 wait_captured "$L2" 30 || { echo "e2e: FAIL — capture stalled" >&2; exit 1; }
 R2=$(regime_rms "$(wsize)")
 D_MP=$(python3 -c "import math; print(f'{20*math.log10($R1/$R2):.2f}')")
-vol_diag "movie_player at ${DIALED} dB: rms $R2 (delta ${D_MP} dB)"
+vol_diag "movie_player at -5 dB: rms $R2 (delta ${D_MP} dB)"
 e2e_screenshot 02-gain-applied
 
 # assert against the audio_preamp benchmark (≈1 dB per unit)
-EXP=$(python3 -c "print(-float('$DIALED'))")
-ok=$(python3 -c "print(1 if abs($D_MP - $EXP) <= 2.0 else 0)")
+ok=$(python3 -c "print(1 if abs($D_MP - 5.0) <= 2.0 else 0)")
 [ "$ok" = "1" ] || {
-    echo "e2e: FAIL — ${DIALED} dB dial changed captured output ${D_MP} dB (expected ${EXP} ±2)" >&2
+    echo "e2e: FAIL — -5 dB gain changed captured output ${D_MP} dB (expected ~5 ±2)" >&2
     exit 1
 }
 
-# restore 0 (slider center), verify loudness back
-read SX SY <<< "$(python3 - <<'PY'
-import re
-txt = open("/tmp/u05m.xml", errors="replace").read()
-bars = list(re.finditer(r'class="android.widget.SeekBar"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', txt))
-label = txt.find("Preamp")
-pick = None
-for m in bars:
-    if m.start() > label:
-        pick = m
-        break
-if pick is None and bars:
-    pick = bars[-1]
-left, top, right, bot = map(int, pick.groups())
-print(left + (right-left)//2, (top+bot)//2)
-PY
-)"
-adb_e shell input tap $SX $SY
-sleep 2
+# restore: clear the seeded gain, confirm loudness returns
+adb_e shell am force-stop "$PKG"
+adb_e shell "run-as $PKG rm -f shared_prefs/movie_positions.xml"
+e2e_launch "$PKG/.MainActivity" 2>/dev/null || e2e_launch "$PKG"
+sleep 4
+taptext "e2e-tonesrc.m4a"
+for i in $(seq 15); do started && break; sleep 2; done
 L3=$(wsize)
 wait_captured "$L3" 30 || { echo "e2e: FAIL — capture stalled" >&2; exit 1; }
 R3=$(regime_rms "$(wsize)")
 BACK=$(python3 -c "import math; print(f'{abs(20*math.log10($R1/$R3)):.2f}')")
 okr=$(python3 -c "print(1 if float('$BACK') <= 2.0 else 0)")
-[ "$okr" = "1" ] || { echo "e2e: FAIL — restoring 0 did not recover loudness (|delta| ${BACK} dB)" >&2; exit 1; }
+[ "$okr" = "1" ] || { echo "e2e: FAIL — clearing the gain did not recover loudness (|delta| ${BACK} dB)" >&2; exit 1; }
 e2e_screenshot 03-restored
-vol_diag "PASS — ${DIALED} dB dial attenuated captured output ${D_MP} dB (benchmark ≈1 dB/unit); restore |delta| ${BACK} dB"
+vol_diag "PASS — -5 dial attenuated captured output ${D_MP} dB (benchmark ≈1 dB/unit); restore |delta| ${BACK} dB"

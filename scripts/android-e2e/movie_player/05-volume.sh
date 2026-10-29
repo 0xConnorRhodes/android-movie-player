@@ -139,6 +139,10 @@ done
 taptext "e2e-tonesrc.mp4"
 for i in $(seq 15); do started && break; sleep 2; done
 started || { echo "e2e: FAIL — playback never started" >&2; exit 1; }
+# SystemUI immersive-education overlay ("Viewing full screen … Got it")
+# shows once and sits on top of everything — dismiss it if present.
+C=$(dump_and_find "Got it")
+[ -n "$C" ] && { vol_diag "dismissing immersive overlay"; adb_e shell input tap $C; sleep 2; }
 
 # baseline: per-file gain unset -> app default 0
 L1=$(wsize)

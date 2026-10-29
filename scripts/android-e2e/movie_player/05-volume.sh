@@ -118,8 +118,20 @@ if ! dump_and_find "e2e-tonesrc.mp4" | grep -q .; then
     sleep 2
     C=$(dump_and_find "USE THIS FOLDER"); [ -z "$C" ] && C=$(dump_and_find "Use This Folder")
     [ -n "$C" ] && { adb_e shell input tap $C; sleep 3; }
+    # the system permission dialog can lag the grant by several seconds
+    for i in $(seq 8); do
+      C=$(dump_and_find "ALLOW")
+      [ -n "$C" ] && { adb_e shell input tap $C; break; }
+      sleep 2
+    done
+    sleep 6
   fi
 fi
+# wait for the fixture to appear in the granted folder list
+for i in $(seq 10); do
+  C=$(dump_and_find "e2e-tonesrc.mp4"); [ -n "$C" ] && break
+  sleep 2
+done
 taptext "e2e-tonesrc.mp4"
 for i in $(seq 15); do started && break; sleep 2; done
 started || { echo "e2e: FAIL — playback never started" >&2; exit 1; }

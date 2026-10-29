@@ -78,6 +78,16 @@ taptext() {
   [ -n "$C" ] && adb_e shell input tap $C
   sleep 3
 }
+scroll_and_tap() { # TEXT MAX_SWIPES — find after scrolling, or fail soft
+  local text="$1" max="$2" i
+  for i in $(seq 1 "$max"); do
+    C=$(dump_and_find "$text")
+    [ -n "$C" ] && { adb_e shell input tap $C; sleep 2; return 0; }
+    adb_e shell input swipe 540 1800 540 600 400
+    sleep 1
+  done
+  return 1
+}
 
 adb_e shell cmd connectivity airplane-mode enable >/dev/null 2>&1 || true
 adb_e shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS >/dev/null 2>&1 || true
@@ -97,8 +107,10 @@ if ! dump_and_find "e2e-tonesrc.mp4" | grep -q .; then
   taptext "Folders"
   if ! dump_and_find "e2e-tonesrc.mp4" | grep -q .; then
     taptext "Add folder"
-    C=$(dump_and_find "sync"); [ -n "$C" ] && { adb_e shell input tap $C; sleep 2; }
-    C=$(dump_and_find "vids"); [ -n "$C" ] && { adb_e shell input tap $C; sleep 2; }
+    scroll_and_tap "sync" 5
+    sleep 2
+    scroll_and_tap "vids" 5
+    sleep 2
     C=$(dump_and_find "USE THIS FOLDER"); [ -z "$C" ] && C=$(dump_and_find "Use This Folder")
     [ -n "$C" ] && { adb_e shell input tap $C; sleep 3; }
   fi

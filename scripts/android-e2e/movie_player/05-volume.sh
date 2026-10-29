@@ -107,9 +107,14 @@ if ! dump_and_find "e2e-tonesrc.mp4" | grep -q .; then
   taptext "Folders"
   if ! dump_and_find "e2e-tonesrc.mp4" | grep -q .; then
     taptext "Add folder"
-    scroll_and_tap "sync" 5
+    # DocumentsUI first launch is slow — wait for the root list
+    for i in $(seq 10); do
+      C=$(dump_and_find "Recordings"); [ -n "$C" ] && break
+      sleep 2
+    done
+    scroll_and_tap "sync" 8
     sleep 2
-    scroll_and_tap "vids" 5
+    scroll_and_tap "vids" 8
     sleep 2
     C=$(dump_and_find "USE THIS FOLDER"); [ -z "$C" ] && C=$(dump_and_find "Use This Folder")
     [ -n "$C" ] && { adb_e shell input tap $C; sleep 3; }

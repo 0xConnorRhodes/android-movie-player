@@ -81,10 +81,28 @@ taptext() {
 
 adb_e shell cmd connectivity airplane-mode enable >/dev/null 2>&1 || true
 adb_e shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS >/dev/null 2>&1 || true
+adb_e shell mkdir -p /sdcard/sync/vids
 adb_e push "$(dirname "${BASH_SOURCE[0]}")/assets/e2e-tonesrc.mp4" /sdcard/sync/vids/e2e-tonesrc.mp4 >/dev/null
 
-e2e_launch "$PKG/.MainActivity"
-sleep 4
+node_center() { # SUBSTRING — prints "x y" or empty (dump_and_find with substring match)
+  dump_and_find "$1"
+}
+
+e2e_launch "$PKG/.MainActivity" 2>/dev/null || e2e_launch "$PKG"
+e2e_wait_text "Movie Player" 30
+
+# browse to the fixture: Folders tab (SAF grant on this AVD) or the
+# fresh-install picker flow
+if ! dump_and_find "e2e-tonesrc.mp4" | grep -q .; then
+  taptext "Folders"
+  if ! dump_and_find "e2e-tonesrc.mp4" | grep -q .; then
+    taptext "Add folder"
+    C=$(dump_and_find "sync"); [ -n "$C" ] && { adb_e shell input tap $C; sleep 2; }
+    C=$(dump_and_find "vids"); [ -n "$C" ] && { adb_e shell input tap $C; sleep 2; }
+    C=$(dump_and_find "USE THIS FOLDER"); [ -z "$C" ] && C=$(dump_and_find "Use This Folder")
+    [ -n "$C" ] && { adb_e shell input tap $C; sleep 3; }
+  fi
+fi
 taptext "e2e-tonesrc.mp4"
 for i in $(seq 15); do started && break; sleep 2; done
 started || { echo "e2e: FAIL — playback never started" >&2; exit 1; }

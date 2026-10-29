@@ -91,6 +91,10 @@ scroll_and_tap() { # TEXT MAX_SWIPES — find after scrolling, or fail soft
 
 adb_e shell cmd connectivity airplane-mode enable >/dev/null 2>&1 || true
 adb_e shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS >/dev/null 2>&1 || true
+# wipe prefs (persisted tap-swipe volume, gain overrides) WITHOUT pm clear —
+# pm clear would drop the system SAF folder grant. Same trick tap-swipe uses.
+adb_e shell "run-as $PKG sh -c 'rm -f shared_prefs/*'" >/dev/null 2>&1 || true
+adb_e shell am force-stop "$PKG"
 adb_e shell mkdir -p /sdcard/sync/vids
 adb_e push "$(dirname "${BASH_SOURCE[0]}")/assets/e2e-tonesrc.mp4" /sdcard/sync/vids/e2e-tonesrc.mp4 >/dev/null
 

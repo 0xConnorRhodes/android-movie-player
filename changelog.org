@@ -1,3 +1,15 @@
+* Preamp: per-session DynamicsProcessing (LE negatives were broken)
+<2026-10-29 Thu>
+
+Per-session LoudnessEnhancer with a negative target gain grossly
+over-attenuates on current stacks: a -5 dB dial produced ~-56 dB of real
+attenuation (effectively mute) on an AVD, matching "barely audible past
+-4" reports. The player preamp now attaches a per-session
+=DynamicsProcessing= (true dB) as the primary path, keeping
+LoudnessEnhancer as the fallback. Verified by capturing the emulator's
+actual audio output: a -5 dial attenuated the real output by 5.02 dB
+(scripts/android-e2e/movie_player/05-volume.sh).
+
 * Preamp: default + per-file dB slider (true dB, fleet-standard scale)
 <2026-10-28 Wed>
 

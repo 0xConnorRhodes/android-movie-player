@@ -146,11 +146,18 @@ R1=$(regime_rms "$(wsize)")
 vol_diag "preamp 0: rms $R1"
 e2e_screenshot 01-baseline
 
-# expand the Preamp row (tap center first so the OSD is up, then the pill)
-adb_e shell input tap 540 1000
-sleep 2
-C=$(dump_and_find "Preamp")
-[ -n "$C" ] || { echo "e2e: FAIL — Preamp pill not found" >&2; exit 1; }
+# expand the Preamp row. Single tap TOGGLES the OSD, so if the pill is not
+# visible, tap center again (it was hidden) and re-dump.
+find_prepill() {
+  for i in 1 2 3; do
+    adb_e shell input tap 540 1000
+    sleep 2
+    C=$(dump_and_find "Preamp")
+    [ -n "$C" ] && { echo "$C"; return 0; }
+  done
+  return 1
+}
+C=$(find_prepill) || { echo "e2e: FAIL — Preamp pill not found (OSD toggle race)" >&2; exit 1; }
 adb_e shell input tap $C
 sleep 3
 

@@ -5,7 +5,10 @@ import android.content.Context
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.content.res.Configuration
+import android.database.ContentObserver
 import android.media.AudioManager
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
 import android.view.LayoutInflater
@@ -287,13 +290,39 @@ fun PlayerScreen(
         }
     }
 
-    // Follow the device sensor for rotation in all four orientations,
-    // regardless of the system auto-rotate toggle.
+    // Follow the device sensor for rotation in all four orientations, but
+    // only when the system auto-rotate toggle is on; when it's off, lock the
+    // player to whatever orientation it's currently in. Re-check live so
+    // flipping the toggle while playing takes effect immediately.
     DisposableEffect(context) {
         val activity = context as? Activity
         val original = activity?.requestedOrientation
-        activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
+
+        fun applyRotationSetting() {
+            activity ?: return
+            val autoRotate = Settings.System.getInt(
+                context.contentResolver,
+                Settings.System.ACCELEROMETER_ROTATION,
+                0,
+            ) == 1
+            activity.requestedOrientation = if (autoRotate) {
+                ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
+            } else {
+                ActivityInfo.SCREEN_ORIENTATION_LOCKED
+            }
+        }
+
+        applyRotationSetting()
+        val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
+            override fun onChange(selfChange: Boolean) = applyRotationSetting()
+        }
+        context.contentResolver.registerContentObserver(
+            Settings.System.getUriFor(Settings.System.ACCELEROMETER_ROTATION),
+            false,
+            observer,
+        )
         onDispose {
+            context.contentResolver.unregisterContentObserver(observer)
             activity?.requestedOrientation = original
                 ?: ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         }

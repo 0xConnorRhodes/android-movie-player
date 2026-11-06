@@ -1,3 +1,13 @@
+* Player respects the system auto-rotate toggle
+<2026-11-06 Fri>
+
+The player forced SCREEN_ORIENTATION_FULL_SENSOR, so video rotated on the
+sensor even with auto-rotate off in quick settings. Now auto-rotate on →
+full sensor (unchanged); auto-rotate off → SCREEN_ORIENTATION_LOCKED
+(stays in current orientation). A ContentObserver on ACCELEROMETER_ROTATION
+re-applies live, so flipping the toggle mid-playback takes effect
+immediately.
+
 * Preamp: per-session DynamicsProcessing (LE negatives were broken)
 <2026-10-29 Thu>
 

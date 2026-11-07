@@ -84,4 +84,17 @@ object PlayerConfig {
      * crosses the whole range). */
     const val MinPlaybackSpeed = 1f
     const val MaxPlaybackSpeed = 2f
+
+    /** Smallest-screen-width (dp) at or above which a device counts as
+     * "wide" for the tap-swipe speed gesture (unfolded foldables,
+     * tablets). Pixel 9 Pro Fold: ~443dp on the cover display (full-width
+     * sweep), ~790dp unfolded (half-width sweep) — 600dp sits between
+     * them and matches the standard window-size breakpoint. */
+    const val SpeedSwipeWideMinSmallestWidthDp = 600
+
+    /** Fraction of the window width that sweeps the whole speed range on
+     * a wide screen. The inner display of an unfolded foldable is ~2x the
+     * width of the cover screen, so a full-width sweep there would need a
+     * thumb-numbing drag — halve it instead. */
+    const val SpeedSwipeWideSweepFraction = 0.5f
 }

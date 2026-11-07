@@ -509,6 +509,15 @@ fun PlayerScreen(
     val doubleTapSlopPx = with(LocalDensity.current) {
         PlayerConfig.DoubleTapSlopDp.dp.toPx()
     }
+    // Fold-aware speed-swipe sweep (see PlayerConfig.SpeedSwipeWide-
+    // MinSmallestWidthDp): wide/unfolded screens sweep the speed range in
+    // half a window width, phone-width screens in the full width. Read
+    // outside the gesture coroutine and keyed into it — the coroutine
+    // restarts when the fold state changes, so a stale fraction can never
+    // outlive a fold/unfold.
+    val wideScreen =
+        LocalConfiguration.current.smallestScreenWidthDp >=
+            PlayerConfig.SpeedSwipeWideMinSmallestWidthDp
     val tapSwipeSlopPx = with(LocalDensity.current) {
         PlayerConfig.TapSwipeSlopDp.dp.toPx()
     }
@@ -604,7 +613,7 @@ fun PlayerScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Black)
-            .pointerInput(locked, c, inPip, showTrim) {
+            .pointerInput(locked, c, inPip, showTrim, wideScreen) {
                 if (locked || inPip || showTrim) return@pointerInput
                 awaitEachGesture {
                     val first = awaitFirstDown()
@@ -614,6 +623,14 @@ fun PlayerScreen(
 
                     val w = size.width.toFloat()
                     val h = size.height.toFloat()
+                    // Horizontal distance that sweeps the whole speed range
+                    // (half the width on wide/unfolded screens).
+                    val speedSweepPx =
+                        w * (if (wideScreen) {
+                            PlayerConfig.SpeedSwipeWideSweepFraction
+                        } else {
+                            1f
+                        })
                     val center = Offset(w / 2f, h / 2f)
                     // Reserve the top and bottom edges as no-pan dead zones so
                     // a system swipe (notifications from the top, nav bar from
@@ -1032,7 +1049,15 @@ fun PlayerScreen(
                                         longPressJob?.cancel()
                                         significantMove = true
                                         speedSwipeStart = speed
-                                        speedSwipeStartX = p.x
+                                        // Anchor at the original touch-down
+                                        // (not the commit position): the
+                                        // whole PHYSICAL drag maps onto the
+                                        // speed range, so a swipe across
+                                        // exactly half the screen lands on
+                                        // MaxPlaybackSpeed as advertised. The
+                                        // pre-slop travel re-enters as a
+                                        // tiny (~slop/sweep) jump at commit.
+                                        speedSwipeStartX = first.position.x
                                         // Pill hugs the side the finger moves
                                         // AWAY from (right-swipe -> left),
                                         // same anti-occlusion rule as the
@@ -1061,7 +1086,8 @@ fun PlayerScreen(
                                         if (tapSwipeSpeedContinuous) {
                                             val newSpeed = (
                                                 speedSwipeStart +
-                                                    (p.x - speedSwipeStartX) / w *
+                                                    (p.x - speedSwipeStartX) /
+                                                    speedSweepPx *
                                                     (PlayerConfig.MaxPlaybackSpeed -
                                                         PlayerConfig.MinPlaybackSpeed)
                                                 ).coerceIn(

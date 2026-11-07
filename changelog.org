@@ -1,3 +1,27 @@
+* Speed swipe sweep is fold-aware: half the width unfolded, full width closed
+<2026-11-07 Sat>
+
+On an unfolded foldable the inner display is ~2x the cover width, so the
+full-width 1x..2x sweep needed a thumb-numbing drag. The sweep distance
+now adapts: when =smallestScreenWidthDp= >= 600
+(=SpeedSwipeWideMinSmallestWidthDp=; Pixel 9 Pro Fold is ~443dp folded,
+~852dp unfolded) half the window width sweeps the whole range
+(=SpeedSwipeWideSweepFraction= = 0.5); phone/cover widths keep the
+full-width sweep. The sweep is anchored at the touch-down point, so a
+swipe across exactly half the unfolded screen lands on 2x as advertised
+(the pre-slop travel re-enters as an imperceptible ~0.06x step at
+commit). The fraction is read outside the gesture coroutine and keyed
+into =pointerInput=, so it can't go stale across a fold/unfold.
+
+- e2e: new =tap-swipe-speed-fold.sh= on the Pixel 9 Pro Fold AVD —
+  folded half-width → ~1.5x, unfolded half-width → 2x, unfolded
+  quarter-width → ~1.5x; skips on non-foldable AVDs. Phone-width
+  behavior unchanged (=tap-swipe-speed.sh= green).
+- Harness fix: =android-e2e= no longer forces phone-size =hw.lcd.*= onto
+  foldable AVDs — the override shrank the unfolded Pixel 9 Pro Fold to
+  1080px, which also silently broke the unfolded half of podcasts'
+  fold scenario (=apps/android/learnings/fold-avd-harness-lcd-clobber.md=).
+
 * Tap-swipe speed: tap, then swipe left/right adjusts playback speed
 <2026-11-07 Sat>
 

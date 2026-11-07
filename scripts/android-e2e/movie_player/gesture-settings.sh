@@ -52,7 +52,7 @@ fi
 ensure_row() { # ROW_LABEL [MAX_Y=1700] — scroll until the label sits
     # above MAX_Y (default leaves room for the row's wrapped chips below)
     local i y maxy="${2:-1700}"
-    for i in $(seq 1 20); do
+    for i in $(seq 1 30); do
         y=$(e2e_dump | E2E_TARGET="$1" python3 -c '
 import os, re, sys
 xml = sys.stdin.read(); target = os.environ["E2E_TARGET"]
@@ -65,7 +65,7 @@ for n in re.finditer(r"<node [^>]*>", xml):
 sys.exit(1)
 ') || true
         if [ -n "$y" ] && [ "$y" -lt "$maxy" ] 2>/dev/null; then return 0; fi
-        if [ "$i" -le 10 ]; then
+        if [ "$i" -le 16 ]; then
             adb_e shell input swipe 540 1800 540 1300 400
         else
             # The gestures list keeps growing (Clips section now sits below
@@ -299,19 +299,22 @@ adb_e shell input keyevent 4   # system back: player -> Home (the OSD
 e2e_wait_text "Recent" 10
 
 open_gesture_settings
-# soft-check the default chips are selected where expected
-ensure_row "Show / hide controls" && chip_state "Show / hide controls" "Single tap" | awk '{print "default controls/single:", $3}'
-ensure_row "Toggle zoom" && chip_state "Toggle zoom" "Long press" | awk '{print "default zoom/longpress:", $3}'
-ensure_row "Play / pause" && chip_state "Play / pause" "Two-finger tap" | awk '{print "default play/twofinger:", $3}'
-ensure_row "Brightness up" && chip_state "Brightness up" "Two-finger hold + swipe up" | awk '{print "default bright/swipeup:", $3}'
+ensure_row "Show / hide controls" || { echo "FAIL: controls row not found"; exit 1; }
+chip_state "Show / hide controls" "Single tap" | awk '{print "default controls/single:", $3}'
+ensure_row "Toggle zoom" || { echo "FAIL: zoom row not found"; exit 1; }
+chip_state "Toggle zoom" "Long press" | awk '{print "default zoom/longpress:", $3}'
+ensure_row "Play / pause" || { echo "FAIL: play/pause row not found"; exit 1; }
+chip_state "Play / pause" "Two-finger tap" | awk '{print "default play/twofinger:", $3}'
+ensure_row "Brightness up" || { echo "FAIL: brightness row not found"; exit 1; }
+chip_state "Brightness up" "Two-finger hold + swipe up" | awk '{print "default bright/swipeup:", $3}'
 e2e_screenshot 01-gesture-settings-defaults
 
 # ---------------------------------------------------------------- remap
 # take Single tap away from Show / hide controls, give it to Play / pause
-ensure_row "Show / hide controls"
+ensure_row "Show / hide controls" || { echo "FAIL: controls row not found"; exit 1; }
 tap_chip "Show / hide controls" "Single tap" || { echo "FAIL: deselect chip not found"; exit 1; }
 sleep 0.5
-ensure_row "Play / pause"
+ensure_row "Play / pause" || { echo "FAIL: play/pause row not found"; exit 1; }
 tap_chip "Play / pause" "Single tap" || { echo "FAIL: target chip not found"; exit 1; }
 sleep 0.5
 e2e_screenshot 02-gesture-settings-remapped
@@ -352,7 +355,7 @@ e2e_screenshot 04-remap-survived-restart
 adb_e shell input keyevent 4   # player -> Home
 e2e_wait_text "Recent" 10
 open_gesture_settings
-ensure_row "Reset to defaults" 2200
+ensure_row "Reset to defaults" 2200 || { echo "FAIL: reset row not found"; exit 1; }
 tap_exact "Reset to defaults" || { echo "FAIL: reset link not found"; exit 1; }
 sleep 0.5
 e2e_screenshot 05-gesture-settings-reset

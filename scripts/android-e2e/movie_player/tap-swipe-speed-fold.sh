@@ -20,7 +20,8 @@ PKG="${E2E_PKG:?}"
 MT_SH="CLASSPATH=/data/local/tmp/mtinject.dex app_process /system/bin MT"
 TAP_Y_FRAC=45   # swipe height, % of display height (clear of OSD chrome)
 
-adb_e shell settings put global movies_disable_sync 1 >/dev/null 2>&1 || true
+adb_e shell cmd connectivity airplane-mode enable >/dev/null 2>&1 || true
+adb_e shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS >/dev/null 2>&1 || true
 # Clean start: a prior failed run may leave overrides stuck.
 adb_e shell wm size reset >/dev/null 2>&1 || true
 adb_e shell wm density reset >/dev/null 2>&1 || true
@@ -174,6 +175,7 @@ fi
 adb_e shell "run-as $PKG rm shared_prefs/settings.xml" >/dev/null 2>&1 || true
 adb_e shell am force-stop "$PKG"
 e2e_launch "$PKG"
+tap_exact "Got it" 2>/dev/null || true   # first-run immersive tutorial
 e2e_wait_text "Movie Player" 30
 
 if ! e2e_text_on_screen "e2e-testsrc.mp4"; then

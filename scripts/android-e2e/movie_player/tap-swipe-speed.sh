@@ -85,6 +85,9 @@ speed_number() { # speed value from the pill ("Speed 1.5x") or, when the
 # linger, so it is the reliable read when controls are up
     e2e_dump | grep -oE 'Speed [0-9.]+x|text="[0-9]+(\.[0-9]+)?x"' | head -1 | grep -oE '[0-9.]+' | head -1
 }
+speed_pill() { # the pill ONLY (chip excluded — it always shows a speed)
+    e2e_dump | grep -oE 'text="Speed [0-9.]+x"' | head -1
+}
 speed_retry() {
     local i v
     for i in 1 2 3; do v=$(speed_number) && { echo "$v"; return 0; }; sleep 0.3; done
@@ -314,7 +317,7 @@ e2e_screenshot 08-plain-drag-no-speed
 # --- 7. vertical tap-swipe regression: still VOLUME, not speed ---
 adb_e shell "$MT_SH tapswipe 540 $TAP_Y 0 -500 150 250"
 sleep 1
-[ -n "$(speed_number)" ] \
+[ -n "$(speed_pill)" ] \
     && { echo "FAIL: vertical tap-swipe fired the speed pill"; exit 1; }
 e2e_dump | grep -qE 'Volume [0-9]+%' \
     || { echo "FAIL: vertical tap-swipe no longer fires the volume slider"; exit 1; }

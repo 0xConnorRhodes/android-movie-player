@@ -314,16 +314,20 @@ CHIP=$(osd_chip_speed) || { echo "FAIL: OSD Speed chip missing after plain drag"
 settle_paused || { echo "FAIL: settle after plain drag"; exit 1; }
 e2e_screenshot 08-plain-drag-no-speed
 
-# --- 7. vertical tap-swipe regression: still VOLUME, not speed ---
-adb_e shell "$MT_SH tapswipe 540 $TAP_Y 0 -500 150 250"
-sleep 1
+# --- 7. vertical tap-swipe regression: still VOLUME, not speed. Slow
+# in-flight swipe (6s) so the volume slider is held up for the whole
+# check — a 250ms swipe's 2s HUD linger loses to dump latency ---
+adb_e shell "$MT_SH tapswipe 540 $TAP_Y 0 -500 150 6000" &
+MT_PID=$!
+sleep 2
 [ -n "$(speed_pill)" ] \
-    && { echo "FAIL: vertical tap-swipe fired the speed pill"; exit 1; }
+    && { wait $MT_PID; echo "FAIL: vertical tap-swipe fired the speed pill"; exit 1; }
 VOL_UP_OK=""
 for i in 1 2 3; do
     if e2e_dump | grep -qE 'Volume [0-9]+%'; then VOL_UP_OK=1; break; fi
     sleep 0.5
 done
+wait $MT_PID
 [ -n "$VOL_UP_OK" ] \
     || { echo "FAIL: vertical tap-swipe no longer fires the volume slider"; exit 1; }
 e2e_screenshot 09-vertical-still-volume

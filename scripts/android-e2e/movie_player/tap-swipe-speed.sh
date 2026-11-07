@@ -342,6 +342,20 @@ osd_visible \
     || { echo "FAIL: tap-swipe hid the OSD — tap prefix fired single-tap"; exit 1; }
 sleep 2.5
 
+# tap the play/pause button until it reads Pause (i.e. paused). Used
+# after the double-tap regression leaves the video PLAYING: while
+# playing, the OSD auto-hides after 3s, which races uiautomator's slow
+# dumps — settle_paused's hide/show dance can ping-pong on a slow round.
+pause_via_button() {
+    local i pb
+    for i in 1 2 3 4 5 6; do
+        pb=$(node_exact "Pause" 2>/dev/null) && { adb_e shell input tap $pb; sleep 0.5; return 0; }
+        adb_e shell input tap $CENTER_X $CENTER_Y   # show the OSD
+        sleep 1.2
+    done
+    return 1
+}
+
 # --- 9. single tap toggles OSD, double tap toggles play ---
 settle_paused || { echo "FAIL: settle before tap regressions"; exit 1; }
 osd_visible || { echo "FAIL: OSD not visible before single-tap check"; exit 1; }
@@ -358,6 +372,7 @@ S2=$(play_state)
 [ -n "$S1" ] && [ -n "$S2" ] && [ "$S1" != "$S2" ] \
     || { echo "FAIL: double tap did not toggle play/pause ($S1 -> $S2)"; exit 1; }
 e2e_screenshot 10-double-tap-toggled
+pause_via_button || { echo "FAIL: could not tap Pause after double tap"; exit 1; }
 settle_paused || { echo "FAIL: settle after double tap"; exit 1; }
 
 echo "tap-swipe-speed: all assertions passed"

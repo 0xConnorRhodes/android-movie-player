@@ -12,11 +12,11 @@ mapping keeps the discrete fire-on-lift dispatch (=SpeedGestureStep=
 = 0.25x per fire).
 
 - Feedback mirrors the volume slider: a live speed pill (Speed icon,
-  horizontal fill bar, "Speed 1.5x" label) pinned to the TOP or BOTTOM
-  edge — whichever is opposite the swiping finger's half of the screen
-  (a horizontal swipe keeps its height, so a center pill would sit under
-  the finger, and the finger crosses the left/right edges mid-gesture).
-  Held up for the whole gesture, lingers ~2s after a discrete step.
+  horizontal fill bar, "Speed 1.5x" label) pinned to the LEFT or RIGHT
+  edge — the side the swiping finger moves AWAY from (right-swipe pins
+  it left), so the finger never covers its own feedback and the pill
+  never overlaps the OSD chrome. Held up for the whole gesture, lingers
+  ~2s after a discrete step.
 - The swipe axis is picked once at commit (dominant horizontal vs
   vertical travel past =TapSwipeSlopDp=) and never switches; the axis
   owner wins the gesture, so a sloppy speed swipe can't pan/zoom/fling

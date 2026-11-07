@@ -3,7 +3,8 @@
 # a single tap followed by a one-finger swipe up/down adjusts the in-app
 # volume (live right-edge slider during the drag, lingers after lift),
 # the level persists across an app restart, and the gesture does NOT fire
-# for a plain drag (no preceding tap) or a tap + horizontal swipe.
+# for a plain drag (no preceding tap). A tap + horizontal swipe is the
+# SPEED gesture (tap-swipe-speed.sh): it must not touch volume.
 # Single-tap and double-tap regressions included.
 #
 # The tap+swipe pair is injected with MT.java's tapswipe command — one
@@ -78,6 +79,9 @@ osd_visible() { e2e_text_on_screen "Back 30s"; }
 
 volume_percent() { # integer from the volume slider label, or fails
     e2e_dump | grep -oE 'Volume [0-9]+%' | head -1 | grep -oE '[0-9]+'
+}
+speed_label() { # the speed HUD pill text ("Speed 1.5x"), or fails
+    e2e_dump | grep -oE 'Speed [0-9.]+x' | head -1
 }
 volume_percent_retry() {
     local i v
@@ -284,15 +288,20 @@ SV_AFTER=$(stream_vol)
     || { echo "FAIL: plain drag changed system volume ($SV_BEFORE -> $SV_AFTER)"; exit 1; }
 e2e_screenshot 06-plain-drag-no-volume
 
-# --- 6. tap + HORIZONTAL swipe is not a tap-swipe (dominant vertical
-# required; the tap's pending action was already consumed as a
-# double-tap candidate, so nothing should fire at all) ---
+# --- 6. tap + HORIZONTAL swipe is the SPEED gesture (see
+# tap-swipe-speed.sh), NOT a volume tap-swipe: no volume slider fires,
+# and the tap's pending single-tap action stays cancelled (OSD untouched;
+# it would otherwise toggle the controls ~300ms after the tap) ---
 sleep 2.5
 adb_e shell "$MT_SH tapswipe 540 $TAP_Y 700 0 150 300"
 sleep 1
 [ -n "$(volume_percent)" ] \
     && { echo "FAIL: horizontal tap-swipe fired the volume slider"; exit 1; }
-e2e_screenshot 07-horizontal-no-volume
+[ -n "$(speed_label)" ] \
+    || { echo "FAIL: horizontal tap-swipe did not fire the speed pill"; exit 1; }
+osd_visible \
+    || { echo "FAIL: horizontal tap-swipe hid the OSD — tap prefix fired single-tap"; exit 1; }
+e2e_screenshot 07-horizontal-speed
 
 # --- 7. regressions: single tap toggles OSD, double tap toggles play ---
 settle_paused || { echo "FAIL: settle before tap regressions"; exit 1; }

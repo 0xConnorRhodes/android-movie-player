@@ -75,4 +75,13 @@ object PlayerConfig {
      * dominance over horizontal travel). Larger than touch-slop so the
      * jitter of a sloppy double-tap's second press doesn't arm it. */
     const val TapSwipeSlopDp = 24
+
+    /** Speed change per discrete SPEED_UP/DOWN gesture action. */
+    const val SpeedGestureStep = 0.25f
+
+    /** Playback speed range. The OSD slider and the tap-swipe speed gesture
+     * both sweep this span (a full screen width of horizontal travel
+     * crosses the whole range). */
+    const val MinPlaybackSpeed = 1f
+    const val MaxPlaybackSpeed = 2f
 }

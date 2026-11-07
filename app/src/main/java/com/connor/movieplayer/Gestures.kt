@@ -17,6 +17,8 @@ enum class PlayerGesture(val label: String) {
     TWO_FINGER_SWIPE_DOWN("Two-finger hold + swipe down"),
     TAP_SWIPE_UP("Tap, then swipe up"),
     TAP_SWIPE_DOWN("Tap, then swipe down"),
+    TAP_SWIPE_LEFT("Tap, then swipe left"),
+    TAP_SWIPE_RIGHT("Tap, then swipe right"),
 }
 
 /** Player functions a gesture can trigger. */
@@ -31,6 +33,8 @@ enum class PlayerAction(val label: String) {
     BRIGHTNESS_DOWN("Brightness down"),
     VOLUME_UP("Volume up"),
     VOLUME_DOWN("Volume down"),
+    SPEED_UP("Speed up"),
+    SPEED_DOWN("Speed down"),
 }
 
 /** The gesture map a fresh install ships with. */
@@ -44,5 +48,7 @@ object GestureDefaults {
         PlayerGesture.TWO_FINGER_SWIPE_DOWN to PlayerAction.BRIGHTNESS_DOWN,
         PlayerGesture.TAP_SWIPE_UP to PlayerAction.VOLUME_UP,
         PlayerGesture.TAP_SWIPE_DOWN to PlayerAction.VOLUME_DOWN,
+        PlayerGesture.TAP_SWIPE_RIGHT to PlayerAction.SPEED_UP,
+        PlayerGesture.TAP_SWIPE_LEFT to PlayerAction.SPEED_DOWN,
     )
 }

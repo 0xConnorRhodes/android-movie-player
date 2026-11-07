@@ -447,6 +447,24 @@ fun PlayerScreen(
         volumeHud = false
     }
 
+    // Same pattern for tap-swipe speed: bumps of [speedHudSeq] show a
+    // speed pill for ~2s; [swipingSpeed] holds it up for the whole live
+    // gesture. The pill hugs the TOP or BOTTOM edge — whichever is
+    // OPPOSITE the swiping finger's half of the screen (a horizontal
+    // swipe keeps its height, so a pill at center would sit under the
+    // finger, and the left/right edges are crossed by the gesture
+    // itself).
+    var speedHud by remember { mutableStateOf(false) }
+    var speedHudSeq by remember { mutableIntStateOf(0) }
+    var swipingSpeed by remember { mutableStateOf(false) }
+    var speedHudTop by remember { mutableStateOf(false) }
+    LaunchedEffect(speedHudSeq) {
+        if (speedHudSeq == 0) return@LaunchedEffect
+        speedHud = true
+        delay(2000)
+        speedHud = false
+    }
+
     // The gesture drives the SYSTEM media stream (STREAM_MUSIC — what the
     // hardware volume keys change), not a per-player multiplier: one shared
     // level across the OS. The slider reads the stream back after every
@@ -555,6 +573,20 @@ fun PlayerScreen(
                 )
                 brightnessHudSeq++
             }
+            PlayerAction.SPEED_UP -> {
+                speed = (speed + PlayerConfig.SpeedGestureStep)
+                    .coerceAtMost(PlayerConfig.MaxPlaybackSpeed)
+                c?.playbackParameters = PlaybackParameters(speed)
+                speedHudTop = pos.y >= h / 2f
+                speedHudSeq++
+            }
+            PlayerAction.SPEED_DOWN -> {
+                speed = (speed - PlayerConfig.SpeedGestureStep)
+                    .coerceAtLeast(PlayerConfig.MinPlaybackSpeed)
+                c?.playbackParameters = PlaybackParameters(speed)
+                speedHudTop = pos.y >= h / 2f
+                speedHudSeq++
+            }
             PlayerAction.VOLUME_UP -> {
                 nudgeStreamVolume(AudioManager.ADJUST_RAISE)
                 volumeHudLeft = pos.x >= w / 2f
@@ -639,11 +671,21 @@ fun PlayerScreen(
                     var twoFingerLastFocal = Offset.Zero
                     // Tap-swipe state: armed at the top of the gesture when a
                     // recent single tap precedes this down, committed to
-                    // volume tracking once travel is dominantly vertical
-                    // past slop (see the single-finger branch).
+                    // volume/speed tracking once travel is dominantly vertical
+                    // (volume) or horizontal (speed) past slop (see the
+                    // single-finger branch).
                     var tapSwipeActive = false
+                    // Which axis the swipe committed on. Vertical = volume,
+                    // horizontal = speed; picked once at commit and never
+                    // switched mid-gesture.
+                    var tapSwipeHorizontal = false
                     var volumeSwipeStart = 0f
                     var volumeSwipeStartY = 0f
+                    // Speed-swipe anchors, same shape as the volume ones:
+                    // speed at commit, and the x it started from, so the
+                    // full screen width maps onto the whole speed range.
+                    var speedSwipeStart = 1f
+                    var speedSwipeStartX = 0f
                     val velocity = VelocityTracker()
 
                     val trace = GestureTrace().apply {
@@ -734,6 +776,16 @@ fun PlayerScreen(
                             gestures.map[PlayerGesture.TAP_SWIPE_DOWN] ==
                                 PlayerAction.VOLUME_DOWN
 
+                    // Continuous speed tracking applies when both horizontal
+                    // tap-swipe directions are still bound to their default
+                    // speed actions; any other mapping keeps the discrete
+                    // fire-on-lift dispatch through the gesture map.
+                    val tapSwipeSpeedContinuous =
+                        gestures.map[PlayerGesture.TAP_SWIPE_RIGHT] ==
+                            PlayerAction.SPEED_UP &&
+                            gestures.map[PlayerGesture.TAP_SWIPE_LEFT] ==
+                                PlayerAction.SPEED_DOWN
+
                     do {
                         val event = awaitPointerEvent()
                         event.changes.forEach { ch ->
@@ -749,11 +801,12 @@ fun PlayerScreen(
                         if (count >= 2) {
                             longPressJob?.cancel()
                             // A second finger joining aborts any in-flight
-                            // tap-swipe volume tracking (the two-finger
+                            // tap-swipe volume/speed tracking (the two-finger
                             // classifier takes over below).
                             if (tapSwipeActive) {
                                 tapSwipeActive = false
                                 swipingVolume = false
+                                swipingSpeed = false
                                 interacting = false
                             }
                         }
@@ -944,16 +997,19 @@ fun PlayerScreen(
                                 velocity.addPosition(now, p)
                             } else {
                                 if (!tapSwipeActive && tapSwipeArmed) {
-                                    // Dominant vertical travel past slop
-                                    // commits the swipe half of a tap-swipe
-                                    // (measured from this gesture's own down,
-                                    // not per-frame).
+                                    // Dominant travel past slop commits the
+                                    // swipe half of a tap-swipe (measured from
+                                    // this gesture's own down, not per-frame).
+                                    // Vertical = volume (default), horizontal
+                                    // = speed (default); the axis is picked
+                                    // once here and never switches.
                                     val totDy = p.y - first.position.y
                                     val totDx = p.x - first.position.x
                                     if (abs(totDy) >= tapSwipeSlopPx &&
                                         abs(totDy) > abs(totDx)
                                     ) {
                                         tapSwipeActive = true
+                                        tapSwipeHorizontal = false
                                         longPressJob?.cancel()
                                         significantMove = true
                                         volumeSwipeStart = streamVolumeFraction()
@@ -968,16 +1024,63 @@ fun PlayerScreen(
                                             "dir=${if (totDy < 0) "up" else "down"}" +
                                                 " armed=${if (downForDoubleTap) "dtap" else "tap"}"
                                         )
+                                    } else if (abs(totDx) >= tapSwipeSlopPx &&
+                                        abs(totDx) > abs(totDy)
+                                    ) {
+                                        tapSwipeActive = true
+                                        tapSwipeHorizontal = true
+                                        longPressJob?.cancel()
+                                        significantMove = true
+                                        speedSwipeStart = speed
+                                        speedSwipeStartX = p.x
+                                        // Pill hugs the edge OPPOSITE the
+                                        // finger's half (same rule as the
+                                        // volume slider's left/right pick).
+                                        speedHudTop = first.position.y >= h / 2f
+                                        if (tapSwipeSpeedContinuous) {
+                                            swipingSpeed = true
+                                            interacting = true
+                                        }
+                                        trace.type = "tapSwipe"
+                                        trace.note(
+                                            "dir=${if (totDx > 0) "right" else "left"}" +
+                                                " armed=${if (downForDoubleTap) "dtap" else "tap"}"
+                                        )
                                     }
                                 }
                                 if (tapSwipeActive) {
-                                    // Live volume tracking: a full screen
-                                    // height of travel sweeps the whole 0..1
-                                    // range; up (negative dy) is louder. The
-                                    // swipe owns the gesture — pan/zoom/fling
-                                    // never apply, so a sloppy swipe can't
-                                    // move even a zoomed picture.
-                                    if (tapSwipeContinuous) {
+                                    if (tapSwipeHorizontal) {
+                                        // Live speed tracking: a full screen
+                                        // width of travel sweeps the whole
+                                        // 1x..2x range; right (positive dx) is
+                                        // faster. The swipe owns the gesture —
+                                        // pan/zoom/fling never apply, so a
+                                        // sloppy swipe can't move even a
+                                        // zoomed picture.
+                                        if (tapSwipeSpeedContinuous) {
+                                            val newSpeed = (
+                                                speedSwipeStart +
+                                                    (p.x - speedSwipeStartX) / w *
+                                                    (PlayerConfig.MaxPlaybackSpeed -
+                                                        PlayerConfig.MinPlaybackSpeed)
+                                                ).coerceIn(
+                                                    PlayerConfig.MinPlaybackSpeed,
+                                                    PlayerConfig.MaxPlaybackSpeed,
+                                                )
+                                            if (newSpeed != speed) {
+                                                speed = newSpeed
+                                                c?.playbackParameters =
+                                                    PlaybackParameters(newSpeed)
+                                            }
+                                        }
+                                    } else if (tapSwipeContinuous) {
+                                        // Live volume tracking: a full screen
+                                        // height of travel sweeps the whole
+                                        // 0..1 range; up (negative dy) is
+                                        // louder. The swipe owns the gesture —
+                                        // pan/zoom/fling never apply, so a
+                                        // sloppy swipe can't move even a
+                                        // zoomed picture.
                                         applyStreamVolume(
                                             (volumeSwipeStart -
                                                 (p.y - volumeSwipeStartY) / h)
@@ -1069,9 +1172,28 @@ fun PlayerScreen(
 
                     if (tapSwipeActive) {
                         // Gesture committed live as a tap-swipe. Continuous
-                        // mapping already tracked volume frame-by-frame;
+                        // mapping already tracked volume/speed frame-by-frame;
                         // other mappings dispatch once here by net direction.
-                        if (tapSwipeContinuous) {
+                        if (tapSwipeHorizontal) {
+                            if (tapSwipeSpeedContinuous) {
+                                swipingSpeed = false
+                                interacting = false
+                                speedHudSeq++ // linger the pill ~2s past lift
+                                trace.note("continuous=1 speed=%.2f".format(speed))
+                            } else {
+                                val dx = singlePrev.x - first.position.x
+                                val swipe = if (dx > 0) {
+                                    PlayerGesture.TAP_SWIPE_RIGHT
+                                } else {
+                                    PlayerGesture.TAP_SWIPE_LEFT
+                                }
+                                trace.note("action=${gestures.map[swipe]}")
+                                performGestureAction(
+                                    gestures.map[swipe] ?: PlayerAction.NONE,
+                                    singlePrev, w, h, center,
+                                )
+                            }
+                        } else if (tapSwipeContinuous) {
                             swipingVolume = false
                             interacting = false
                             volumeHudSeq++ // linger the slider ~2s past lift
@@ -1330,6 +1452,68 @@ fun PlayerScreen(
             }
         }
 
+        // Tap-swipe speed feedback: level pill pinned to the top/bottom edge
+        // OPPOSITE the swiping finger's half (a horizontal swipe keeps its
+        // height, so a center pill would sit under the finger, and the
+        // finger crosses the left/right edges mid-gesture). Live for the
+        // whole gesture and ~2s after a discrete step. Drag-driven, not
+        // tappable.
+        AnimatedVisibility(
+            visible = (speedHud || swipingSpeed) && !inPip,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier
+                .align(if (speedHudTop) Alignment.TopCenter else Alignment.BottomCenter)
+                .padding(
+                    top = if (speedHudTop) 28.dp else 0.dp,
+                    bottom = if (speedHudTop) 0.dp else 28.dp
+                )
+        ) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(Color(0x88000000))
+                    .padding(horizontal = 14.dp, vertical = 16.dp)
+            ) {
+                Icon(
+                    Icons.Filled.Speed,
+                    contentDescription = "Speed",
+                    tint = Color.White,
+                    modifier = Modifier.size(22.dp)
+                )
+                Spacer(Modifier.height(10.dp))
+                // Horizontal fill bar — maps onto the gesture axis: left
+                // edge = MinPlaybackSpeed, right edge = MaxPlaybackSpeed.
+                Box(
+                    modifier = Modifier
+                        .width(160.dp)
+                        .height(8.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(Color(0x33FFFFFF))
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(
+                                ((speed - PlayerConfig.MinPlaybackSpeed) /
+                                    (PlayerConfig.MaxPlaybackSpeed -
+                                        PlayerConfig.MinPlaybackSpeed))
+                                    .coerceIn(0f, 1f)
+                            )
+                            .fillMaxHeight()
+                            .clip(RoundedCornerShape(50))
+                            .background(Color.White)
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    "Speed ${MediaSupport.speedLabel(speed)}",
+                    color = Color.White,
+                    style = MaterialTheme.typography.labelSmall
+                )
+            }
+        }
+
         AnimatedVisibility(
             visible = controlsVisible && !locked && !inPip && !showTrim,
             enter = fadeIn(),
@@ -1481,8 +1665,11 @@ fun PlayerScreen(
                     ) {
                         Text("Speed", color = Color.White)
                         Slider(
-                            value = speed.coerceIn(1.0f, 2.0f),
-                            valueRange = 1.0f..2.0f,
+                            value = speed.coerceIn(
+                                PlayerConfig.MinPlaybackSpeed,
+                                PlayerConfig.MaxPlaybackSpeed,
+                            ),
+                            valueRange = PlayerConfig.MinPlaybackSpeed..PlayerConfig.MaxPlaybackSpeed,
                             steps = 19,
                             onValueChange = { v ->
                                 speed = v

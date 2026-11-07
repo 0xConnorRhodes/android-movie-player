@@ -22,11 +22,13 @@ mapping keeps the discrete fire-on-lift dispatch (=SpeedGestureStep=
   owner wins the gesture, so a sloppy speed swipe can't pan/zoom/fling
   even a zoomed picture, and a second finger joining aborts the swipe.
 - e2e: new =tap-swipe-speed.sh= (park at 1x, up/down, clamp at 2x,
-  OSD-chip agreement, opposite-edge pill placement, live in-flight
+  OSD-chip agreement, away-from-finger pill placement, live in-flight
   climb, plain-drag no-op, vertical-still-volume, tap-prefix doesn't
   toggle the OSD, single/double-tap regressions);
   =tap-swipe-volume.sh= step 6 now asserts horizontal tap-swipe fires
-  the speed pill and NOT volume.
+  the speed pill and NOT volume; =gesture-settings.sh= scroll budget
+  raised for the two new action rows (see
+  =$home_repo/apps/android/learnings/e2e-hud-linger-vs-dump-latency.md=).
 
 * Player respects the system auto-rotate toggle
 <2026-11-06 Fri>

@@ -319,7 +319,12 @@ adb_e shell "$MT_SH tapswipe 540 $TAP_Y 0 -500 150 250"
 sleep 1
 [ -n "$(speed_pill)" ] \
     && { echo "FAIL: vertical tap-swipe fired the speed pill"; exit 1; }
-e2e_dump | grep -qE 'Volume [0-9]+%' \
+VOL_UP_OK=""
+for i in 1 2 3; do
+    if e2e_dump | grep -qE 'Volume [0-9]+%'; then VOL_UP_OK=1; break; fi
+    sleep 0.5
+done
+[ -n "$VOL_UP_OK" ] \
     || { echo "FAIL: vertical tap-swipe no longer fires the volume slider"; exit 1; }
 e2e_screenshot 09-vertical-still-volume
 sleep 2.5

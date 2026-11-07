@@ -80,16 +80,20 @@ play_state() {
 }
 osd_visible() { e2e_text_on_screen "Back 30s"; }
 
-speed_number() { # prints the speed HUD pill's value (e.g. "1.5"), or fails
-    e2e_dump | grep -oE 'Speed [0-9.]+x' | head -1 | grep -oE '[0-9.]+'
+speed_number() { # speed value from the pill ("Speed 1.5x") or, when the
+# OSD is open (paused), the Speed chip ("1.5x") — the chip has no 2s
+# linger, so it is the reliable read when controls are up
+    e2e_dump | grep -oE 'Speed [0-9.]+x|text="[0-9]+(\.[0-9]+)?x"' | head -1 | grep -oE '[0-9.]+' | head -1
 }
 speed_retry() {
     local i v
     for i in 1 2 3; do v=$(speed_number) && { echo "$v"; return 0; }; sleep 0.3; done
     return 1
 }
-# y-center of the speed pill's label node (for the opposite-edge rule)
-speed_label_y() {
+# x-center of the pill's label node (for the away-from-the-finger rule).
+# Only meaningful mid-gesture (the pill lingers just 2s after lift), so
+# callers run it against a slow in-flight swipe.
+speed_label_x() {
     e2e_dump | python3 -c '
 import re, sys
 xml = sys.stdin.read()
@@ -98,7 +102,7 @@ for node in re.finditer(r"<node [^>]*>", xml):
     if not re.search(r"text=\"Speed [0-9.]+x\"", tag): continue
     bm = re.search(r"bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]\"", tag)
     if not bm: continue
-    _,y1,_,y2 = map(int, bm.groups()); print((y1+y2)//2); sys.exit(0)
+    x1,_,x2,_ = map(int, bm.groups()); print((x1+x2)//2); sys.exit(0)
 sys.exit(1)'
 }
 # OSD Speed chip text (bare "1.5x" node next to the Speed icon), or fails
@@ -234,26 +238,37 @@ V3=$(speed_retry) || { echo "FAIL: no speed pill after swipe left"; exit 1; }
 lt "$V3" "$V2" || { echo "FAIL: swipe left did not slow down ($V2 -> $V3)"; exit 1; }
 e2e_screenshot 04-speed-lowered
 
-# --- 3b. the pill hugs the edge OPPOSITE the swiping finger's half:
-# a bottom-half swipe pins it to the top, a top-half swipe to the
-# bottom (the finger never covers its own feedback) ---
+# --- 3b. the pill hugs the side the swiping finger moves AWAY from:
+# a right-swipe pins it to the left edge, a left-swipe to the right
+# (finger never covers its own feedback). Read MID-GESTURE against slow
+# in-flight swipes — the pill lingers only ~2s after lift, slower than
+# a fresh dump ---
 sleep 2.5
-adb_e shell "$MT_SH tapswipe 540 1700 500 0 150 250"   # finger: bottom half
-Y=$(speed_label_y) || { echo "FAIL: no pill after bottom-half swipe"; exit 1; }
-[ "$Y" -lt 800 ] \
-    || { echo "FAIL: bottom-half swipe put pill at y=$Y, expected top edge"; exit 1; }
-e2e_screenshot 04a-pill-top-of-bottom-finger
+adb_e shell "$MT_SH tapswipe 540 1700 200 0 150 4000" &   # rightward: pill left
+MT_PID=$!
+sleep 2
+X=$(speed_label_x) || { echo "FAIL: no pill during rightward in-flight swipe"; exit 1; }
+[ "$X" -lt $CENTER_X ] \
+    || { echo "FAIL: rightward swipe put pill at x=$X, expected left edge"; exit 1; }
+wait $MT_PID
+e2e_screenshot 04a-pill-left-of-rightward-swipe
 sleep 2.5
-adb_e shell "$MT_SH tapswipe 540 500 -500 0 150 250"   # finger: top half
-Y=$(speed_label_y) || { echo "FAIL: no pill after top-half swipe"; exit 1; }
-[ "$Y" -gt 1500 ] \
-    || { echo "FAIL: top-half swipe put pill at y=$Y, expected bottom edge"; exit 1; }
-e2e_screenshot 04b-pill-bottom-of-top-finger
+adb_e shell "$MT_SH tapswipe 540 500 -200 0 150 4000" &   # leftward: pill right
+MT_PID=$!
+sleep 2
+X=$(speed_label_x) || { echo "FAIL: no pill during leftward in-flight swipe"; exit 1; }
+[ "$X" -gt $CENTER_X ] \
+    || { echo "FAIL: leftward swipe put pill at x=$X, expected right edge"; exit 1; }
+wait $MT_PID
+e2e_screenshot 04b-pill-right-of-leftward-swipe
 
 # --- 4. live feedback: pill is on screen WHILE the swipe is in flight
-# and climbs progressively (two mid-gesture dumps; swipe runs 6s) ---
+# and climbs progressively (two mid-gesture dumps; swipe runs 6s).
+# Short slow rightward drag from the upper-left: +300px ≈ +0.28x, so the
+# climb never hits the 2x clamp, and y=850 / x≤400 stays clear of the
+# pill pinned to the left edge (which spans y≈1060-1280) ---
 sleep 2.5   # let the previous pill fade so in-flight values are unambiguous
-adb_e shell "$MT_SH tapswipe 100 1000 900 0 150 6000" &
+adb_e shell "$MT_SH tapswipe 100 850 300 0 150 6000" &
 MT_PID=$!
 sleep 1.2
 M1=$(speed_retry) || { echo "FAIL: no speed pill while swipe in flight"; exit 1; }

@@ -80,8 +80,10 @@ osd_visible() { e2e_text_on_screen "Back 30s"; }
 volume_percent() { # integer from the volume slider label, or fails
     e2e_dump | grep -oE 'Volume [0-9]+%' | head -1 | grep -oE '[0-9]+'
 }
-speed_label() { # the speed HUD pill text ("Speed 1.5x"), or fails
-    e2e_dump | grep -oE 'Speed [0-9.]+x' | head -1
+speed_label() { # speed HUD text: pill ("Speed 1.5x") or, with the OSD
+# open (paused), the Speed chip ("1.5x") — chip has no 2s linger, so it
+# is the reliable read when controls are up
+    e2e_dump | grep -oE 'Speed [0-9.]+x|text="[0-9]+(\.[0-9]+)?x"' | head -1
 }
 volume_percent_retry() {
     local i v

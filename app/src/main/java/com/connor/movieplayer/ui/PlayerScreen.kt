@@ -449,15 +449,15 @@ fun PlayerScreen(
 
     // Same pattern for tap-swipe speed: bumps of [speedHudSeq] show a
     // speed pill for ~2s; [swipingSpeed] holds it up for the whole live
-    // gesture. The pill hugs the TOP or BOTTOM edge — whichever is
-    // OPPOSITE the swiping finger's half of the screen (a horizontal
-    // swipe keeps its height, so a pill at center would sit under the
-    // finger, and the left/right edges are crossed by the gesture
-    // itself).
+    // gesture. The pill hugs the LEFT or RIGHT edge — whichever the
+    // swiping finger moves AWAY from (a right-swipe pins it left) — so
+    // the finger never covers its own feedback and the pill never
+    // overlaps the top/bottom OSD chrome the way a center placement
+    // would when the controls are open.
     var speedHud by remember { mutableStateOf(false) }
     var speedHudSeq by remember { mutableIntStateOf(0) }
     var swipingSpeed by remember { mutableStateOf(false) }
-    var speedHudTop by remember { mutableStateOf(false) }
+    var speedHudLeft by remember { mutableStateOf(false) }
     LaunchedEffect(speedHudSeq) {
         if (speedHudSeq == 0) return@LaunchedEffect
         speedHud = true
@@ -577,14 +577,14 @@ fun PlayerScreen(
                 speed = (speed + PlayerConfig.SpeedGestureStep)
                     .coerceAtMost(PlayerConfig.MaxPlaybackSpeed)
                 c?.playbackParameters = PlaybackParameters(speed)
-                speedHudTop = pos.y >= h / 2f
+                speedHudLeft = true   // rightward action -> pill on the left
                 speedHudSeq++
             }
             PlayerAction.SPEED_DOWN -> {
                 speed = (speed - PlayerConfig.SpeedGestureStep)
                     .coerceAtLeast(PlayerConfig.MinPlaybackSpeed)
                 c?.playbackParameters = PlaybackParameters(speed)
-                speedHudTop = pos.y >= h / 2f
+                speedHudLeft = false  // leftward action -> pill on the right
                 speedHudSeq++
             }
             PlayerAction.VOLUME_UP -> {
@@ -1033,10 +1033,11 @@ fun PlayerScreen(
                                         significantMove = true
                                         speedSwipeStart = speed
                                         speedSwipeStartX = p.x
-                                        // Pill hugs the edge OPPOSITE the
-                                        // finger's half (same rule as the
-                                        // volume slider's left/right pick).
-                                        speedHudTop = first.position.y >= h / 2f
+                                        // Pill hugs the side the finger moves
+                                        // AWAY from (right-swipe -> left),
+                                        // same anti-occlusion rule as the
+                                        // volume slider's edge pick.
+                                        speedHudLeft = totDx > 0
                                         if (tapSwipeSpeedContinuous) {
                                             swipingSpeed = true
                                             interacting = true
@@ -1452,21 +1453,22 @@ fun PlayerScreen(
             }
         }
 
-        // Tap-swipe speed feedback: level pill pinned to the top/bottom edge
-        // OPPOSITE the swiping finger's half (a horizontal swipe keeps its
-        // height, so a center pill would sit under the finger, and the
-        // finger crosses the left/right edges mid-gesture). Live for the
-        // whole gesture and ~2s after a discrete step. Drag-driven, not
-        // tappable.
+        // Tap-swipe speed feedback: level pill pinned to the left/right
+        // edge the swiping finger moves AWAY from (a right-swipe pins it
+        // left). Live for the whole gesture and ~2s after a discrete step.
+        // Drag-driven, not tappable.
         AnimatedVisibility(
             visible = (speedHud || swipingSpeed) && !inPip,
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier
-                .align(if (speedHudTop) Alignment.TopCenter else Alignment.BottomCenter)
+                .align(
+                    if (speedHudLeft) Alignment.CenterStart
+                    else Alignment.CenterEnd
+                )
                 .padding(
-                    top = if (speedHudTop) 28.dp else 0.dp,
-                    bottom = if (speedHudTop) 0.dp else 28.dp
+                    start = if (speedHudLeft) 28.dp else 0.dp,
+                    end = if (speedHudLeft) 0.dp else 28.dp
                 )
         ) {
             Column(

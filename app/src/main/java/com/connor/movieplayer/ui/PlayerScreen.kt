@@ -291,9 +291,14 @@ fun PlayerScreen(
     }
 
     // Follow the device sensor for rotation in all four orientations, but
-    // only when the system auto-rotate toggle is on; when it's off, lock the
-    // player to whatever orientation it's currently in. Re-check live so
-    // flipping the toggle while playing takes effect immediately.
+    // only when the system auto-rotate toggle is on; when it's off, fall
+    // back to the system default (UNSPECIFIED) so the user rotation lock
+    // keeps the player in its current orientation AND the system's manual
+    // rotate suggestion (the corner icon) still appears after rotating the
+    // device. LOCKED would also hold the orientation but is a fixed
+    // orientation request, which makes the system suppress the suggestion —
+    // apps without one get the icon, so use UNSPECIFIED to match. Re-check
+    // live so flipping the toggle while playing takes effect immediately.
     DisposableEffect(context) {
         val activity = context as? Activity
         val original = activity?.requestedOrientation
@@ -308,7 +313,7 @@ fun PlayerScreen(
             activity.requestedOrientation = if (autoRotate) {
                 ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
             } else {
-                ActivityInfo.SCREEN_ORIENTATION_LOCKED
+                ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
             }
         }
 

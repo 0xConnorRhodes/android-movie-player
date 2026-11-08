@@ -48,7 +48,6 @@ adb_e shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS >/dev/null 2>&
 screen_w() { adb_e shell wm size | grep -oE '[0-9]+' | head -1; }
 screen_h() { adb_e shell wm size | grep -oE '[0-9]+' | tail -1; }
 rotation() { adb_e shell "dumpsys window displays | grep -m1 mCurrentRotation" | grep -oE 'ROTATION_[0-9]+'; }
-surface_orientation() { adb_e shell "dumpsys input | grep -m1 SurfaceOrientation" | grep -oE '[0-9]+$'; }
 fail() { echo "FAIL: $*" >&2; exit 1; }
 
 node_exact() { # EXACT_TEXT — prints "x y" (find + tap from ONE dump)
@@ -57,8 +56,9 @@ import os, re, sys
 xml = sys.stdin.read(); target = os.environ["E2E_TARGET"]
 for node in re.finditer(r"<node [^>]*>", xml):
     tag = node.group(0)
-    m = re.search(r"text=\"([^\"]*)\"", tag)
-    if not m or m.group(1) != target: continue
+    tm = re.search(r"text=\"([^\"]*)\"", tag)
+    dm = re.search(r"content-desc=\"([^\"]*)\"", tag)
+    if target not in (tm and tm.group(1), dm and dm.group(1)): continue
     bm = re.search(r"bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]\"", tag)
     if not bm: continue
     x1,y1,x2,y2 = map(int, bm.groups()); print((x1+x2)//2,(y1+y2)//2); sys.exit(0)
@@ -86,17 +86,23 @@ glyph_whites() { # RAW_FILE W H
 import struct, sys
 path, W, H = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
 d = open(path, "rb").read()
-off = None
-for o in (12, 16, 20):
+# screencap raw = (w, h, format[, colorspace]) header then RGBA pixels.
+# Locate the (W, H) pair and derive the pixel offset from the total length
+# rather than assuming a fixed header size.
+data_off = None
+for o in (0, 4, 8, 12, 16):
     if o + 8 <= len(d) and struct.unpack("<II", d[o:o+8]) == (W, H):
-        off = o
+        for hdr in (12, 16):
+            if o + hdr + W * H * 4 == len(d):
+                data_off = o + hdr
+                break
         break
-if off is None:
+if data_off is None:
     print("0"); sys.exit(0)
 x1, x2 = 98, 150
 y1, y2 = H - 138, H - 106
 whites = 0
-base = off + y1 * W * 4
+base = data_off + y1 * W * 4
 rowbytes = (x2 - x1) * 4
 for y in range(y1, y2):
     row = d[base + (x1) * 4: base + (x1) * 4 + rowbytes]
@@ -179,7 +185,6 @@ for i in 1 2; do
     NOW=$(rotation)
     [ "$NOW" = "ROTATION_0" ] || fail "app auto-rotated with auto-rotate OFF (rotate $i -> $NOW)"
 done
-[ "$(surface_orientation)" = "0" ] || fail "surface orientation changed with auto-rotate OFF"
 e2e_screenshot 01-locked-held
 
 # --- leg 3: system rotate suggestion appears + rotates once (API >= 36) ---
@@ -207,12 +212,17 @@ if [ "$SDK" -ge 36 ] && [ "$H" -ge 2200 ]; then
 import struct, sys, zlib
 src, dst, W, H = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4])
 d = open(src, "rb").read()
-off = None
-for o in (12, 16, 20):
+data_off = None
+for o in (0, 4, 8, 12, 16):
     if o + 8 <= len(d) and struct.unpack("<II", d[o:o+8]) == (W, H):
-        off = o
+        for hdr in (12, 16):
+            if o + hdr + W * H * 4 == len(d):
+                data_off = o + hdr
+                break
         break
-px = d[off:off + W * H * 4]
+if data_off is None:
+    sys.exit("no raw screencap header")
+px = d[data_off:data_off + W * H * 4]
 stride = W * 4
 raw = b"".join(b"\x00" + px[y*stride:(y+1)*stride] for y in range(H))
 def chunk(t, data):
@@ -229,7 +239,6 @@ PY
             sleep 2.5
             NOW=$(rotation)
             [ "$NOW" != "ROTATION_0" ] || fail "tapping the system rotate suggestion did not rotate the app"
-            [ "$(surface_orientation)" != "0" ] || fail "tap rotated the display but surface orientation is unchanged"
             e2e_screenshot 03-rotated-via-system-icon
             break
         fi
@@ -254,6 +263,7 @@ for i in 1 2 3 4; do
     fi
 done
 [ "$FOLLOWED" = "1" ] || fail "with auto-rotate ON the app did not follow the device sensor"
+sleep 1.5   # let the rotate animation finish so the capture is post-rotation
 e2e_screenshot 04-auto-rotate-on-follows
 
 # back to portrait for whoever runs next

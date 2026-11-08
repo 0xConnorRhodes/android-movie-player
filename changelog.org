@@ -1,3 +1,26 @@
+* System manual rotate icon now appears over the player when auto-rotate is off
+<2026-11-07 Sat>
+
+The auto-rotate respect commit (v-series, 666a65c) locked the player with
+=SCREEN_ORIENTATION_LOCKED= when the system auto-rotate toggle is off. LOCKED
+is a fixed orientation request, and the system suppresses its manual rotate
+suggestion (the corner icon shown after rotating the device) for any app
+requesting a fixed orientation — so the icon that appears over every other
+app never appeared over this one. The player now requests
+=SCREEN_ORIENTATION_UNSPECIFIED= when auto-rotate is off: the user rotation
+lock still holds the current orientation (no auto-rotate), but the system's
+icon appears and tapping it rotates once, exactly like other apps.
+Auto-rotate ON still uses =SCREEN_ORIENTATION_FULL_SENSOR= (unchanged).
+
+- e2e: new =manual-rotate.sh= scenario. Legs: player requests UNSPECIFIED
+  when auto-rotate is off (dumpsys =mCurrentAppOrientation=), display holds
+  across device rotations, the system icon appears over the immersive player
+  and tapping it rotates once, and auto-rotate ON still follows the sensor.
+  The icon leg needs the API-36 AVD (=forge-test-movie_player-36=): the
+  android-35 google_apis image never renders the suggestion for any app
+  (=apps/android/learnings/rotate-suggestion-avd-image.md=). On the default
+  AVD the scenario covers the behavior legs and skips the icon leg.
+
 * Speed swipe sweep is fold-aware: half the width unfolded, full width closed
 <2026-11-07 Sat>
 

@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.displayCutout
@@ -218,6 +219,13 @@ fun PlayerScreen(
     }
     val landscape =
         LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    // One shared OSD bottom bar (transport + chrome side by side) on wide
+    // screens — unfolded foldables and tablets; two stacked rows on
+    // phone-width screens, where a single line overlapped (see
+    // PlayerConfig.OsdSingleRowMinSmallestWidthDp).
+    val osdSingleRow =
+        LocalConfiguration.current.smallestScreenWidthDp >=
+            PlayerConfig.OsdSingleRowMinSmallestWidthDp
     // Native over-scroll driver for inertial panning (same physics Android
     // uses for lists / scroll views), ticked per display frame from a coroutine.
     val flingScroller = remember { OverScroller(context) }
@@ -1957,29 +1965,38 @@ fun PlayerScreen(
                 // Transport (seek / play) and chrome (history / lock /
                 // brightness / speed / pip) used to share one overlaid line,
                 // but portrait ran out of width — the pip button sat exactly
-                // on top of Back 30s. Stack them instead: transport (centered
-                // in landscape, end-aligned in portrait), then chrome.
+                // on top of Back 30s. Phone-width screens therefore stack
+                // them: transport (centered in landscape, end-aligned in
+                // portrait), then chrome. Wide screens (unfolded foldables,
+                // tablets) hold both groups on one bottom bar — chrome
+                // start-aligned, transport end-aligned after a weighted
+                // spacer — one row of video saved.
+                val transportGroup: @Composable RowScope.() -> Unit = {
+                    IconButton(onClick = { controlsActivity++; c?.seekBack() }) {
+                        Icon(Icons.Filled.Replay30, contentDescription = "Back 30s", tint = Color.White)
+                    }
+                    IconButton(onClick = { controlsActivity++; c?.togglePlayPause() }) {
+                        Icon(
+                            imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                            contentDescription = if (isPlaying) "Pause" else "Play",
+                            tint = Color.White,
+                            modifier = Modifier.size(36.dp)
+                        )
+                    }
+                    IconButton(onClick = { controlsActivity++; c?.seekForward() }) {
+                        Icon(Icons.Filled.Forward30, contentDescription = "Forward 30s", tint = Color.White)
+                    }
+                }
                 Column(modifier = Modifier.fillMaxWidth()) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 2.dp),
-                        horizontalArrangement = if (landscape) Arrangement.Center else Arrangement.End,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        IconButton(onClick = { controlsActivity++; c?.seekBack() }) {
-                            Icon(Icons.Filled.Replay30, contentDescription = "Back 30s", tint = Color.White)
-                        }
-                        IconButton(onClick = { controlsActivity++; c?.togglePlayPause() }) {
-                            Icon(
-                                imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                                contentDescription = if (isPlaying) "Pause" else "Play",
-                                tint = Color.White,
-                                modifier = Modifier.size(36.dp)
-                            )
-                        }
-                        IconButton(onClick = { controlsActivity++; c?.seekForward() }) {
-                            Icon(Icons.Filled.Forward30, contentDescription = "Forward 30s", tint = Color.White)
+                    if (!osdSingleRow) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 2.dp),
+                            horizontalArrangement = if (landscape) Arrangement.Center else Arrangement.End,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            transportGroup()
                         }
                     }
 
@@ -2126,6 +2143,10 @@ fun PlayerScreen(
                                     tint = Color.White
                                 )
                             }
+                        }
+                        if (osdSingleRow) {
+                            Spacer(Modifier.weight(1f))
+                            transportGroup()
                         }
                     }
                 }

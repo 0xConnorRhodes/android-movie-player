@@ -92,6 +92,16 @@ object PlayerConfig {
      * them and matches the standard window-size breakpoint. */
     const val SpeedSwipeWideMinSmallestWidthDp = 600
 
+    /** Smallest-screen-width (dp) at or above which the OSD puts transport
+     * (Back 30s / play / Forward 30s) and chrome (history, lock, brightness,
+     * speed, preamp, clip, pip) on ONE shared bottom bar instead of two
+     * stacked rows. The stacked rows exist because one phone-width line
+     * can't hold both groups (the pip button used to sit on top of Back
+     * 30s); unfolded foldables and tablets (~852dp inner display on the
+     * Pixel 9 Pro Fold vs ~443dp folded) fit comfortably. Same 600dp
+     * breakpoint as the speed-swipe constant above. */
+    const val OsdSingleRowMinSmallestWidthDp = 600
+
     /** Fraction of the window width that sweeps the whole speed range on
      * a wide screen. The inner display of an unfolded foldable is ~2x the
      * width of the cover screen, so a full-width sweep there would need a

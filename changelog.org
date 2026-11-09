@@ -1,3 +1,23 @@
+* One OSD bar on wide screens instead of two stacked rows
+<2026-11-09 Mon>
+
+On the unfolded foldable the player OSD stacked the transport buttons (Back
+30s / play / Forward 30s) on their own row above the chrome row, wasting a
+band of video — width is not the constraint there. The two rows now only
+appear on phone-width screens (smallest width < 600dp), where a single line
+really does collide (the pip button used to sit on top of Back 30s). On
+unfolded foldables and tablets the transport group shares the chrome row's
+bottom bar: chrome start-aligned, transport end-aligned after a weighted
+spacer. Folded behavior is untouched.
+
+Threshold lives in =PlayerConfig.OsdSingleRowMinSmallestWidthDp= (600dp,
+same breakpoint as the speed-swipe wide constant) so the layout and the
+gesture widths can be tuned independently.
+
+- e2e: new =osd-fold-layout.sh= on the Pixel 9 Pro Fold AVD — folded, the
+  Back 30s node must sit entirely above the Lock node (two rows); unfolded,
+  they must share one vertical band. Screenshots of both states.
+
 * Empty folders are grayed out in the Folders list
 <2026-11-09 Mon>
 

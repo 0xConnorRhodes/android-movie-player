@@ -1807,7 +1807,10 @@ fun PlayerScreen(
                     .pointerInput(Unit) {
                         detectTapGestures { controlsActivity++ }
                     }
-                    .padding(horizontal = 16.dp, vertical = 12.dp)
+                    // Bottom padding: 18dp + the 12dp a 24dp icon sits inside
+                    // its 48dp IconButton = ~30dp from the buttons to the
+                    // screen edge, matching the seek-line-to-buttons gap.
+                    .padding(top = 12.dp, bottom = 18.dp, start = 16.dp, end = 16.dp)
             ) {
                 AnimatedVisibility(visible = brightnessExpanded) {
                     Row(
@@ -1987,7 +1990,14 @@ fun PlayerScreen(
                         Icon(Icons.Filled.Forward30, contentDescription = "Forward 30s", tint = Color.White)
                     }
                 }
-                Column(modifier = Modifier.fillMaxWidth()) {
+                // Targets a ~30dp visual gap between the drawn track and the
+                // button glyphs: 14dp of slack below the track inside the
+                // 32dp seek hit box + 12dp icon inset + this padding.
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 4.dp)
+                ) {
                     if (!osdSingleRow) {
                         Row(
                             modifier = Modifier

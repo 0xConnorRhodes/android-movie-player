@@ -1,3 +1,13 @@
+* OSD bottom bar: ~30dp gaps above and below the buttons
+<2026-11-09 Mon>
+
+The seek bar's 32dp touch box left only ~26dp of visual space between the
+playback line and the button glyphs, and the strip kept ~24dp below them.
+Both gaps now target ~30dp: the buttons container pads 4dp (plus the 14dp
+slack under the drawn track and the 12dp icon inset) and the strip's bottom
+padding grows 12dp → 18dp (plus the 12dp icon inset). Buttons stay anchored
+to the screen edge; applies to both folded and unfolded OSD layouts.
+
 * One OSD bar on wide screens instead of two stacked rows
 <2026-11-09 Mon>
 

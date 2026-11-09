@@ -1,3 +1,20 @@
+* Seek slide is finer, shows how far you moved, and loses to brightness
+<2026-11-08 Sun>
+
+A full-width slide used to jump the whole file, and the two-finger
+brightness hold would also seek if the first finger had already started
+a slide. The slide is now 10 seconds per centimeter of finger travel
+(MX Player's default), so the distance means the same thing on a short
+clip and a long movie. While the finger is down a center readout shows
+the landing time and, smaller and in brackets, the signed delta
+(`[+00:31]`). It goes away when the finger lifts. A second finger
+cancels the slide and puts the playhead back, so the brightness swipe
+does not also seek. Controls hidden: horizontal movement still only pans.
+
+- e2e: =osd-seek.sh= expects the centimeter mapping, sees the bracketed
+  delta mid-slide and gone after lift, and a held two-finger swipe
+  leaves the position alone.
+
 * Horizontal slide seeks while the controls are up, and still pans when they're hidden
 <2026-11-08 Sun>
 

@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 # movie_player osd-seek — while the on-screen controls are visible, a
 # one-finger horizontal slide scrubs the video (right = forward, left =
-# back; a full screen width sweeps the whole file, same mapping as the
-# seek bar). The controls stay up. A vertical slide does not seek. With
-# the controls hidden, the same horizontal slide does not seek (it pans
-# only when zoomed). Repeated after a long-press zoom, so the scrub is
-# shown to win over pan.
+# back) at 10 seconds per centimeter of finger travel, independent of
+# the file length. A center overlay shows the landing time and the
+# signed delta in brackets while the finger is down. The controls stay
+# up. A vertical slide does not seek. A two-finger brightness swipe
+# does not seek. With the controls hidden, the same horizontal slide
+# does not seek (it pans only when zoomed). Repeated after a long-press
+# zoom, so the scrub is shown to win over pan.
 #
 # The fixture is scripts/android-e2e/movie_player/assets/e2e-testsrc.mp4
 # (240s). Position is read from the app's media session, not the OSD
@@ -30,14 +32,17 @@ CENTER_X=$((W / 2))
 CENTER_Y=$((H / 2))
 # Mid-video, clear of the top and bottom chrome.
 SLIDE_Y=$((H * 42 / 100))
-# Half the width, starting in from the left edge. Fraction of width ==
-# fraction of duration (ControlsSeekSweepFraction = 1).
+# Half the width, starting in from the left edge.
 DX=$((W / 2))
 X0=$((W / 5))
 X1=$((X0 + DX))
-# Half of 240s is 120s; allow keyframe snap, injection slop, and a width
-# that isn't exactly the Compose box.
-TOL_MS=20000
+# densityDpi, same clock MX uses (not raw xdpi).
+DENSITY=$(adb_e shell wm density | tr -d '\r' | awk -F '[ :]+' '/density:/{d=$NF} END{print d}')
+[ -n "${DENSITY:-}" ] && [ "$DENSITY" -gt 0 ] || { echo "FAIL: wm density"; exit 1; }
+# dx / (dpi * 39.3701) * 10 sec/cm * 100000 → milliseconds.
+EXPECT_DX=$(python3 -c "print(int($DX / ($DENSITY * 39.3701) * 10 * 100000))")
+# Touch-slop is excluded from the seek, and injection undershoots a bit.
+TOL_MS=10000
 # Paused position should not move. A couple seconds covers dumpsys jitter.
 STILL_MS=2500
 
@@ -148,8 +153,7 @@ slide_x() { # X0 X1
 
 expect_seek() { # START_MS END_MS DIRECTION(1 or -1) LABEL
     local start=$1 end=$2 dir=$3 label=$4
-    local delta=$((DX * DURATION_MS / W))
-    local expect=$((start + dir * delta))
+    local expect=$((start + dir * EXPECT_DX))
     if [ "$expect" -lt 0 ]; then expect=0; fi
     if [ "$expect" -gt "$DURATION_MS" ]; then expect=$DURATION_MS; fi
     near "$end" "$expect" "$TOL_MS" \
@@ -215,13 +219,42 @@ park() {
 }
 park
 
-# --- 1. controls up: slide right seeks forward, controls stay up ---
+# --- 1. controls up: slide right seeks forward, overlay while down ---
 P0=$(pos_ms) || fail "no position before right slide"
-slide_x "$X0" "$X1"
+sleep 0.7
+adb_e shell input swipe "$X0" "$SLIDE_Y" "$X1" "$SLIDE_Y" 5000 &
+SLIDE_PID=$!
+sleep 1.4
+e2e_dump | grep -qE '\[[+][0-9:]+\]' \
+    || { wait $SLIDE_PID; fail "no [+time] overlay during the slide"; }
+wait $SLIDE_PID
+sleep 0.5
+e2e_dump | grep -qE '\[[+-][0-9:]+\]' \
+    && fail "seek overlay stayed up after the finger lifted"
 osd_visible || fail "right slide dismissed the controls"
 P1=$(pos_ms) || fail "no position after right slide"
 expect_seek "$P0" "$P1" 1 "right slide"
 e2e_screenshot 02-seek-forward
+
+# --- 1b. two-finger brightness swipe does not also seek ---
+build_mt() {
+    : "${ANDROID_HOME:?ANDROID_HOME not set}"
+    local w jar d8
+    w=$(mktemp -d)
+    jar="$ANDROID_HOME/platforms/android-35/android.jar"
+    d8=$(ls "$ANDROID_HOME"/build-tools/*/d8 | sort -V | tail -1)
+    javac --release 11 -cp "$jar" -d "$w" "$(dirname "${BASH_SOURCE[0]}")/MT.java" || return 1
+    "$d8" --lib "$jar" --release "$w"/MT.class --output "$w" || return 1
+    adb_e push "$w/classes.dex" /data/local/tmp/mtinject.dex >/dev/null || return 1
+}
+build_mt || fail "mt injector build failed"
+MT_SH="CLASSPATH=/data/local/tmp/mtinject.dex app_process /system/bin MT"
+PB=$(pos_ms) || fail "no position before brightness swipe"
+adb_e shell "$MT_SH hswipe2 $((CENTER_X - 60)) $SLIDE_Y $((CENTER_X + 60)) $SLIDE_Y 0 -500 0 -500 700 500"
+sleep 0.6
+PA=$(pos_ms) || fail "no position after brightness swipe"
+expect_still "$PB" "$PA" "two-finger brightness"
+e2e_screenshot 02b-brightness-no-seek
 
 # --- 2. slide left seeks back ---
 slide_x "$X1" "$X0"

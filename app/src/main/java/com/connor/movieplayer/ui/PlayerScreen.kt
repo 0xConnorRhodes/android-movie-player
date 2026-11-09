@@ -89,6 +89,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.util.VelocityTracker
@@ -105,8 +106,10 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
@@ -164,6 +167,11 @@ fun PlayerScreen(
     }
     var dragging by remember { mutableStateOf(false) }
     var dragValue by remember { mutableFloatStateOf(0f) }
+    // Live seek-slide readout: target time, and how far this slide has
+    // moved, shown only while the finger is down.
+    var scrubOverlay by remember { mutableStateOf(false) }
+    var scrubTargetMs by remember { mutableLongStateOf(0L) }
+    var scrubDeltaMs by remember { mutableLongStateOf(0L) }
     // True while the user is actively dragging the speed/brightness slider (or
     // any other control that should pause the auto-hide timer). The seek bar
     // has its own `dragging` flag for the same purpose.
@@ -516,6 +524,7 @@ fun PlayerScreen(
     gestures.controlsVisible = controlsVisible
     gestures.positionMs = position
     gestures.durationMs = duration
+    gestures.densityDpi = context.resources.displayMetrics.densityDpi
 
     val doubleTapSlopPx = with(LocalDensity.current) {
         PlayerConfig.DoubleTapSlopDp.dp.toPx()
@@ -717,6 +726,9 @@ fun PlayerScreen(
                     var scrubbing = false
                     var didScrub = false
                     var panAxisLocked = false
+                    var twoFingerSeen = false
+                    var scrubAnchorMs = 0L
+                    var scrubAnchorX = 0f
                     var lastScrubTarget = -1L
                     var lastScrubAt = 0L
                     // Which axis the swipe committed on. Vertical = volume,
@@ -779,11 +791,6 @@ fun PlayerScreen(
                         seekDurationMs > 0L &&
                         !osdHits.contains(first.position) &&
                         !tapSwipeArmed
-                    val seekAnchorFraction = if (seekDurationMs > 0L) {
-                        (gestures.positionMs.toFloat() / seekDurationMs).coerceIn(0f, 1f)
-                    } else {
-                        0f
-                    }
 
                     // Tap-and-hold fires the long-press action (toggle zoom by
                     // default). Cancelled if the finger moves past slop or a
@@ -863,9 +870,8 @@ fun PlayerScreen(
                         if (!scrubbing) return
                         scrubbing = false
                         didScrub = true
-                        val target = (dragValue * seekDurationMs)
-                            .toLong()
-                            .coerceIn(0L, seekDurationMs)
+                        scrubOverlay = false
+                        val target = scrubTargetMs.coerceIn(0L, seekDurationMs)
                         c?.seekInCurrentItem(target)
                         position = target
                         connection.seekedTo(target)
@@ -873,15 +879,33 @@ fun PlayerScreen(
                         trace.note("scrub=$target")
                     }
 
+                    // A second finger means this is a brightness/pinch gesture.
+                    // Put the playhead back where the slide started.
+                    fun cancelScrub() {
+                        if (!scrubbing) return
+                        scrubbing = false
+                        didScrub = false
+                        scrubOverlay = false
+                        dragging = false
+                        val restore = scrubAnchorMs.coerceIn(0L, seekDurationMs)
+                        c?.seekInCurrentItem(restore)
+                        position = restore
+                        trace.note("scrubCancelled")
+                    }
+
                     fun trackScrub(atX: Float) {
-                        val fraction = controlsSeekFraction(
-                            seekAnchorFraction,
-                            atX - first.position.x,
-                            w,
+                        val target = controlsSeekTargetMs(
+                            scrubAnchorMs,
+                            atX - scrubAnchorX,
+                            gestures.densityDpi,
+                            seekDurationMs,
                         )
-                        dragValue = fraction
+                        val delta = target - scrubAnchorMs
+                        scrubTargetMs = target
+                        scrubDeltaMs = delta
+                        scrubOverlay = true
+                        dragValue = target.toFloat() / seekDurationMs
                         dragging = true
-                        val target = (fraction * seekDurationMs).toLong()
                         val t = SystemClock.uptimeMillis()
                         if (target != lastScrubTarget &&
                             (lastScrubTarget < 0L ||
@@ -922,7 +946,11 @@ fun PlayerScreen(
                                 swipingSpeed = false
                                 interacting = false
                             }
-                            if (scrubbing) commitScrub()
+                            // Brightness (and pinch) own the gesture. A slide
+                            // that already started on the first finger is
+                            // undone, and the remaining finger must not seek.
+                            twoFingerSeen = true
+                            if (scrubbing) cancelScrub()
                         }
 
                         if (count >= 2) {
@@ -1232,16 +1260,22 @@ fun PlayerScreen(
                                         panStep(dx, dy)
                                         velocity.addPosition(now, p)
                                         trace.sample(now, 1, p, zoom, panX, panY)
-                                    } else if (seekMode &&
+                                    } else if (seekMode && !twoFingerSeen &&
                                         abs(totDx) >= slop && abs(totDx) > abs(totDy)
                                     ) {
                                         scrubbing = true
                                         significantMove = true
                                         longPressJob?.cancel()
                                         trace.type = "scrub"
+                                        // Anchor at the moment the slide is
+                                        // recognized, so the pre-slop travel
+                                        // is not part of the seek.
+                                        scrubAnchorMs = gestures.positionMs
+                                            .coerceIn(0L, seekDurationMs)
+                                        scrubAnchorX = p.x
                                         trackScrub(p.x)
                                         trace.sample(now, 1, p, zoom, panX, panY)
-                                    } else if (seekMode &&
+                                    } else if (seekMode && !twoFingerSeen &&
                                         abs(totDy) >= slop && abs(totDy) >= abs(totDx)
                                     ) {
                                         panAxisLocked = true
@@ -1498,6 +1532,32 @@ fun PlayerScreen(
             },
             update = { view -> view.player = c }
         )
+
+        // Seek-slide readout, center screen, only while the finger is down.
+        // Top line is where the slide lands; the smaller bracketed line is
+        // how far this slide has moved. Same two-line shape as MX Player.
+        if (scrubOverlay && !inPip && !showTrim) {
+            val seekShadow = TextStyle(
+                shadow = Shadow(color = Color.Black, blurRadius = 8f),
+            )
+            Column(
+                modifier = Modifier.align(Alignment.Center),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(
+                    formatElapsed(scrubTargetMs),
+                    color = Color.White,
+                    fontSize = 28.sp,
+                    style = seekShadow,
+                )
+                Text(
+                    formatSeekDelta(scrubDeltaMs),
+                    color = Color.White,
+                    fontSize = 18.sp,
+                    style = seekShadow,
+                )
+            }
+        }
 
         // Gesture-brightness feedback: transient level pill, center screen.
         // (The OSD brightness slider row only exists while the controls are
@@ -2171,21 +2231,44 @@ private class GestureDispatch {
     var controlsVisible: Boolean = true
     var positionMs: Long = 0L
     var durationMs: Long = 0L
+    var densityDpi: Int = 440
 }
 
 /**
- * Fraction of the video a controls-visible horizontal slide lands on.
- * [dxPx] is travel from the finger-down x; positive seeks forward.
- * [sweepFraction] of [widthPx] sweeps the whole duration.
+ * Where a controls-visible horizontal slide lands, in milliseconds.
+ * [dxPx] is travel since the slide was recognized; positive seeks forward.
+ * Matches MX Player: `dx / (densityDpi * 39.3701) * secPerCm * 100000`,
+ * which is seconds-per-centimeter of finger travel and does not depend on
+ * how long the file is. Default [secPerCm] is 10.
  */
-private fun controlsSeekFraction(
-    startFraction: Float,
+private fun controlsSeekTargetMs(
+    anchorMs: Long,
     dxPx: Float,
-    widthPx: Float,
-    sweepFraction: Float = PlayerConfig.ControlsSeekSweepFraction,
-): Float {
-    if (widthPx <= 0f || sweepFraction <= 0f) return startFraction.coerceIn(0f, 1f)
-    return (startFraction + dxPx / (widthPx * sweepFraction)).coerceIn(0f, 1f)
+    densityDpi: Int,
+    durationMs: Long,
+    secPerCm: Float = PlayerConfig.ControlsSeekSecPerCm,
+): Long {
+    if (densityDpi <= 0 || durationMs <= 0L) {
+        return anchorMs.coerceIn(0L, durationMs.coerceAtLeast(0L))
+    }
+    val deltaMs = (dxPx / (densityDpi * 39.3701)) * secPerCm * 100000.0
+    return (anchorMs + deltaMs.toLong()).coerceIn(0L, durationMs)
+}
+
+/** `MM:SS` or `H:MM:SS`, the same shape as Android's elapsed-time clock. */
+private fun formatElapsed(ms: Long): String {
+    val total = abs(ms) / 1000
+    val h = total / 3600
+    val m = (total % 3600) / 60
+    val s = total % 60
+    return if (h > 0) "%d:%02d:%02d".format(h, m, s)
+    else "%02d:%02d".format(m, s)
+}
+
+/** Signed seek delta in brackets, e.g. `[+00:31]` or `[-01:02]`. */
+private fun formatSeekDelta(deltaMs: Long): String {
+    val sign = if (deltaMs >= 0) "+" else "-"
+    return "[$sign${formatElapsed(deltaMs)}]"
 }
 
 /**

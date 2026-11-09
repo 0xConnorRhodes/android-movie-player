@@ -100,13 +100,14 @@ object PlayerConfig {
 
     /**
      * While the on-screen controls are visible, a single-finger horizontal
-     * slide scrubs the video. This fraction of the screen width sweeps the
-     * whole duration (1 = a full-width slide seeks by the entire file, the
-     * same mapping as dragging the seek bar). The slide owns the gesture, so
-     * it does not also pan a zoomed picture. Controls hidden: horizontal
+     * slide scrubs the video at this many seconds per centimeter of finger
+     * travel (MX Player's default `drag_seek_speed`). It does not scale with
+     * the length of the file, so a long movie stays finely adjustable. The
+     * slide owns the gesture: it does not also pan a zoomed picture, and a
+     * two-finger gesture (brightness) cancels it. Controls hidden: horizontal
      * movement pans when zoomed and never seeks.
      */
-    const val ControlsSeekSweepFraction = 1f
+    const val ControlsSeekSecPerCm = 10f
 
     /** Minimum gap between player seeks while a controls-visible slide is
      * tracking, so a 120Hz drag doesn't seek every frame. A jump of at

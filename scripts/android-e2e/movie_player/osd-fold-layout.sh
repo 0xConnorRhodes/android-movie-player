@@ -31,6 +31,18 @@ if [ -z "$STATE" ]; then
     exit 0
 fi
 
+tap_exact() { local c; c=$(node_exact "$1") && adb_e shell input tap $c; }
+scroll_and_tap() { # TEXT MAX_SWIPES
+    local text="$1" max="$2" i
+    for i in $(seq 1 "$max"); do
+        if e2e_text_on_screen "$text"; then tap_exact "$text"; return 0; fi
+        adb_e shell input swipe 540 1800 540 600 400
+        sleep 1
+    done
+    e2e_text_on_screen "$text" && { tap_exact "$text"; return 0; }
+    return 1
+}
+
 wm_size() { adb_e shell wm size | tr -dc '0-9x'; }
 
 # Folded devices: plain screencap grabs a stale display-0 buffer — capture
@@ -134,6 +146,7 @@ if ! adb_e shell "ls $VID" >/dev/null 2>&1; then
     adb_e push "$ASSET" "$VID" >/dev/null
 fi
 
+adb_e shell "run-as $PKG rm shared_prefs/settings.xml" >/dev/null 2>&1 || true
 adb_e shell am force-stop "$PKG"
 e2e_launch "$PKG"
 e2e_tap_text "Got it" 2>/dev/null || true   # first-run immersive tutorial
@@ -147,6 +160,14 @@ if ! e2e_text_on_screen "e2e-testsrc.mp4"; then
         e2e_tap_text "Add folder"
         sleep 2
         e2e_wait_text "USE THIS FOLDER" 20
+        if ! e2e_text_on_screen "e2e-testsrc.mp4"; then
+            sleep 2
+            scroll_and_tap "sync" 5
+            sleep 1.5
+            scroll_and_tap "vids" 5
+            sleep 1.5
+            e2e_wait_text "e2e-testsrc.mp4" 15
+        fi
         e2e_tap_text "USE THIS FOLDER"
         e2e_wait_text "ALLOW" 10
         e2e_tap_text "ALLOW"

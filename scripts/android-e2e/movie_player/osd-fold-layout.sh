@@ -45,6 +45,27 @@ scroll_and_tap() { # TEXT MAX_SWIPES
 
 wm_size() { adb_e shell wm size | tr -dc '0-9x'; }
 
+# Center of a content-desc node within ALREADY-CAPTURED xml — no re-dump,
+# so a tap can be aimed without racing the OSD auto-hide timer.
+center_from() { # XML CONTENT_DESC -> "x y" ("" if absent)
+    printf '%s' "$1" | E2E_TARGET="$2" python3 -c '
+import os, re, sys
+xml = sys.stdin.read()
+target = os.environ["E2E_TARGET"]
+for node in re.finditer(r"<node [^>]*>", xml):
+    tag = node.group(0)
+    dm = re.search(r"content-desc=\"([^\"]*)\"", tag)
+    if not dm or dm.group(1) != target:
+        continue
+    bm = re.search(r"bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]\"", tag)
+    if not bm:
+        continue
+    x1, y1, x2, y2 = map(int, bm.groups())
+    print((x1 + x2) // 2, (y1 + y2) // 2)
+    sys.exit(0)
+'
+}
+
 # Folded devices: plain screencap grabs a stale display-0 buffer — capture
 # every display and keep the one matching wm size (podcasts'
 # 30-fold-queue-icon.sh pattern).
@@ -83,30 +104,41 @@ PY
 }
 
 # Pause playback if the pause icon is up, and make sure the OSD is on
-# screen. Playback must be paused before dumping: the ticking seek bar
+# screen. Every decision reads ONE dump: a dump-then-re-dump chain races
+# the auto-hide timer (dump sees Pause, the coord dump finds the OSD
+# hidden). Playback must be paused before dumping: the ticking seek bar
 # keeps uiautomator from reaching idle.
 settle_osd_paused() {
-    local i play
-    for i in 1 2 3 4 5 6; do
-        play=$(e2e_dump | grep -oE 'content-desc="(Play|Pause)"' | head -1 | cut -d'"' -f2)
-        if [ "$play" = "Pause" ]; then
-            e2e_tap_text "Pause" || true
-            sleep 1
+    local i xml play back c
+    for i in 1 2 3 4 5 6 7 8; do
+        xml=$(e2e_dump) || { adb_e shell input tap 540 1150; sleep 1.5; continue; }
+        back=$(printf '%s' "$xml" | grep -c 'content-desc="Back 30s"')
+        play=$(printf '%s' "$xml" | grep -oE 'content-desc="(Play|Pause)"' | head -1 | cut -d'"' -f2)
+        if [ "$back" = "0" ]; then
+            adb_e shell input tap "$(wm_size | cut -dx -f1 | awk '{print int($1/2)}')" 1150
+            sleep 1.5
             continue
         fi
-        if e2e_text_on_screen "Back 30s"; then return 0; fi
-        adb_e shell input tap "$(wm_size | cut -dx -f1 | awk '{print int($1/2)}')" 1150
-        sleep 1
+        if [ "$play" = "Pause" ]; then
+            c=$(center_from "$xml" "Pause")
+            [ -n "$c" ] && adb_e shell input tap $c
+            sleep 0.7
+            continue   # next iteration verifies Play desc + Back 30s
+        fi
+        if [ "$play" = "Play" ]; then return 0; fi
     done
-    e2e_text_on_screen "Back 30s"
+    mkdir -p "$E2E_OUT"
+    printf '%s' "$xml" > "$E2E_OUT/settle-fail-dump.xml" 2>/dev/null || true
+    return 1
 }
 
 # Row structure of the OSD from one uiautomator dump. MODE=stacked: Back 30s
 # entirely above Lock (two rows). MODE=oneway: Back 30s and Lock share a
 # vertical band (one row). Prints the observed bands for the run log.
 osd_rows() { # MODE LABEL
-    local mode="$1" label="$2" out
-    out=$(e2e_dump | OSD_MODE="$mode" python3 -c '
+    local mode="$1" label="$2" xml out
+    xml=$(e2e_dump) || { echo "e2e: FAIL — $label: dump failed"; exit 1; }
+    out=$(printf '%s' "$xml" | OSD_MODE="$mode" python3 -c '
 import os, re, sys
 xml = sys.stdin.read()
 mode = os.environ["OSD_MODE"]
@@ -134,7 +166,12 @@ else:
     sys.exit(f"bad mode: {mode}")
 print(f"Back 30s y={back} Lock y={lock} Fwd 30s y={fwd} -> {'ok' if ok else 'WRONG'}")
 sys.exit(0 if ok else 1)
-') || { echo "e2e: FAIL — $label: expected $mode OSD rows"; exit 1; }
+') || {
+        mkdir -p "$E2E_OUT"
+        printf '%s' "$xml" > "$E2E_OUT/osd-rows-fail-dump.xml" 2>/dev/null || true
+        echo "e2e: FAIL — $label: expected $mode OSD rows"
+        exit 1
+    }
     note "$label: $out"
 }
 

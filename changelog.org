@@ -1,14 +1,3 @@
-* More breathing room between the playback line and the OSD buttons
-<2026-11-09 Mon>
-
-The seek bar draws its track centered in a 32dp touch box, leaving only
-~14dp of slack below the line before the transport/chrome buttons — on the
-unfolded OSD the buttons read as cramped against the playback line while
-the strip kept a full 12dp below them. The buttons container now pads 12dp
-down (the playback line rides up relative to it), mirroring the strip's
-existing bottom padding. Buttons stay anchored to the screen edge; both
-folded (stacked rows) and unfolded (single row) layouts get the same gap.
-
 * One OSD bar on wide screens instead of two stacked rows
 <2026-11-09 Mon>
 

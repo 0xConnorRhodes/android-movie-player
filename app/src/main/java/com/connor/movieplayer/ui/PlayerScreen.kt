@@ -1987,15 +1987,7 @@ fun PlayerScreen(
                         Icon(Icons.Filled.Forward30, contentDescription = "Forward 30s", tint = Color.White)
                     }
                 }
-                // The seek bar's 32dp hit box only leaves ~14dp below the
-                // drawn track, which read as cramped against the buttons.
-                // Pad the buttons down (the playback line rides up) to mirror
-                // the 12dp the column already keeps below the buttons.
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 12.dp)
-                ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
                     if (!osdSingleRow) {
                         Row(
                             modifier = Modifier

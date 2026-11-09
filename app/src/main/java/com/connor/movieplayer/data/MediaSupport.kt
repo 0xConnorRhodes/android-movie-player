@@ -1,5 +1,6 @@
 package com.connor.movieplayer.data
 
+import android.content.ContentResolver
 import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
@@ -31,7 +32,9 @@ object MediaSupport {
 
 sealed class BrowseItem {
     abstract val name: String
-    data class Dir(override val name: String) : BrowseItem()
+
+    /** [isEmpty] = no visible children (subfolders or media) — grays the row. */
+    data class Dir(override val name: String, val isEmpty: Boolean) : BrowseItem()
     data class Media(
         override val name: String,
         val uri: String,
@@ -63,7 +66,7 @@ object FolderListing {
         val parent = folderDocumentId(folder.uri) ?: return emptyList()
         val childrenUri =
             DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parent)
-        val dirs = ArrayList<BrowseItem.Dir>()
+        val pendingDirs = ArrayList<Pair<String, String>>() // name to document id
         val files = ArrayList<BrowseItem.Media>()
         runCatching {
             resolver.query(childrenUri, PROJECTION, null, null, null)
@@ -79,7 +82,7 @@ object FolderListing {
                 if (name.startsWith(".")) continue
                 val mime = c.getString(iMime)
                 if (mime == DocumentsContract.Document.MIME_TYPE_DIR) {
-                    dirs += BrowseItem.Dir(name)
+                    pendingDirs += name to id
                 } else if (MediaSupport.isMedia(name)) {
                     files += BrowseItem.Media(
                         name = name,
@@ -91,8 +94,41 @@ object FolderListing {
                 }
             }
         }
+        // One extra projected query per subfolder (early-exit at the first
+        // visible child) so the list can gray out empty folders. Same single
+        // query discipline as the parent listing — never DocumentFile probes.
+        val dirs = pendingDirs.map { (name, id) ->
+            BrowseItem.Dir(name, isEmpty = !hasVisibleChildren(resolver, treeUri, id))
+        }
         return dirs.sortedBy { it.name.lowercase() } +
             files.sortedBy { it.name.lowercase() }
+    }
+
+    /**
+     * True if [parentDocId] has at least one visible child (a subfolder or a
+     * supported media file). Stops at the first hit, so a non-empty folder
+     * usually costs one round-trip.
+     */
+    private fun hasVisibleChildren(
+        resolver: ContentResolver,
+        treeUri: Uri,
+        parentDocId: String,
+    ): Boolean {
+        val childrenUri =
+            DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parentDocId)
+        runCatching {
+            resolver.query(childrenUri, CHILD_PROJECTION, null, null, null)
+        }.getOrNull()?.use { c ->
+            val iName = c.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+            val iMime = c.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_MIME_TYPE)
+            while (c.moveToNext()) {
+                val name = c.getString(iName) ?: continue
+                if (name.startsWith(".")) continue
+                if (c.getString(iMime) == DocumentsContract.Document.MIME_TYPE_DIR) return true
+                if (MediaSupport.isMedia(name)) return true
+            }
+        }
+        return false
     }
 
     /**
@@ -173,5 +209,11 @@ object FolderListing {
         DocumentsContract.Document.COLUMN_MIME_TYPE,
         DocumentsContract.Document.COLUMN_LAST_MODIFIED,
         DocumentsContract.Document.COLUMN_SIZE,
+    )
+
+    private val CHILD_PROJECTION = arrayOf(
+        DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+        DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+        DocumentsContract.Document.COLUMN_MIME_TYPE,
     )
 }

@@ -39,6 +39,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -130,6 +131,7 @@ fun FolderBrowser(
                             when (item) {
                                 is BrowseItem.Dir -> DirRow(
                                     name = item.name,
+                                    isEmpty = item.isEmpty,
                                     onClick = { onOpenSubfolder(item.name) },
                                     onLongClick = { pendingDelete = item.name },
                                 )
@@ -235,6 +237,7 @@ private fun FolderHeader(
 @Composable
 private fun DirRow(
     name: String,
+    isEmpty: Boolean,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
 ) {
@@ -248,12 +251,21 @@ private fun DirRow(
         Icon(
             Icons.Filled.Folder,
             contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
+            tint = if (isEmpty) {
+                MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
+            } else {
+                MaterialTheme.colorScheme.primary
+            },
             modifier = Modifier.size(40.dp),
         )
         Text(
             text = name,
             style = MaterialTheme.typography.bodyLarge,
+            color = if (isEmpty) {
+                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.62f)
+            } else {
+                Color.Unspecified
+            },
             modifier = Modifier.padding(start = 12.dp),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,

@@ -1,3 +1,20 @@
+* Empty folders are grayed out in the Folders list
+<2026-11-09 Mon>
+
+An empty subfolder used to look identical to one holding videos. The Folders
+list now dims empty ones: folder icon at 50% alpha, name at 62%. They stay
+tappable — opening one still shows the normal "No media files in this folder"
+state. Emptiness = no visible children (subfolders or media), so a grayed row
+always opens to the empty state.
+
+Cost: one extra projected child query per subfolder, early-exiting at the
+first visible child — same single-query discipline as the listing itself,
+no DocumentFile probes.
+
+- e2e: new =empty-folder-gray.sh= — seeds an empty and a non-empty subfolder,
+  screenshots the list (portrait + unfolded), and taps the empty folder to
+  prove it opens.
+
 * Seek slide is finer, shows how far you moved, and loses to brightness
 <2026-11-08 Sun>
 

@@ -31,6 +31,19 @@ if [ -z "$STATE" ]; then
     exit 0
 fi
 
+node_exact() { # EXACT_TEXT — prints "x y"
+    e2e_dump | E2E_TARGET="$1" python3 -c '
+import os, re, sys
+xml = sys.stdin.read(); target = os.environ["E2E_TARGET"]
+for node in re.finditer(r"<node [^>]*>", xml):
+    tag = node.group(0)
+    tm = re.search(r"text=\"([^\"]*)\"", tag); dm = re.search(r"content-desc=\"([^\"]*)\"", tag)
+    if target not in (tm and tm.group(1), dm and dm.group(1)): continue
+    bm = re.search(r"bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]\"", tag)
+    if not bm: continue
+    x1,y1,x2,y2 = map(int, bm.groups()); print((x1+x2)//2,(y1+y2)//2); sys.exit(0)
+sys.exit(1)'
+}
 tap_exact() { local c; c=$(node_exact "$1") && adb_e shell input tap $c; }
 scroll_and_tap() { # TEXT MAX_SWIPES
     local text="$1" max="$2" i

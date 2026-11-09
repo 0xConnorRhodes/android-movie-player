@@ -58,8 +58,9 @@ scroll_and_tap() { # TEXT MAX_SWIPES
 
 wm_size() { adb_e shell wm size | tr -dc '0-9x'; }
 
-# Center of a content-desc node within ALREADY-CAPTURED xml — no re-dump,
-# so a tap can be aimed without racing the OSD auto-hide timer.
+# Center of a node with CONTENT_DESC as text or content-desc within
+# ALREADY-CAPTURED xml — no re-dump, so a tap can be aimed without racing
+# the OSD auto-hide timer.
 center_from() { # XML CONTENT_DESC -> "x y" ("" if absent)
     printf '%s' "$1" | E2E_TARGET="$2" python3 -c '
 import os, re, sys
@@ -67,8 +68,9 @@ xml = sys.stdin.read()
 target = os.environ["E2E_TARGET"]
 for node in re.finditer(r"<node [^>]*>", xml):
     tag = node.group(0)
+    tm = re.search(r"text=\"([^\"]*)\"", tag)
     dm = re.search(r"content-desc=\"([^\"]*)\"", tag)
-    if not dm or dm.group(1) != target:
+    if target not in (tm and tm.group(1), dm and dm.group(1)):
         continue
     bm = re.search(r"bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]\"", tag)
     if not bm:
@@ -125,6 +127,12 @@ settle_osd_paused() {
     local i xml play back c
     for i in 1 2 3 4 5 6 7 8; do
         xml=$(e2e_dump) || { adb_e shell input tap 540 1150; sleep 1.5; continue; }
+        if printf '%s' "$xml" | grep -q 'text="Got it"'; then
+            c=$(center_from "$xml" "Got it")   # first-run immersive tutorial
+            [ -n "$c" ] && adb_e shell input tap $c
+            sleep 1.5
+            continue
+        fi
         back=$(printf '%s' "$xml" | grep -c 'content-desc="Back 30s"')
         play=$(printf '%s' "$xml" | grep -oE 'content-desc="(Play|Pause)"' | head -1 | cut -d'"' -f2)
         if [ "$back" = "0" ]; then

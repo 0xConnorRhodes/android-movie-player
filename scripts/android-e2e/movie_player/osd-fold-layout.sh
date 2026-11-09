@@ -164,7 +164,7 @@ elif mode == "oneway":
     ok = back[0] < lock[1] and lock[0] < back[1]
 else:
     sys.exit(f"bad mode: {mode}")
-print(f"Back 30s y={back} Lock y={lock} Fwd 30s y={fwd} -> {'ok' if ok else 'WRONG'}")
+print("Back 30s y=%s Lock y=%s Fwd 30s y=%s -> %s" % (back, lock, fwd, "ok" if ok else "WRONG"))
 sys.exit(0 if ok else 1)
 ') || {
         mkdir -p "$E2E_OUT"

@@ -510,6 +510,12 @@ fun PlayerScreen(
     val gestureMap by appSettings.gestureMapState
     val gestures = remember { GestureDispatch() }
     LaunchedEffect(gestureMap) { gestures.map = gestureMap }
+    // Plain fields, refreshed every composition. The pointerInput coroutine
+    // must not read these snapshots directly — they go stale for the life of
+    // the coroutine (same trap as [OsdHitRects]).
+    gestures.controlsVisible = controlsVisible
+    gestures.positionMs = position
+    gestures.durationMs = duration
 
     val doubleTapSlopPx = with(LocalDensity.current) {
         PlayerConfig.DoubleTapSlopDp.dp.toPx()
@@ -570,7 +576,13 @@ fun PlayerScreen(
     ) {
         when (action) {
             PlayerAction.NONE -> {}
-            PlayerAction.TOGGLE_CONTROLS -> controlsVisible = !controlsVisible
+            PlayerAction.TOGGLE_CONTROLS -> {
+                controlsVisible = !controlsVisible
+                // The gesture coroutine reads the holder, not the snapshot —
+                // a write from in here would otherwise stay invisible to the
+                // rest of this (and the next) gesture.
+                gestures.controlsVisible = controlsVisible
+            }
             PlayerAction.TOGGLE_ZOOM -> toggleZoomAt(pos, w, h, center)
             PlayerAction.TOGGLE_PLAY_PAUSE -> c?.togglePlayPause()
             PlayerAction.SEEK_BACK -> c?.seekBack()
@@ -697,6 +709,16 @@ fun PlayerScreen(
                     // (volume) or horizontal (speed) past slop (see the
                     // single-finger branch).
                     var tapSwipeActive = false
+                    // Controls-visible horizontal scrub. [scrubbing] is the
+                    // in-flight latch; [didScrub] stays set after commit so
+                    // lift can tell a scrub from a pan. [panAxisLocked] is the
+                    // vertical sibling: once the slide is vertical, it pans
+                    // (when zoomed) and never switches into a scrub.
+                    var scrubbing = false
+                    var didScrub = false
+                    var panAxisLocked = false
+                    var lastScrubTarget = -1L
+                    var lastScrubAt = 0L
                     // Which axis the swipe committed on. Vertical = volume,
                     // horizontal = speed; picked once at commit and never
                     // switched mid-gesture.
@@ -747,6 +769,22 @@ fun PlayerScreen(
                         (first.position - gestures.lastTapPos).getDistance() <=
                             doubleTapSlopPx
 
+                    // Captured at down so a controls auto-hide or a position
+                    // tick mid-slide can't reclassify the gesture. A preceding
+                    // tap keeps the tap-swipe (speed/volume) path — seeking
+                    // here would steal it during the slop gap, before the
+                    // tap-swipe's own slop commits.
+                    val seekDurationMs = gestures.durationMs
+                    val seekMode = gestures.controlsVisible &&
+                        seekDurationMs > 0L &&
+                        !osdHits.contains(first.position) &&
+                        !tapSwipeArmed
+                    val seekAnchorFraction = if (seekDurationMs > 0L) {
+                        (gestures.positionMs.toFloat() / seekDurationMs).coerceIn(0f, 1f)
+                    } else {
+                        0f
+                    }
+
                     // Tap-and-hold fires the long-press action (toggle zoom by
                     // default). Cancelled if the finger moves past slop or a
                     // second finger joins. A press that could still be the
@@ -761,7 +799,7 @@ fun PlayerScreen(
                             if (!significantMove && maxPointers < 2) {
                                 // Don't fire from a hold that lands on the OSD
                                 // chrome — only holds on the video act.
-                                if (controlsVisible && osdHits.contains(first.position)) {
+                                if (gestures.controlsVisible && osdHits.contains(first.position)) {
                                     return@launch
                                 }
                                 longPressFired = true
@@ -808,6 +846,56 @@ fun PlayerScreen(
                             gestures.map[PlayerGesture.TAP_SWIPE_LEFT] ==
                                 PlayerAction.SPEED_DOWN
 
+                    // Single-finger pan step. [dx]/[dy] are added to the
+                    // current pan; pass the total travel on the frame an
+                    // axis first locks (nothing has been applied yet) and
+                    // the per-frame delta after that.
+                    fun panStep(dx: Float, dy: Float) {
+                        if (zoom <= 1f || deadZone) return
+                        singleFingerPanned = true
+                        val maxX = (zoom - 1f) * w / 2f
+                        val maxY = (zoom - 1f) * h / 2f
+                        panX = (panX + dx).coerceIn(-maxX, maxX)
+                        panY = (panY + dy).coerceIn(-maxY, maxY)
+                    }
+
+                    fun commitScrub() {
+                        if (!scrubbing) return
+                        scrubbing = false
+                        didScrub = true
+                        val target = (dragValue * seekDurationMs)
+                            .toLong()
+                            .coerceIn(0L, seekDurationMs)
+                        c?.seekInCurrentItem(target)
+                        position = target
+                        connection.seekedTo(target)
+                        dragging = false
+                        trace.note("scrub=$target")
+                    }
+
+                    fun trackScrub(atX: Float) {
+                        val fraction = controlsSeekFraction(
+                            seekAnchorFraction,
+                            atX - first.position.x,
+                            w,
+                        )
+                        dragValue = fraction
+                        dragging = true
+                        val target = (fraction * seekDurationMs).toLong()
+                        val t = SystemClock.uptimeMillis()
+                        if (target != lastScrubTarget &&
+                            (lastScrubTarget < 0L ||
+                                t - lastScrubAt >= PlayerConfig.ControlsSeekMinIntervalMs ||
+                                abs(target - lastScrubTarget) >=
+                                    PlayerConfig.ControlsSeekMinDeltaMs)
+                        ) {
+                            lastScrubTarget = target
+                            lastScrubAt = t
+                            c?.seekInCurrentItem(target)
+                        }
+                    }
+
+                    try {
                     do {
                         val event = awaitPointerEvent()
                         event.changes.forEach { ch ->
@@ -824,13 +912,17 @@ fun PlayerScreen(
                             longPressJob?.cancel()
                             // A second finger joining aborts any in-flight
                             // tap-swipe volume/speed tracking (the two-finger
-                            // classifier takes over below).
+                            // classifier takes over below). A scrub commits
+                            // where the finger is — the seek already moved
+                            // the picture — and the rest of the gesture is
+                            // pinch/pan.
                             if (tapSwipeActive) {
                                 tapSwipeActive = false
                                 swipingVolume = false
                                 swipingSpeed = false
                                 interacting = false
                             }
+                            if (scrubbing) commitScrub()
                         }
 
                         if (count >= 2) {
@@ -1123,29 +1215,63 @@ fun PlayerScreen(
                                 } else {
                                     val dx = p.x - singlePrev.x
                                     val dy = p.y - singlePrev.y
-                                    val moved = (p - singlePrev).getDistance()
-                                    // Movement past touch-slop turns this from a
-                                    // tap into a drag. When zoomed in, that drag
-                                    // pans the video; at 1x it's a no-op.
-                                    if (moved > viewConfiguration.touchSlop) {
+                                    val totDx = p.x - first.position.x
+                                    val totDy = p.y - first.position.y
+                                    val slop = viewConfiguration.touchSlop
+                                    // Controls visible: a horizontal slide
+                                    // scrubs and owns the gesture (no pan, no
+                                    // fling), even when zoomed. A vertical
+                                    // slide still pans. Controls hidden, or a
+                                    // finger that started on the chrome, or a
+                                    // tap-swipe that's still armed: pan
+                                    // immediately when zoomed, no-op at 1x.
+                                    if (scrubbing) {
+                                        trackScrub(p.x)
+                                        trace.sample(now, 1, p, zoom, panX, panY)
+                                    } else if (panAxisLocked) {
+                                        panStep(dx, dy)
+                                        velocity.addPosition(now, p)
+                                        trace.sample(now, 1, p, zoom, panX, panY)
+                                    } else if (seekMode &&
+                                        abs(totDx) >= slop && abs(totDx) > abs(totDy)
+                                    ) {
+                                        scrubbing = true
                                         significantMove = true
                                         longPressJob?.cancel()
+                                        trace.type = "scrub"
+                                        trackScrub(p.x)
+                                        trace.sample(now, 1, p, zoom, panX, panY)
+                                    } else if (seekMode &&
+                                        abs(totDy) >= slop && abs(totDy) >= abs(totDx)
+                                    ) {
+                                        panAxisLocked = true
+                                        significantMove = true
+                                        longPressJob?.cancel()
+                                        panStep(totDx, totDy)
+                                        velocity.addPosition(now, p)
+                                        trace.sample(now, 1, p, zoom, panX, panY)
+                                    } else if (!seekMode) {
+                                        val moved = (p - singlePrev).getDistance()
+                                        if (moved > slop) {
+                                            significantMove = true
+                                            longPressJob?.cancel()
+                                        }
+                                        panStep(dx, dy)
+                                        velocity.addPosition(now, p)
+                                        trace.sample(now, 1, p, zoom, panX, panY)
                                     }
-                                    if (zoom > 1f && !deadZone) {
-                                        singleFingerPanned = true
-                                        val maxX = (zoom - 1f) * w / 2f
-                                        val maxY = (zoom - 1f) * h / 2f
-                                        panX = (panX + dx).coerceIn(-maxX, maxX)
-                                        panY = (panY + dy).coerceIn(-maxY, maxY)
-                                    }
-                                    velocity.addPosition(now, p)
-                                    trace.sample(now, 1, p, zoom, panX, panY)
                                 }
                             }
                             singlePrev = p
                         }
                         prevCount = count
                     } while (event.changes.any { it.pressed })
+                    } finally {
+                        // Cancellation (pointerInput restart mid-slide) must
+                        // still release [dragging], or the position poller
+                        // stays frozen and the controls never auto-hide.
+                        if (scrubbing) commitScrub()
+                    }
 
                     longPressJob?.cancel()
                     twoFingerHoldJob?.cancel()
@@ -1158,6 +1284,17 @@ fun PlayerScreen(
                     trace.endZoom = zoom
                     trace.endPanX = panX
                     trace.endPanY = panY
+
+                    // A one-finger scrub owns the gesture: no fling, no tap.
+                    // A second finger already committed the seek and continues
+                    // as pinch/pan below.
+                    if (didScrub && maxPointers < 2 &&
+                        twoFingerMode == TwoFingerMode.UNDECIDED
+                    ) {
+                        trace.type = "scrub"
+                        telemetry.event("gesture", trace.toPayload())
+                        return@awaitEachGesture
+                    }
 
                     if (twoFingerMode == TwoFingerMode.SWIPE) {
                         // Gesture committed by HOLD as a vertical swipe. The
@@ -1307,7 +1444,7 @@ fun PlayerScreen(
                     // taps on the video itself run the mapped action. (The
                     // chrome rects are only meaningful while the controls are
                     // visible; they would otherwise be stale when hidden.)
-                    if (controlsVisible && osdHits.contains(first.position)) {
+                    if (gestures.controlsVisible && osdHits.contains(first.position)) {
                         controlsActivity++
                         return@awaitEachGesture
                     }
@@ -2029,6 +2166,26 @@ private class GestureDispatch {
     var pendingTap: Job? = null
     var lastTapUpAt = 0L
     var lastTapPos = Offset.Zero
+
+    /** Mirrors of snapshot state the gesture coroutine must see live. */
+    var controlsVisible: Boolean = true
+    var positionMs: Long = 0L
+    var durationMs: Long = 0L
+}
+
+/**
+ * Fraction of the video a controls-visible horizontal slide lands on.
+ * [dxPx] is travel from the finger-down x; positive seeks forward.
+ * [sweepFraction] of [widthPx] sweeps the whole duration.
+ */
+private fun controlsSeekFraction(
+    startFraction: Float,
+    dxPx: Float,
+    widthPx: Float,
+    sweepFraction: Float = PlayerConfig.ControlsSeekSweepFraction,
+): Float {
+    if (widthPx <= 0f || sweepFraction <= 0f) return startFraction.coerceIn(0f, 1f)
+    return (startFraction + dxPx / (widthPx * sweepFraction)).coerceIn(0f, 1f)
 }
 
 /**

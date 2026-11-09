@@ -1,3 +1,23 @@
+* Horizontal slide seeks while the controls are up, and still pans when they're hidden
+<2026-11-08 Sun>
+
+With the on-screen controls visible, a one-finger slide left or right scrubs
+the video: a full screen width sweeps the whole file (same mapping as dragging
+the seek bar; right = forward), the seek bar and time label track the finger,
+and the frame follows. The slide owns the gesture, so it does not also pan a
+zoomed picture. A vertical slide still pans when zoomed. Controls hidden: a
+horizontal slide pans when zoomed and does nothing at 1x, as before.
+
+A finger that starts on the OSD chrome is left to the chrome (the seek bar
+keeps its own fine scrub). A tap-then-swipe still adjusts speed or volume —
+that gesture stays armed through its own slop, so the new scrub can't steal
+it. Visibility, position, and duration are mirrored into a plain holder the
+gesture coroutine reads; snapshot reads inside =pointerInput= go stale.
+
+- e2e: new =osd-seek.sh= — right/left scrub while the controls are up (and
+  the controls stay up), vertical slide and controls-hidden slide do not
+  seek, and the same split holds after zooming in.
+
 * System manual rotate icon now appears over the player when auto-rotate is off
 <2026-11-07 Sat>
 

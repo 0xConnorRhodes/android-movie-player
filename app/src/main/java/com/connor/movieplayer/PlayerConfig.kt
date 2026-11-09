@@ -97,4 +97,23 @@ object PlayerConfig {
      * width of the cover screen, so a full-width sweep there would need a
      * thumb-numbing drag — halve it instead. */
     const val SpeedSwipeWideSweepFraction = 0.5f
+
+    /**
+     * While the on-screen controls are visible, a single-finger horizontal
+     * slide scrubs the video. This fraction of the screen width sweeps the
+     * whole duration (1 = a full-width slide seeks by the entire file, the
+     * same mapping as dragging the seek bar). The slide owns the gesture, so
+     * it does not also pan a zoomed picture. Controls hidden: horizontal
+     * movement pans when zoomed and never seeks.
+     */
+    const val ControlsSeekSweepFraction = 1f
+
+    /** Minimum gap between player seeks while a controls-visible slide is
+     * tracking, so a 120Hz drag doesn't seek every frame. A jump of at
+     * least [ControlsSeekMinDeltaMs] seeks immediately anyway. */
+    const val ControlsSeekMinIntervalMs = 50L
+
+    /** Media-time change that forces a seek during a slide even inside
+     * [ControlsSeekMinIntervalMs], so a fast flick still moves the frame. */
+    const val ControlsSeekMinDeltaMs = 400L
 }

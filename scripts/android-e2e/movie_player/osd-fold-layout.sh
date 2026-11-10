@@ -206,15 +206,17 @@ scrub_overlay() { # LABEL SCREENSHOT_NAME
     dim=$(wm_size); w=${dim%%x*}; h=${dim##*x}
     x0=$((w / 5)); x1=$((x0 + w / 2)); y=$((h * 42 / 100))
     sleep 0.7
-    adb_e shell input swipe "$x0" "$y" "$x1" "$y" 5000 &
+    adb_e shell input swipe "$x0" "$y" "$x1" "$y" 8000 &
     pid=$!
     sleep 1.4
+    # Screenshot FIRST: screencap beats the multi-second uiautomator dump,
+    # and both must land while the finger is still down (hence the long slide).
+    e2e_screenshot_matching_display "$name"
     if ! e2e_dump | grep -qE '[+][0-9]+(m[0-9]+)?s'; then
         wait $pid
         echo "e2e: FAIL — $label: no delta overlay during scrub"
         exit 1
     fi
-    e2e_screenshot_matching_display "$name"
     wait $pid
     sleep 0.5
     if e2e_dump | grep -qE '[+-][0-9]+(m[0-9]+)?s'; then

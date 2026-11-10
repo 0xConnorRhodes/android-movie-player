@@ -90,7 +90,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.util.VelocityTracker
@@ -107,7 +106,6 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -1541,30 +1539,19 @@ fun PlayerScreen(
             update = { view -> view.player = c }
         )
 
-        // Seek-slide readout, center screen, only while the finger is down.
-        // Top line is where the slide lands; the smaller bracketed line is
-        // how far this slide has moved. Same two-line shape as MX Player.
+        // Seek-slide readout, center screen, only while the finger is down:
+        // the signed delta on the same translucent pill the volume HUD uses.
         if (scrubOverlay && !inPip && !showTrim) {
-            val seekShadow = TextStyle(
-                shadow = Shadow(color = Color.Black, blurRadius = 8f),
+            Text(
+                formatSeekDelta(scrubDeltaMs),
+                color = Color.White,
+                fontSize = 28.sp,
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .clip(RoundedCornerShape(50))
+                    .background(Color(0x88000000))
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
             )
-            Column(
-                modifier = Modifier.align(Alignment.Center),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Text(
-                    formatElapsed(scrubTargetMs),
-                    color = Color.White,
-                    fontSize = 28.sp,
-                    style = seekShadow,
-                )
-                Text(
-                    formatSeekDelta(scrubDeltaMs),
-                    color = Color.White,
-                    fontSize = 18.sp,
-                    style = seekShadow,
-                )
-            }
         }
 
         // Gesture-brightness feedback: transient level pill, center screen.
@@ -2286,20 +2273,13 @@ private fun controlsSeekTargetMs(
     return (anchorMs + deltaMs.toLong()).coerceIn(0L, durationMs)
 }
 
-/** `MM:SS` or `H:MM:SS`, the same shape as Android's elapsed-time clock. */
-private fun formatElapsed(ms: Long): String {
-    val total = abs(ms) / 1000
-    val h = total / 3600
-    val m = (total % 3600) / 60
-    val s = total % 60
-    return if (h > 0) "%d:%02d:%02d".format(h, m, s)
-    else "%02d:%02d".format(m, s)
-}
-
-/** Signed seek delta in brackets, e.g. `[+00:31]` or `[-01:02]`. */
+/** Signed seek delta, e.g. `+5s`, `-10s`, or `+2m14s`. */
 private fun formatSeekDelta(deltaMs: Long): String {
     val sign = if (deltaMs >= 0) "+" else "-"
-    return "[$sign${formatElapsed(deltaMs)}]"
+    val total = abs(deltaMs) / 1000
+    val m = total / 60
+    val s = total % 60
+    return if (m > 0) "$sign${m}m${s}s" else "$sign${s}s"
 }
 
 /**

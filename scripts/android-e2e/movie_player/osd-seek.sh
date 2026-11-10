@@ -222,12 +222,12 @@ park
 # --- 1. controls up: slide right seeks forward, overlay while down ---
 P0=$(pos_ms) || fail "no position before right slide"
 sleep 0.7
-adb_e shell input swipe "$X0" "$SLIDE_Y" "$X1" "$SLIDE_Y" 5000 &
+adb_e shell input swipe "$X0" "$SLIDE_Y" "$X1" "$SLIDE_Y" 6500 &
 SLIDE_PID=$!
 sleep 1.4
+e2e_screenshot 02-seek-overlay   # mid-slide: screencap before the slow dump
 e2e_dump | grep -qE '[+][0-9]+(m[0-9]+)?s' \
     || { wait $SLIDE_PID; fail "no signed delta overlay during the slide"; }
-e2e_screenshot 02-seek-overlay
 wait $SLIDE_PID
 sleep 0.5
 e2e_dump | grep -qE '[+-][0-9]+(m[0-9]+)?s' \

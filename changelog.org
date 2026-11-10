@@ -1,3 +1,23 @@
+* Scrub overlay: delta-only pill
+<2026-11-10 Tue>
+
+The seek-slide overlay used to show two lines: the landing time in large
+text and the signed delta in smaller bracketed text underneath. The
+landing time is gone; the delta is now the sole readout, sized 28sp (the
+old primary's size) and rendered without brackets — `+5s`, `-10s`,
+`+2m14s` (minutes appear once a slide exceeds 60s). It sits on the same
+translucent pill the volume HUD uses (=RoundedCornerShape(50) +
+0x88000000 + padding), so it stays readable over bright video; the old
+text shadow is dropped since the pill does that job.
+
+- e2e: osd-seek.sh asserts the new text shape (`[+-]N...s` present during
+  the slide, gone after lift) and screenshots the overlay mid-slide;
+  osd-fold-layout.sh gained a scrub-overlay leg that screenshots it in
+  both fold states (the overlay only exists while the finger is down, so
+  the screenshot now runs before the multi-second uiautomator dump).
+  Verified visually on the Pixel 9 Pro Fold AVD: pill renders over the
+  bright color bars folded (1080x2424) and unfolded (2076x2152).
+
 * OSD bottom bar: ~30dp gaps above and below the buttons
 <2026-11-09 Mon>
 

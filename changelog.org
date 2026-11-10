@@ -559,10 +559,11 @@ the right model for movies.
 Full write-up:
 =$home_repo/$home_repo/apps/android/learnings/progress-sync-one-direction.md=.
 
-* Progress not syncing to Jellyfin: duplicate couch docs from un-gated transition pushes
+* Duplicate couch docs from un-gated transition pushes
 <2026-09-18 Thu>
 
-Videos showed progress in the app but Jellyfin never got it. v73
+Other devices showed a stale position for videos the app had advanced.
+v73
 (commit 8065d370d) dropped the =if (shouldPush)= gate in
 =saveCurrent()= when the lastSync capture was added, so every 5s tick
 pushed instead of the intended 30s debounce + suppress-while-reconciling.
@@ -574,10 +575,8 @@ tuples — e.g. the 20260528 Christian Nationalist file got Boulter's
 final 6473731ms under a 4319887ms runtime. With no couch doc yet for
 the new file, each racing push ran =_find= -> miss -> POST, minting
 duplicate =media-playback_history= docs per relpath. The app then kept
-updating one doc while jellyfin-syncd's =_all_docs= dedupe (last =_id=
-wins) watched a stale stray holding the garbage position: the syncd
-pushed it to Jellyfin once, both sides "agreed", and =decide()= skipped
-forever while the real doc stayed invisible.
+updating one doc while server-side readers watched a stale stray
+holding the garbage position, and the real doc stayed invisible.
 
 Fixes:
 
@@ -588,7 +587,5 @@ Fixes:
 - =findByRelpath= picks the newest =updatedAt= when stray duplicates
   exist (server-side readers got the same newest-wins rule)
 
-Stray dup docs were deleted from CouchDB and Jellyfin re-synced from
-the real positions. Full write-up:
-=$home_repo/apps/android/learnings/movie-player-duplicate-couch-docs-break-jellyfin-sync.md=.
-First release containing this: v74.
+Stray dup docs were deleted from CouchDB. First release containing
+this: v74.

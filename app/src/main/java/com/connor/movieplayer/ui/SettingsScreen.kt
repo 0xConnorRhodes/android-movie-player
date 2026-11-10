@@ -259,7 +259,7 @@ private fun PlaybackSyncSection(settings: SettingsStore) {
     Spacer(Modifier.height(4.dp))
     Text(
         "Sync your position, speed, and seek history across devices via your " +
-            "server, and keep it reconciled with Jellyfin.",
+            "server.",
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant
     )

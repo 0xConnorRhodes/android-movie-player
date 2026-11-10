@@ -6,7 +6,9 @@
 # bar on wide screens — unfolded foldables and tablets (smallest width >=
 # 600dp, PlayerConfig.OsdSingleRowMinSmallestWidthDp). Asserted via
 # uiautomator bounds: folded => the Back 30s node sits entirely ABOVE the
-# Lock node; unfolded => they share one vertical band (same row).
+# Lock node; unfolded => they share one vertical band (same row). Both
+# states also drive a scrub slide and screenshot the seek delta overlay
+# (the one surface that renders identically regardless of row layout).
 #
 # Needs the real-device-profile fold AVD (two displays, posture support):
 #   scripts/bin/android-e2e movie_player osd-fold-layout \
@@ -196,6 +198,32 @@ sys.exit(0 if ok else 1)
     note "$label: $out"
 }
 
+# The seek overlay in THIS fold state: a horizontal slide must show the
+# signed delta pill (+5s shape) while the finger is down and nothing
+# after it lifts. The screenshot doubles as the form-factor visual.
+scrub_overlay() { # LABEL SCREENSHOT_NAME
+    local label="$1" name="$2" dim w h x0 x1 y pid
+    dim=$(wm_size); w=${dim%%x*}; h=${dim##*x}
+    x0=$((w / 5)); x1=$((x0 + w / 2)); y=$((h * 42 / 100))
+    sleep 0.7
+    adb_e shell input swipe "$x0" "$y" "$x1" "$y" 5000 &
+    pid=$!
+    sleep 1.4
+    if ! e2e_dump | grep -qE '[+][0-9]+(m[0-9]+)?s'; then
+        wait $pid
+        echo "e2e: FAIL — $label: no delta overlay during scrub"
+        exit 1
+    fi
+    e2e_screenshot_matching_display "$name"
+    wait $pid
+    sleep 0.5
+    if e2e_dump | grep -qE '[+-][0-9]+(m[0-9]+)?s'; then
+        echo "e2e: FAIL — $label: delta overlay stayed up after lift"
+        exit 1
+    fi
+    note "$label: delta overlay shown + cleared"
+}
+
 # --- seed the video + open the player (same shapes as the fold scenario) ---
 adb_e shell mkdir -p /sdcard/sync/vids
 VID=/sdcard/sync/vids/e2e-testsrc.mp4
@@ -245,6 +273,7 @@ note "folded: $(wm_size)"
 settle_osd_paused || { echo "e2e: FAIL — no paused+OSD state while folded"; exit 1; }
 osd_rows stacked "folded"
 e2e_screenshot_matching_display 01-folded-two-rows
+scrub_overlay folded 03-folded-scrub-overlay
 
 # ------------------------------------------------------------- UNFOLDED
 adb_e emu unfold
@@ -253,6 +282,7 @@ note "unfolded: $(wm_size)"
 settle_osd_paused || { echo "e2e: FAIL — no paused+OSD state after unfold"; exit 1; }
 osd_rows oneway "unfolded"
 e2e_screenshot_matching_display 02-unfolded-one-row
+scrub_overlay unfolded 04-unfolded-scrub-overlay
 
 adb_e logcat -d -b crash > "$E2E_OUT/crash.log" 2>&1 || true
 note "both fold states verified; left the device unfolded"

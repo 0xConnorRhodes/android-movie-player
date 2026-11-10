@@ -2,8 +2,8 @@
 # movie_player osd-seek — while the on-screen controls are visible, a
 # one-finger horizontal slide scrubs the video (right = forward, left =
 # back) at 10 seconds per centimeter of finger travel, independent of
-# the file length. A center overlay shows the landing time and the
-# signed delta in brackets while the finger is down. The controls stay
+# the file length. A center overlay shows the signed delta (e.g. +5s)
+# on a translucent pill while the finger is down. The controls stay
 # up. A vertical slide does not seek. A two-finger brightness swipe
 # does not seek. With the controls hidden, the same horizontal slide
 # does not seek (it pans only when zoomed). Repeated after a long-press
@@ -225,11 +225,12 @@ sleep 0.7
 adb_e shell input swipe "$X0" "$SLIDE_Y" "$X1" "$SLIDE_Y" 5000 &
 SLIDE_PID=$!
 sleep 1.4
-e2e_dump | grep -qE '\[[+][0-9:]+\]' \
-    || { wait $SLIDE_PID; fail "no [+time] overlay during the slide"; }
+e2e_dump | grep -qE '[+][0-9]+(m[0-9]+)?s' \
+    || { wait $SLIDE_PID; fail "no signed delta overlay during the slide"; }
+e2e_screenshot 02-seek-overlay
 wait $SLIDE_PID
 sleep 0.5
-e2e_dump | grep -qE '\[[+-][0-9:]+\]' \
+e2e_dump | grep -qE '[+-][0-9]+(m[0-9]+)?s' \
     && fail "seek overlay stayed up after the finger lifted"
 osd_visible || fail "right slide dismissed the controls"
 P1=$(pos_ms) || fail "no position after right slide"

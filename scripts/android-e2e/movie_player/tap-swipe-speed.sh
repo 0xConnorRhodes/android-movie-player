@@ -326,10 +326,11 @@ CHIP=$(osd_chip_speed) || { echo "FAIL: OSD Speed chip missing after plain drag"
 settle_paused || { echo "FAIL: settle after plain drag"; exit 1; }
 e2e_screenshot 08-plain-drag-no-speed
 
-# --- 7. vertical tap-swipe regression: still VOLUME, not speed. Slow
-# in-flight swipe (6s) so the volume slider is held up for the whole
-# check — a 250ms swipe's 2s HUD linger loses to dump latency ---
-adb_e shell "$MT_SH tapswipe 540 $TAP_Y 0 -500 150 6000" &
+# --- 7. vertical tap-swipe regression: still VOLUME, not speed. The
+# swipe crosses touch slop in ~65ms (before the 300ms arming window can
+# claim it) and runs 2.5s so the volume slider is held up past the
+# first dump's latency ---
+adb_e shell "$MT_SH tapswipe 540 $TAP_Y 0 -800 150 2500" &
 MT_PID=$!
 sleep 2
 [ -n "$(speed_pill)" ] \

@@ -188,6 +188,17 @@ sleep 3
 settle_paused || { echo "FAIL: could not reach paused+OSD state at start"; exit 1; }
 e2e_screenshot 01-player-osd
 
+# --- 0. the arming glow: hold the second press still (hold 1000ms,
+# dy 0) and screenshot mid-fill — the one-fingertip version of the
+# two-finger arming glow. The nodrag lift after it fires nothing, so it
+# leaves no state behind. ---
+adb_e shell "$MT_SH dtaphold $CENTER_X $TAP_Y 0 1000 1" &
+GLOW_PID=$!
+sleep 0.55
+e2e_screenshot 00-arming-glow
+wait $GLOW_PID
+sleep 2.5
+
 # --- 1. arm + drag DOWN parks brightness low (headroom for later ups).
 # Each press holds still 450ms — past the 300ms arming window — then
 # drags a near-full screen height. Repeat until the floor reads ~1%. ---

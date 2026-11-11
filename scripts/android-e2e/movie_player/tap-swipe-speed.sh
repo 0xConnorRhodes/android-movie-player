@@ -272,22 +272,22 @@ wait $MT_PID
 e2e_screenshot 04b-pill-right-of-leftward-swipe
 
 # --- 4. live feedback: pill is on screen WHILE the swipe is in flight
-# and climbs progressively (two mid-gesture dumps; swipe runs ~1.5s).
-# Short drag from the upper-left, fast enough to cross touch slop inside
-# the first ~50ms — well before the double-tap-hold arming window (300ms
-# of touch-slop-still second press arms brightness instead — a slow drag
-# would be eaten by the arm) — and the climb never hits the 2x clamp,
-# and y=850 / x≤400 stays clear of the pill pinned to the left edge
-# (which spans y≈1060-1280). Speed is parked at 1x first so the climb
-# has headroom. ---
+# and climbs progressively (two dumps: one mid-climb, one at the
+# settled value). 900px over 1500ms = 0.6px/ms — touch slop crossed
+# inside ~35ms, well before the double-tap-hold arming window (300ms of
+# touch-slop-still second press arms brightness instead — a slow drag
+# would be eaten by the arm) — and the climb tops out at 1x + 0.83x,
+# under the 2x clamp (speed parked at 1x first), while staying in
+# flight long enough for the mid-climb dump. y=850 / x≤400 stays clear
+# of the pill pinned to the left edge (which spans y≈1060-1280). ---
 sleep 2.5   # let the previous pill fade so in-flight values are unambiguous
 park_speed_min || { echo "FAIL: could not park speed at 1x before in-flight climb"; exit 1; }
 sleep 2.5
-adb_e shell "$MT_SH tapswipe 100 850 450 0 150 1500" &
+adb_e shell "$MT_SH tapswipe 100 850 900 0 150 1500" &
 MT_PID=$!
-sleep 1.2
+sleep 0.8
 M1=$(speed_retry) || { echo "FAIL: no speed pill while swipe in flight"; exit 1; }
-sleep 1.5
+sleep 1
 M2=$(speed_retry) || { echo "FAIL: pill vanished mid-swipe"; exit 1; }
 wait $MT_PID
 gt "$M2" "$M1" || { echo "FAIL: in-flight swipe did not speed up progressively ($M1 -> $M2)"; exit 1; }

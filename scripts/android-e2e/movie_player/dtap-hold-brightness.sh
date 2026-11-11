@@ -1,0 +1,281 @@
+#!/usr/bin/env bash
+# movie_player dtap-hold-brightness — the double-tap, hold + drag gesture:
+# a tap, then a second press held still past the 300ms arming window arms
+# the ONE-finger brightness drag (fingertip glow fills over the hold, the
+# armed ring flash locks in); vertical travel then sweeps brightness
+# (up = brighter, full screen height = the whole range) with the center
+# pill live during the drag and ~2s after lift. Covers:
+#   - arm + drag down parks the level low, drag up raises it, drag down
+#     lowers it again
+#   - the pill is on screen WHILE the drag is in flight and tracks it
+#   - an armed lift with NO drag fires NOTHING (in particular not the
+#     double-tap play/pause) — the hold resolved, the tap did not
+#   - an armed drag with the OSD visible does NOT scrub (position frozen)
+#   - a second-press drag that moves BEFORE the hold completes is exactly
+#     today's tap-swipe VOLUME (no brightness pill)
+#   - a quick normal double tap still toggles play/pause
+#   - the gesture works while zoomed in (armed drag must not pan the
+#     picture) — screenshot evidence for the vision pass
+#
+# The gesture is injected with MT.java's dtaphold command (one process, so
+# the tap -> lift -> press -> hold -> drag timing is exact).
+. "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
+
+PKG="${E2E_PKG:?}"
+MT_SH="CLASSPATH=/data/local/tmp/mtinject.dex app_process /system/bin MT"
+CENTER_X=540; CENTER_Y=1150
+TAP_Y=1150          # mid-screen video, clear of top/bottom chrome
+VID=/sdcard/sync/vids/e2e-testsrc.mp4
+ASSET="$(dirname "${BASH_SOURCE[0]}")/assets/e2e-testsrc.mp4"
+
+adb_e shell cmd connectivity airplane-mode enable >/dev/null 2>&1 || true
+adb_e shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS >/dev/null 2>&1 || true
+
+# --- build + push the multi-pointer injector ---
+build_mt() {
+    : "${ANDROID_HOME:?ANDROID_HOME not set}"
+    local w jar d8
+    w=$(mktemp -d)
+    jar="$ANDROID_HOME/platforms/android-35/android.jar"
+    d8=$(ls "$ANDROID_HOME"/build-tools/*/d8 | sort -V | tail -1)
+    javac --release 11 -cp "$jar" -d "$w" "$(dirname "${BASH_SOURCE[0]}")/MT.java" || return 1
+    "$d8" --lib "$jar" --release "$w"/MT.class --output "$w" || return 1
+    adb_e push "$w/classes.dex" /data/local/tmp/mtinject.dex >/dev/null || return 1
+}
+build_mt || { echo "mt injector build failed"; exit 1; }
+
+# --- exact-text node center (dump text equality, not substring) ---
+node_exact() { # EXACT_TEXT — prints "x y"
+    e2e_dump | E2E_TARGET="$1" python3 -c '
+import os, re, sys
+xml = sys.stdin.read(); target = os.environ["E2E_TARGET"]
+for node in re.finditer(r"<node [^>]*>", xml):
+    tag = node.group(0)
+    tm = re.search(r"text=\"([^\"]*)\"", tag); dm = re.search(r"content-desc=\"([^\"]*)\"", tag)
+    if target not in (tm and tm.group(1), dm and dm.group(1)): continue
+    bm = re.search(r"bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]\"", tag)
+    if not bm: continue
+    x1,y1,x2,y2 = map(int, bm.groups()); print((x1+x2)//2,(y1+y2)//2); sys.exit(0)
+sys.exit(1)'
+}
+tap_exact() { local c; c=$(node_exact "$1") && adb_e shell input tap $c; }
+
+# play/pause button desc: "Pause" while playing, "Play" while paused.
+play_state() {
+    local i out
+    for i in 1 2 3 4 5; do
+        out=$(e2e_dump | grep -oE 'content-desc="(Play|Pause)"' | head -1 | cut -d'"' -f2)
+        [ -n "$out" ] && { echo "$out"; return 0; }
+        sleep 1
+    done
+    return 1
+}
+osd_visible() { e2e_text_on_screen "Back 30s"; }
+
+brightness_percent() { # integer from the center pill label, or fails
+    e2e_dump | grep -oE 'Brightness [0-9]+%' | head -1 | grep -oE '[0-9]+'
+}
+brightness_percent_retry() {
+    local i b
+    for i in 1 2 3; do b=$(brightness_percent) && { echo "$b"; return 0; }; sleep 0.5; done
+    return 1
+}
+volume_percent() { # integer from the tap-swipe slider label, or fails
+    e2e_dump | grep -oE 'Volume [0-9]+%' | head -1 | grep -oE '[0-9]+'
+}
+volume_percent_retry() {
+    local i v
+    for i in 1 2 3; do v=$(volume_percent) && { echo "$v"; return 0; }; sleep 0.3; done
+    return 1
+}
+
+dump_state() {
+    local xml
+    xml=$(e2e_dump) || { OSD=0; PLAY=""; PB=""; return 1; }
+    if echo "$xml" | grep -qF "Back 30s"; then OSD=1; else OSD=0; fi
+    PLAY=$(echo "$xml" | grep -oE 'content-desc="(Play|Pause)"' | head -1 | cut -d'"' -f2)
+    PB=$(echo "$xml" | E2E_PB=1 python3 -c '
+import re, sys
+xml = sys.stdin.read()
+for node in re.finditer(r"<node [^>]*>", xml):
+    tag = node.group(0)
+    dm = re.search(r"content-desc=\"([^\"]*)\"", tag)
+    if not dm or dm.group(1) not in ("Play", "Pause"): continue
+    bm = re.search(r"bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]\"", tag)
+    if not bm: continue
+    x1,y1,x2,y2 = map(int, bm.groups()); print((x1+x2)//2,(y1+y2)//2); sys.exit(0)
+sys.exit(1)')
+    return 0
+}
+
+# settle_paused — leave the player PAUSED with the OSD visible (controls
+# then stay up indefinitely; paused also freezes the position readout).
+settle_paused() {
+    local i
+    tap_exact "Got it" 2>/dev/null || true   # dismiss immersive tutorial
+    for i in 1 2 3 4 5; do
+        dump_state || continue
+        if [ "$OSD" = "1" ] && [ "$PLAY" = "Play" ]; then return 0; fi
+        if [ "$OSD" = "0" ]; then
+            adb_e shell input tap $CENTER_X $CENTER_Y
+            sleep 1
+            dump_state || continue
+        fi
+        if [ "$PLAY" = "Pause" ] && [ -n "$PB" ]; then
+            adb_e shell input tap $PB
+            sleep 0.5
+            dump_state || continue
+        fi
+        if [ "$OSD" = "1" ] && [ "$PLAY" = "Play" ]; then return 0; fi
+    done
+    echo "settle debug, screen texts:" >&2
+    e2e_dump | grep -oE '(text|content-desc)="[^"]+"' | sort -u | head -14 >&2
+    return 1
+}
+
+# position_text — the OSD's current-position label (first "M:SS" text
+# node). Valid only while the OSD is up (paused keeps it up).
+position_text() {
+    e2e_dump | grep -oE 'text="[0-9]+:[0-9]{2}"' | head -1 | cut -d'"' -f2
+}
+
+# --- seed the video + open the player (idempotent across scenarios) ---
+adb_e shell mkdir -p /sdcard/sync/vids
+if ! adb_e shell "ls $VID" >/dev/null 2>&1; then
+    adb_e push "$ASSET" "$VID" >/dev/null
+fi
+
+adb_e shell am force-stop "$PKG"
+# start from the default gesture map even if a previous scenario run
+# remapped it (wipe prefs; the SAF grant lives in the system, not prefs)
+adb_e shell "run-as $PKG rm shared_prefs/settings.xml" >/dev/null 2>&1 || true
+e2e_launch "$PKG"
+e2e_wait_text "Movie Player" 30
+
+if ! e2e_text_on_screen "e2e-testsrc.mp4"; then
+    e2e_tap_text "Folders"
+    sleep 2
+    if ! e2e_text_on_screen "e2e-testsrc.mp4"; then
+    e2e_wait_text "Add folder" 15
+    tap_exact "Add folder"
+    sleep 2
+    e2e_wait_text "USE THIS FOLDER" 20
+    if ! e2e_text_on_screen "e2e-testsrc.mp4"; then
+        sleep 2
+        for i in 1 2 3 4 5; do
+            e2e_text_on_screen "sync" && { tap_exact "sync"; break; }
+            adb_e shell input swipe 540 1800 540 600 400
+            sleep 1
+        done
+        sleep 1.5
+        for i in 1 2 3 4 5; do
+            e2e_text_on_screen "vids" && { tap_exact "vids"; break; }
+            adb_e shell input swipe 540 1800 540 600 400
+            sleep 1
+        done
+        sleep 1.5
+        e2e_wait_text "e2e-testsrc.mp4" 15
+    fi
+    tap_exact "USE THIS FOLDER"
+    e2e_wait_text "ALLOW" 10
+    tap_exact "ALLOW"
+    e2e_wait_text "e2e-testsrc.mp4" 20
+    fi
+fi
+tap_exact "e2e-testsrc.mp4"
+sleep 3
+
+settle_paused || { echo "FAIL: could not reach paused+OSD state at start"; exit 1; }
+e2e_screenshot 01-player-osd
+
+# --- 1. arm + drag DOWN parks brightness low (headroom for later ups).
+# Each press holds still 450ms — past the 300ms arming window — then
+# drags a near-full screen height. Repeat until the floor reads ~1%. ---
+parked=""
+for i in 1 2 3; do
+    adb_e shell "$MT_SH dtaphold $CENTER_X $TAP_Y 1200 450 400"
+    sleep 0.3
+    B=$(brightness_percent_retry) || { echo "FAIL: no brightness pill after armed drag down"; exit 1; }
+    e2e_screenshot "0$i-armed-drag-down-$i"
+    [ "$B" -le 5 ] && { parked=1; break; }
+done
+[ -n "$parked" ] || { echo "FAIL: armed drag down never parked brightness low (last=$B)"; exit 1; }
+
+# --- 2. arm + drag UP raises brightness ---
+sleep 2.5   # let the pill fade
+adb_e shell "$MT_SH dtaphold $CENTER_X $TAP_Y -900 450 400"
+B_UP=$(brightness_percent_retry) || { echo "FAIL: no brightness pill after armed drag up"; exit 1; }
+[ "$B_UP" -gt 5 ] || { echo "FAIL: armed drag up did not raise brightness (parked=1%, got $B_UP)"; exit 1; }
+e2e_screenshot 04-armed-drag-up
+
+# --- 3. the pill is on screen WHILE the drag is in flight and tracks it
+# (drag down over 6s; two dumps mid-gesture, value must fall) ---
+sleep 2.5   # let the previous pill fade
+adb_e shell "$MT_SH dtaphold $CENTER_X $TAP_Y 1200 450 6000" &
+MT_PID=$!
+sleep 1.5
+BM=$(brightness_percent_retry) || { echo "FAIL: no brightness pill while armed drag in flight"; exit 1; }
+for i in 1 2 3; do BM2=$(brightness_percent) && break; sleep 0.5; done
+wait $MT_PID
+[ -n "$BM2" ] && [ "$BM2" -lt "$BM" ] \
+    || { echo "FAIL: in-flight armed drag did not dim progressively ($BM -> $BM2)"; exit 1; }
+e2e_screenshot 05-live-pill-in-flight
+
+# --- 4. armed lift with NO drag fires NOTHING: not the double-tap
+# play/pause (the hold consumed the double tap), no brightness change ---
+sleep 2.5
+S1=$(play_state) || { echo "FAIL: no play state before nodrag"; exit 1; }
+[ "$S1" = "Play" ] || settle_paused >/dev/null || { echo "FAIL: settle before nodrag"; exit 1; }
+S1=$(play_state)
+adb_e shell "$MT_SH dtaphold $CENTER_X $TAP_Y 0 450 60"
+sleep 2.5   # pill (shown at arm) fades after lift; dumps need the wait
+[ -n "$(brightness_percent)" ] \
+    && { echo "FAIL: brightness pill lingered after nodrag lift"; exit 1; }
+S2=$(play_state)
+[ -n "$S1" ] && [ -n "$S2" ] && [ "$S1" = "$S2" ] \
+    || { echo "FAIL: armed nodrag lift fired an action ($S1 -> $S2)"; exit 1; }
+e2e_screenshot 06-nodrag-no-action
+
+# --- 5. armed drag with the OSD visible must NOT scrub: the position
+# readout stays frozen while brightness rises (the scrub path is the
+# horizontal slide; the armed vertical drag owns the gesture instead) ---
+settle_paused || { echo "FAIL: settle before no-scrub leg"; exit 1; }
+P1=$(position_text)
+adb_e shell "$MT_SH dtaphold $CENTER_X $TAP_Y -900 450 400"
+B_NS=$(brightness_percent_retry) || { echo "FAIL: no pill in no-scrub leg"; exit 1; }
+P2=$(position_text)
+[ -n "$P1" ] && [ "$P1" = "$P2" ] \
+    || { echo "FAIL: armed drag scrubbed the video ($P1 -> $P2)"; exit 1; }
+e2e_screenshot 07-armed-drag-noscrub
+
+# --- 6. FALLBACK: a second-press drag that moves before the hold
+# completes (100ms dwell << 300ms arm) is exactly today's tap-swipe
+# VOLUME — volume slider on screen, NO brightness pill ---
+sleep 2.5
+adb_e shell "$MT_SH tapswipe2 $CENTER_X $TAP_Y 0 -600 80 100 300"
+V=$(volume_percent_retry) || { echo "FAIL: early-move fallback did not fire tap-swipe volume"; exit 1; }
+[ -n "$(brightness_percent)" ] \
+    && { echo "FAIL: early-move fallback fired the brightness pill"; exit 1; }
+e2e_screenshot 08-fallback-tapswipe-volume
+
+# --- 7. a QUICK normal double tap (presses well under the arming hold)
+# still toggles play/pause ---
+sleep 2.5
+S1=$(play_state) || { echo "FAIL: no play state before quick dtap"; exit 1; }
+adb_e shell "input tap $CENTER_X $CENTER_Y; input tap $CENTER_X $CENTER_Y"
+sleep 1
+S2=$(play_state)
+[ -n "$S1" ] && [ -n "$S2" ] && [ "$S1" != "$S2" ] \
+    || { echo "FAIL: quick double tap did not toggle play/pause ($S1 -> $S2)"; exit 1; }
+e2e_screenshot 09-quick-dtap-toggled
+
+# --- 8. zoomed in: the armed drag still tracks brightness and must not
+# pan/zoom the picture (zoom stays; visual check via screenshot) ---
+settle_paused || { echo "FAIL: settle before zoomed leg"; exit 1; }
+adb_e shell "$MT_SH pinch2 300 1150 780 1150 1.8 500"
+sleep 2.5   # let any pill fade so the armed leg's value is unambiguous
+adb_e shell "$MT_SH dtaphold $CENTER_X $TAP_Y 1200 450 400"
+B_Z=$(brightness_percent_retry) || { echo "FAIL: no pill for armed drag while zoomed"; exit 1; }
+e2e_screenshot 10-zoomed-armed-drag
+
+echo "dtap-hold-brightness: all assertions passed"

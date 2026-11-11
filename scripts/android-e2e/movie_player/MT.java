@@ -34,6 +34,10 @@ import java.lang.reflect.Method;
  *                                      times (a slow double tap: both presses
  *                                      exceed the old 200ms long-press
  *                                      threshold)
+ *   dtaphold x y dy hold ms            double-tap-hold-drag: tap, lift, ~80ms
+ *                                      gap, press again, hold still for
+ *                                      `hold` ms (arming window), then drag
+ *                                      by dy over `ms` — the brightness arm
  */
 public class MT {
     // Global input injection (the path the `input` binary uses). API 35's
@@ -113,6 +117,10 @@ public class MT {
                 dtap(f(args[1]), f(args[2]),
                      Long.parseLong(args[3]), Long.parseLong(args[4]),
                      Long.parseLong(args[5]));
+                break;
+            case "dtaphold":
+                dtaphold(f(args[1]), f(args[2]), f(args[3]),
+                         Long.parseLong(args[4]), Long.parseLong(args[5]));
                 break;
             default:
                 throw new IllegalArgumentException("unknown cmd " + cmd);
@@ -303,5 +311,29 @@ public class MT {
         down1(t2, x, y);
         Thread.sleep(press2Ms);
         up1(t2, SystemClock.uptimeMillis(), x, y);
+    }
+
+    /** Double-tap-hold-drag: tap, brief lift, short gap, press again at the
+     * same spot and HOLD STILL for `holdMs` (the player's arming window —
+     * the fingertip glow fills), then drag vertically by `dy` over `ms`.
+     * The drag starts only after the hold, so the gesture must be the held
+     * brightness gesture, never a tap-swipe. */
+    static void dtaphold(float x, float y, float dy,
+                         long holdMs, long ms) throws Exception {
+        long t = SystemClock.uptimeMillis();
+        down1(t, x, y);
+        Thread.sleep(60);
+        up1(t, SystemClock.uptimeMillis(), x, y);
+        Thread.sleep(80);
+        long d2 = SystemClock.uptimeMillis();
+        down1(d2, x, y);
+        Thread.sleep(holdMs);
+        int steps = Math.max(2, (int) (ms / 16));
+        for (int i = 1; i <= steps; i++) {
+            float f = i / (float) steps;
+            move1(d2, SystemClock.uptimeMillis(), x, y + dy * f);
+            Thread.sleep(ms / steps);
+        }
+        up1(d2, SystemClock.uptimeMillis(), x, y + dy);
     }
 }

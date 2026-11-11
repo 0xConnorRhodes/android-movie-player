@@ -1,3 +1,46 @@
+* Double-tap, hold + drag adjusts brightness
+<2026-11-12 Thu>
+
+A new one-finger brightness gesture: tap once, press a second time and
+HOLD STILL — after 300ms the fingertip glow fills (the same arming glow
+the two-finger hold uses, now at one fingertip) and the armed ring flash
+locks the gesture in. From there vertical dragging sweeps brightness
+continuously (up = brighter, full screen height = the whole 0..1 range,
+clamped to 1%..100%), with the center pill live during the drag and ~2s
+after lift. Once armed the gesture owns the screen: no pan, no scrub, no
+tap-swipe, no zoom change. Lifting with less than a swipe-slop of travel
+fires nothing — in particular not the double-tap play/pause.
+
+The still hold is the discriminator: a plain long press already toggles
+zoom at 400ms, and a second-press DRAG is already the tap-swipe input
+(volume/speed). The long-press arming slot was already refused for
+second-of-double-tap touches, so the hold was free — and since the
+preceding tap rules out a plain long press, 300ms is enough (500ms after
+two taps feels sluggish). Motion past touch slop before the hold
+completes cancels the arming glow and falls back to exactly the old
+behavior (tap-swipe volume/speed, else pan). A quick normal double tap
+is unchanged.
+
+Threshold lives in =PlayerConfig.DoubleTapHoldArmMs= (300ms). Like the
+two-finger swipe, continuous tracking applies only while both new
+entries stay bound to their default brightness actions — remapping
+either in Settings falls back to the discrete fire-on-lift dispatch
+(=BrightnessGestureStep=). Telemetry gets its own =doubleTapHoldSwipe=
+trace type (armed, dir, continuous/discrete, final brightness).
+
+- Settings lists the two new entries ("Double-tap, hold + swipe
+  up/down", default =Brightness up/down=); stored gesture maps from
+  older versions gain them with defaults on load (per-entry defaulting
+  was already how =loadGestureMap= works).
+- e2e: new =dtap-hold-brightness.sh= (arm+drag down/up, in-flight pill,
+  nodrag fires nothing, armed drag doesn't scrub with the OSD up,
+  early-move fallback still does tap-swipe volume, quick double tap
+  still toggles play/pause, zoomed leg); MT.java gained =dtaphold=.
+  gesture-defaults' slow-double-tap and lazy-dwell volume legs tightened
+  to 250ms second-press dwell — still past the old 200ms long-press
+  threshold they guard, but under the new 300ms arming window (a longer
+  still dwell now arms brightness by design).
+
 * Scrub overlay: delta-only pill
 <2026-11-10 Tue>
 

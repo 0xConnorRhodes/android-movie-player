@@ -49,9 +49,14 @@ fi
 # is on screen WITH its chips (label at least ~600px above the bottom so
 # the wrapped FlowRow lines below it are visible too). Scrolls down first,
 # then up (the row may be above the viewport after earlier scrolling).
+# SWIPE START POINTS CYCLE (1800/1500/2050): a 500px injected drag fails
+# to scroll when its start lands inside a gesture chip — which chip sits
+# at y=1800 shifts with the section's content, so a fixed start point
+# wedges (a run got stuck 30 iterations when two new chips moved into
+# that line); cycling start points always finds a scrollable one.
 ensure_row() { # ROW_LABEL [MAX_Y=1700] — scroll until the label sits
     # above MAX_Y (default leaves room for the row's wrapped chips below)
-    local i y maxy="${2:-1700}"
+    local i y maxy="${2:-1700}" sy
     for i in $(seq 1 30); do
         y=$(e2e_dump | E2E_TARGET="$1" python3 -c '
 import os, re, sys
@@ -66,11 +71,23 @@ sys.exit(1)
 ') || true
         if [ -n "$y" ] && [ "$y" -lt "$maxy" ] 2>/dev/null; then return 0; fi
         if [ "$i" -le 16 ]; then
-            adb_e shell input swipe 540 1800 540 1300 400
+            # small scroll steps, start point cycled (see header comment)
+            case $((i % 3)) in
+                0) sy=2050 ;;
+                1) sy=1800 ;;
+                2) sy=1500 ;;
+            esac
+            adb_e shell input swipe 540 $sy 540 $((sy - 500)) 400
         else
             # The gestures list keeps growing (Clips section now sits below
-            # sync) — allow enough up-swipes to return to the very top.
-            adb_e shell input swipe 540 1000 540 1800 400
+            # sync) — allow enough up-swipes to return to the very top;
+            # start point cycled for the same reason.
+            case $((i % 3)) in
+                0) sy=700 ;;
+                1) sy=1000 ;;
+                2) sy=1300 ;;
+            esac
+            adb_e shell input swipe 540 $sy 540 $((sy + 800)) 400
         fi
         sleep 1
     done
@@ -214,10 +231,17 @@ open_player() { # from Home: open the test video, leave it PAUSED with OSD up
 open_gesture_settings() { # from Home
     tap_exact "Settings"
     e2e_wait_text "Player gestures" 10
-    local i
+    local i sy
     for i in 1 2 3 4 5 6; do
         e2e_text_on_screen "Show / hide controls" && return 0
-        adb_e shell input swipe 540 1800 540 1300 400   # small scroll steps
+        # start point cycles: a 500px drag whose start lands inside a chip
+        # can fail to scroll (see ensure_row header)
+        case $((i % 3)) in
+            0) sy=2050 ;;
+            1) sy=1800 ;;
+            2) sy=1500 ;;
+        esac
+        adb_e shell input swipe 540 $sy 540 $((sy - 500)) 400
         sleep 1
     done
     e2e_wait_text "Show / hide controls" 5

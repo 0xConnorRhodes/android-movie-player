@@ -261,9 +261,9 @@ e2e_screenshot 04a-pill-left-of-rightward-swipe
 sleep 2.5
 adb_e shell "$MT_SH tapswipe 540 500 -400 0 150 3000" &   # leftward: pill right
 MT_PID=$!
-sleep 2
 X=""
-for i in 1 2 3; do X=$(speed_label_x) && break; sleep 0.5; done
+for i in 1 2 3 4 5 6; do X=$(speed_label_x) && break; sleep 0.5; done
+wait $MT_PID
 [ -n "$X" ] || { echo "FAIL: no pill during leftward in-flight swipe"; exit 1; }
 [ "$X" -gt $CENTER_X ] \
     || { echo "FAIL: leftward swipe put pill at x=$X, expected right edge"; exit 1; }

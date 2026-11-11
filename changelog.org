@@ -32,14 +32,19 @@ trace type (armed, dir, continuous/discrete, final brightness).
   up/down", default =Brightness up/down=); stored gesture maps from
   older versions gain them with defaults on load (per-entry defaulting
   was already how =loadGestureMap= works).
-- e2e: new =dtap-hold-brightness.sh= (arm+drag down/up, in-flight pill,
-  nodrag fires nothing, armed drag doesn't scrub with the OSD up,
-  early-move fallback still does tap-swipe volume, quick double tap
-  still toggles play/pause, zoomed leg); MT.java gained =dtaphold=.
-  gesture-defaults' slow-double-tap and lazy-dwell volume legs tightened
-  to 250ms second-press dwell — still past the old 200ms long-press
-  threshold they guard, but under the new 300ms arming window (a longer
-  still dwell now arms brightness by design).
+- e2e: new =dtap-hold-brightness.sh= (arming glow mid-fill, arm+drag
+  down/up, in-flight pill, nodrag fires nothing, armed drag doesn't scrub
+  with the OSD up, early-move fallback still does tap-swipe volume, quick
+  double tap still toggles play/pause, zoomed leg); MT.java gained
+  =dtaphold= and =tapramp=. Slow injected tap-swipes now get eaten by the
+  arming window by design, so tap-swipe-speed's in-flight legs use the
+  ramp (fast start, slow climb) and gesture-defaults' slow-double-tap and
+  lazy-dwell volume legs tightened to 250ms second-press dwell — still
+  past the old 200ms long-press threshold they guard, but under the new
+  300ms arming window. gesture-settings' scroll helpers use long cycled
+  swipes: a short 500px injected drag gets claimed by whatever it starts
+  on (chip line, preamp slider), and the two new chips moved one into
+  the old fixed swipe-start line, wedging the scroll loop.
 
 * Scrub overlay: delta-only pill
 <2026-11-10 Tue>

@@ -38,6 +38,14 @@ import java.lang.reflect.Method;
  *                                      gap, press again, hold still for
  *                                      `hold` ms (arming window), then drag
  *                                      by dy over `ms` — the brightness arm
+ *   tapramp x y fastDx totalDx gap fastMs slowMs
+ *                                      tap-swipe with a fast start and a
+ *                                      long slow climb: first fastDx px over
+ *                                      fastMs (crosses touch slop at once —
+ *                                      the double-tap-hold arming window
+ *                                      never claims it), then the rest
+ *                                      slowly so in-flight HUD dumps always
+ *                                      land mid-climb
  */
 public class MT {
     // Global input injection (the path the `input` binary uses). API 35's
@@ -121,6 +129,11 @@ public class MT {
             case "dtaphold":
                 dtaphold(f(args[1]), f(args[2]), f(args[3]),
                          Long.parseLong(args[4]), Long.parseLong(args[5]));
+                break;
+            case "tapramp":
+                tapramp(f(args[1]), f(args[2]), f(args[3]), f(args[4]),
+                        Long.parseLong(args[5]), Long.parseLong(args[6]),
+                        Long.parseLong(args[7]));
                 break;
             default:
                 throw new IllegalArgumentException("unknown cmd " + cmd);
@@ -335,5 +348,38 @@ public class MT {
             Thread.sleep(ms / steps);
         }
         up1(d2, SystemClock.uptimeMillis(), x, y + dy);
+    }
+
+    /** Tap-swipe with a fast start and a long slow climb. The fast segment
+     * crosses touch slop almost immediately (so the player classifies the
+     * gesture as a tap-swipe before the double-tap-hold arming window
+     * could claim a slow drag); once the tap-swipe commits, the arming is
+     * dead and the remaining travel can crawl — slow enough that any
+     * uiautomator dump taken mid-gesture lands while the HUD is still
+     * climbing. */
+    static void tapramp(float x, float y, float fastDx, float totalDx,
+                        long gap, long fastMs, long slowMs) throws Exception {
+        long t = SystemClock.uptimeMillis();
+        down1(t, x, y);
+        Thread.sleep(60);
+        up1(t, SystemClock.uptimeMillis(), x, y);
+        Thread.sleep(gap);
+        long d2 = SystemClock.uptimeMillis();
+        down1(d2, x, y);
+        segment(d2, x, y, x + fastDx, y, fastMs);
+        segment(d2, x + fastDx, y, x + totalDx, y, slowMs);
+        up1(d2, SystemClock.uptimeMillis(), x + totalDx, y);
+    }
+
+    /** Drag from (x1,y1) to (x2,y2) over `ms` in ~16ms steps. */
+    static void segment(long downT, float x1, float y1, float x2, float y2,
+                        long ms) throws Exception {
+        int steps = Math.max(2, (int) (ms / 16));
+        for (int i = 1; i <= steps; i++) {
+            float f = i / (float) steps;
+            move1(downT, SystemClock.uptimeMillis(),
+                    x1 + (x2 - x1) * f, y1 + (y2 - y1) * f);
+            Thread.sleep(ms / steps);
+        }
     }
 }

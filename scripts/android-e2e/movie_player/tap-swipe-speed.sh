@@ -271,19 +271,19 @@ wait $MT_PID
 wait $MT_PID
 e2e_screenshot 04b-pill-right-of-leftward-swipe
 
-# and climbs progressively (two dumps: one mid-climb, one at the
-# settled value). 900px over 3500ms = 0.26px/ms — touch slop crossed
-# inside ~80ms, well before the double-tap-hold arming window (300ms of
-# touch-slop-still second press arms brightness instead — a slow drag
-# would be eaten by the arm) — and the climb tops out at 1x + 0.83x,
-# under the 2x clamp (speed parked at 1x first), while the ~3.5s climb
-# outlasts a uiautomator dump's snapshot latency so the mid-climb dump
-# really lands mid-climb. y=850 / x≤400 stays clear of the pill pinned
-# to the left edge (which spans y≈1060-1280). ---
+# --- 4. live feedback: pill on screen WHILE the swipe is in flight and
+# climbing. The swipe is a RAMP (MT tapramp): a fast 150px start crosses
+# touch slop in ~65ms so the double-tap-hold arming window can't claim
+# it, then a 750px climb over 6.5s — after commit the arming is dead,
+# and a climb that slow outlasts any uiautomator dump's snapshot
+# latency, so the first dump always lands mid-climb at a lower value
+# than the second. Tops out at 1x + 0.83x, under the 2x clamp (speed
+# parked at 1x first). y=850 / x≤400 stays clear of the pill pinned to
+# the left edge (which spans y≈1060-1280). ---
 sleep 2.5   # let the previous pill fade so in-flight values are unambiguous
 park_speed_min || { echo "FAIL: could not park speed at 1x before in-flight climb"; exit 1; }
 sleep 2.5
-adb_e shell "$MT_SH tapswipe 100 850 900 0 150 3500" &
+adb_e shell "$MT_SH tapramp 100 850 150 900 150 100 6500" &
 MT_PID=$!
 sleep 0.8
 M1=$(speed_retry) || { echo "FAIL: no speed pill while swipe in flight"; exit 1; }

@@ -902,11 +902,14 @@ fun PlayerScreen(
                     dtapHoldJob =
                         if (!downForDoubleTap) null
                         else scope.launch {
+                            // singlePrev is the live finger position (seeded
+                            // at down, updated per move) — downIds is NOT
+                            // usable here: awaitFirstDown consumed the DOWN
+                            // event, so the map stays empty until the first
+                            // MOVE reaches the loop (a still hold has none).
                             holdGlowSingle = true
-                            downIds.values.firstOrNull()?.let { start ->
-                                holdGlowA = start
-                                holdGlowB = start
-                            }
+                            holdGlowA = singlePrev
+                            holdGlowB = singlePrev
                             twoFingerHoldProgress = 0f
                             holdGlowOn = true
                             animate(
@@ -915,23 +918,24 @@ fun PlayerScreen(
                                     PlayerConfig.DoubleTapHoldArmMs.toInt()
                                 ),
                             ) { v, _ -> twoFingerHoldProgress = v }
-                            if (!significantMove && maxPointers < 2 &&
-                                downIds.isNotEmpty()
-                            ) {
+                            // Same still-hold check shape as the long-press
+                            // job. A lift before now cancelled this job at
+                            // gesture-end cleanup, so reaching this line
+                            // means the finger is still resting.
+                            if (!significantMove && maxPointers < 2) {
                                 // Hold completed: arm. Anchor brightness and
                                 // the vertical origin where the finger now
                                 // rests — a full screen height of travel
                                 // sweeps the 0..1 range, same as the
                                 // two-finger swipe.
                                 dtapHoldArmed = true
-                                val p = downIds.values.first()
-                                holdGlowA = p
-                                holdGlowB = p
+                                holdGlowA = singlePrev
+                                holdGlowB = singlePrev
                                 holdGlowOn = false
                                 twoFingerHoldProgress = 0f
                                 armedFlashSeq++
                                 dtapHoldStartBrightness = brightness
-                                dtapHoldStartY = p.y
+                                dtapHoldStartY = singlePrev.y
                                 if (dtapHoldContinuous) {
                                     swipingBrightness = true
                                     interacting = true

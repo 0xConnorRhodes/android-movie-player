@@ -62,6 +62,18 @@ object PlayerConfig {
      * misfire into a pinch mid-drag. */
     const val TwoFingerHoldMs = 500L
 
+    /** How long the second press of a double tap must REST on the video
+     * (touch-slop-still) before the one-finger brightness drag arms: a
+     * glow fills at the fingertip over this window, then the armed ring
+     * flash locks the gesture in (vertical drag = brightness, and the
+     * gesture owns the screen — no pan, scrub, tap-swipe, or zoom). The
+     * preceding tap already rules out a plain long press (that arm slot
+     * is skipped for second-of-double-tap touches), so this can be much
+     * shorter than [TwoFingerHoldMs] — 500ms after two taps feels
+     * sluggish. Motion past touch slop before the hold completes cancels
+     * the arming and falls back to the tap-swipe / pan behavior. */
+    const val DoubleTapHoldArmMs = 300L
+
     /** Brightness change per discrete BRIGHTNESS_UP/DOWN gesture action. */
     const val BrightnessGestureStep = 0.125f
 

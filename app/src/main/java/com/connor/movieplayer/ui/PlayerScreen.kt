@@ -436,6 +436,11 @@ fun PlayerScreen(
     var twoFingerHoldProgress by remember { mutableFloatStateOf(0f) }
     var holdGlowA by remember { mutableStateOf(Offset.Zero) }
     var holdGlowB by remember { mutableStateOf(Offset.Zero) }
+    // False while the glow/flash belongs to the TWO-finger hold (rings at
+    // both fingertips); true for the one-finger double-tap-hold arming
+    // (a single ring at holdGlowA). Set at each glow start, read by both
+    // the fill and the lock-in flash below.
+    var holdGlowSingle by remember { mutableStateOf(false) }
     var armedFlashSeq by remember { mutableIntStateOf(0) }
     var armedFlashAlpha by remember { mutableFloatStateOf(0f) }
     LaunchedEffect(armedFlashSeq) {
@@ -710,6 +715,21 @@ fun PlayerScreen(
                     // (the swipe must be HELD into), by pinch commitment,
                     // and at gesture end.
                     var twoFingerHoldJob: Job? = null
+                    // Hold-to-arm watch for the double-tap-hold brightness
+                    // gesture: created only when this down is the second
+                    // half of a double tap. Fills the fingertip glow over
+                    // DoubleTapHoldArmMs, then arms. Any motion past touch
+                    // slop, a second finger, or an early lift cancels it —
+                    // the tap-swipe / pan behavior takes over exactly as
+                    // before the arming existed.
+                    var dtapHoldJob: Job? = null
+                    // Set when the arming hold completes. From here the
+                    // gesture owns the screen: vertical travel tracks
+                    // brightness (continuous mapping) and nothing else
+                    // applies — no tap-swipe, no pan, no scrub, no zoom.
+                    var dtapHoldArmed = false
+                    var dtapHoldStartBrightness = 0f
+                    var dtapHoldStartY = 0f
                     // Brightness-swipe anchors, captured when the swipe
                     // commits (mid-gesture), so re-anchoring the origin on a
                     // pointer re-land can't eat the accumulated swipe.
@@ -859,6 +879,83 @@ fun PlayerScreen(
                             gestures.map[PlayerGesture.TAP_SWIPE_LEFT] ==
                                 PlayerAction.SPEED_DOWN
 
+                    // Continuous brightness tracking for the double-tap-hold
+                    // drag: same rule as the two-finger swipe — only while
+                    // both new entries are still bound to their default
+                    // brightness actions; any other mapping keeps the
+                    // discrete fire-on-lift dispatch through the gesture map.
+                    val dtapHoldContinuous =
+                        gestures.map[PlayerGesture.DOUBLE_TAP_HOLD_SWIPE_UP] ==
+                            PlayerAction.BRIGHTNESS_UP &&
+                            gestures.map[PlayerGesture.DOUBLE_TAP_HOLD_SWIPE_DOWN] ==
+                                PlayerAction.BRIGHTNESS_DOWN
+
+                    // Second-half-of-a-double-tap touches: watch for the
+                    // arming hold (double tap, hold, then drag = brightness).
+                    // The long-press slot is already refused for these
+                    // touches, so the still hold is the free discriminator
+                    // between this gesture and a slow double tap: if the
+                    // finger stays within touch slop for the whole hold, the
+                    // glow completes, the armed ring flash locks in, and the
+                    // gesture owns the screen; otherwise today's behavior
+                    // runs untouched.
+                    dtapHoldJob =
+                        if (!downForDoubleTap) null
+                        else scope.launch {
+                            holdGlowSingle = true
+                            downIds.values.firstOrNull()?.let { start ->
+                                holdGlowA = start
+                                holdGlowB = start
+                            }
+                            twoFingerHoldProgress = 0f
+                            holdGlowOn = true
+                            animate(
+                                0f, 1f,
+                                animationSpec = tween(
+                                    PlayerConfig.DoubleTapHoldArmMs.toInt()
+                                ),
+                            ) { v, _ -> twoFingerHoldProgress = v }
+                            if (!significantMove && maxPointers < 2 &&
+                                downIds.isNotEmpty()
+                            ) {
+                                // Hold completed: arm. Anchor brightness and
+                                // the vertical origin where the finger now
+                                // rests — a full screen height of travel
+                                // sweeps the 0..1 range, same as the
+                                // two-finger swipe.
+                                dtapHoldArmed = true
+                                val p = downIds.values.first()
+                                holdGlowA = p
+                                holdGlowB = p
+                                holdGlowOn = false
+                                twoFingerHoldProgress = 0f
+                                armedFlashSeq++
+                                dtapHoldStartBrightness = brightness
+                                dtapHoldStartY = p.y
+                                if (dtapHoldContinuous) {
+                                    swipingBrightness = true
+                                    interacting = true
+                                }
+                            } else {
+                                holdGlowOn = false
+                                twoFingerHoldProgress = 0f
+                            }
+                        }
+
+                    // Kill the double-tap-hold arming watch and its glow —
+                    // called wherever the touch commits to any other path
+                    // (motion past slop, tap-swipe commit, a second finger,
+                    // gesture end) so the arming never lingers over a
+                    // fallback gesture. Does not clear [dtapHoldArmed]: an
+                    // ARMED gesture is resolved by the lift chain, not
+                    // cancelled.
+                    fun cancelDtapHold() {
+                        dtapHoldJob?.cancel()
+                        dtapHoldJob = null
+                        holdGlowOn = false
+                        twoFingerHoldProgress = 0f
+                    }
+
                     // Single-finger pan step. [dx]/[dy] are added to the
                     // current pan; pass the total travel on the frame an
                     // axis first locks (nothing has been applied yet) and
@@ -940,6 +1037,12 @@ fun PlayerScreen(
 
                         if (count >= 2) {
                             longPressJob?.cancel()
+                            // A second finger voids the one-finger arming —
+                            // the two-finger classifier (with its own
+                            // hold-to-arm swipe) takes over below.
+                            cancelDtapHold()
+                            dtapHoldArmed = false
+                            holdGlowSingle = false
                             // A second finger joining aborts any in-flight
                             // tap-swipe volume/speed tracking (the two-finger
                             // classifier takes over below). A scrub commits
@@ -989,6 +1092,7 @@ fun PlayerScreen(
                                 twoFingerHoldJob?.cancel()
                                 twoFingerHoldJob = scope.launch {
                                     twoFingerHoldProgress = 0f
+                                    holdGlowSingle = false
                                     holdGlowOn = true
                                     animate(
                                         0f, 1f,
@@ -1143,6 +1247,24 @@ fun PlayerScreen(
                                 )
                                 singlePrev = p
                                 velocity.addPosition(now, p)
+                            } else if (dtapHoldArmed) {
+                                // Armed double-tap-hold: the gesture owns the
+                                // screen — vertical travel tracks brightness
+                                // (continuous mapping; a full screen height
+                                // sweeps the whole range, up = brighter, same
+                                // as the two-finger swipe) and nothing else
+                                // applies: no tap-swipe, no pan, no scrub, no
+                                // zoom. A remapped (discrete) arm applies
+                                // nothing live; the lift dispatches the step.
+                                significantMove = true
+                                if (dtapHoldContinuous) {
+                                    applyBrightness(
+                                        (dtapHoldStartBrightness -
+                                            (p.y - dtapHoldStartY) / h)
+                                            .coerceIn(0.01f, 1f)
+                                    )
+                                }
+                                trace.sample(now, 1, p, zoom, panX, panY)
                             } else {
                                 if (!tapSwipeActive && tapSwipeArmed) {
                                     // Dominant travel past slop commits the
@@ -1159,6 +1281,7 @@ fun PlayerScreen(
                                         tapSwipeActive = true
                                         tapSwipeHorizontal = false
                                         longPressJob?.cancel()
+                                        cancelDtapHold()
                                         significantMove = true
                                         volumeSwipeStart = streamVolumeFraction()
                                         volumeSwipeStartY = p.y
@@ -1178,6 +1301,7 @@ fun PlayerScreen(
                                         tapSwipeActive = true
                                         tapSwipeHorizontal = true
                                         longPressJob?.cancel()
+                                        cancelDtapHold()
                                         significantMove = true
                                         speedSwipeStart = speed
                                         // Anchor at the original touch-down
@@ -1295,6 +1419,13 @@ fun PlayerScreen(
                                         if (moved > slop) {
                                             significantMove = true
                                             longPressJob?.cancel()
+                                            // Moved past slop before the
+                                            // arming hold completed — not the
+                                            // held gesture; the arming glow
+                                            // dies and the tap-swipe / pan
+                                            // behavior below owns the touch
+                                            // exactly as before.
+                                            cancelDtapHold()
                                         }
                                         panStep(dx, dy)
                                         velocity.addPosition(now, p)
@@ -1315,6 +1446,7 @@ fun PlayerScreen(
 
                     longPressJob?.cancel()
                     twoFingerHoldJob?.cancel()
+                    cancelDtapHold()
                     holdGlowOn = false
                     twoFingerHoldProgress = 0f
 
@@ -1374,6 +1506,48 @@ fun PlayerScreen(
                             performGestureAction(
                                 gestures.map[swipe] ?: PlayerAction.NONE,
                                 twoFingerLastFocal, w, h, center,
+                            )
+                        }
+                        return@awaitEachGesture
+                    }
+
+                    if (dtapHoldArmed) {
+                        // Armed by the double-tap-hold: resolved by HOLD,
+                        // not motion. Lift under the swipe slop fires
+                        // NOTHING — in particular not the double-tap
+                        // play/pause; past it, vertical direction picks the
+                        // entry, and with the continuous mapping the drag has
+                        // already applied brightness frame-by-frame.
+                        gestures.lastTapUpAt = 0L
+                        trace.type = "doubleTapHoldSwipe"
+                        if (dtapHoldContinuous) {
+                            swipingBrightness = false
+                            interacting = false
+                        }
+                        val dy = singlePrev.y - dtapHoldStartY
+                        if (abs(dy) < tapSwipeSlopPx) {
+                            trace.note("armed=hold nodrag")
+                            telemetry.event("gesture", trace.toPayload())
+                            return@awaitEachGesture
+                        }
+                        val swipe = if (dy < 0) {
+                            PlayerGesture.DOUBLE_TAP_HOLD_SWIPE_UP
+                        } else {
+                            PlayerGesture.DOUBLE_TAP_HOLD_SWIPE_DOWN
+                        }
+                        trace.note("dir=${if (dy < 0) "up" else "down"}")
+                        if (dtapHoldContinuous) {
+                            brightnessHudSeq++ // linger the pill ~2s past lift
+                            trace.note(
+                                "continuous=1 bright=%.2f".format(brightness)
+                            )
+                            telemetry.event("gesture", trace.toPayload())
+                        } else {
+                            trace.note("action=${gestures.map[swipe]}")
+                            telemetry.event("gesture", trace.toPayload())
+                            performGestureAction(
+                                gestures.map[swipe] ?: PlayerAction.NONE,
+                                singlePrev, w, h, center,
                             )
                         }
                         return@awaitEachGesture
@@ -1577,13 +1751,18 @@ fun PlayerScreen(
         // while the swipe mode charges (progress 0..1 over the hold), then a
         // brief ring flash at lock-in confirming the gesture owns the screen
         // from here on (pinch suspended; vertical drag adjusts brightness).
+        // holdGlowSingle swaps the two-fingertip rings for the one-fingertip
+        // ring of the double-tap-hold arming.
         if ((holdGlowOn || armedFlashAlpha > 0.01f) && !inPip && !showTrim) {
             Canvas(Modifier.fillMaxSize()) {
+                val glowPoints =
+                    if (holdGlowSingle) listOf(holdGlowA)
+                    else listOf(holdGlowA, holdGlowB)
                 if (holdGlowOn) {
                     val p = twoFingerHoldProgress
                     val r = (30.dp + 24.dp * p).toPx()
                     val a = 0.12f + 0.55f * p
-                    listOf(holdGlowA, holdGlowB).forEach { c ->
+                    glowPoints.forEach { c ->
                         drawCircle(
                             brush = Brush.radialGradient(
                                 colorStops = arrayOf(
@@ -1606,7 +1785,7 @@ fun PlayerScreen(
                 if (armedFlashAlpha > 0.01f) {
                     val a = armedFlashAlpha
                     val r = (58.dp + 22.dp * (1f - a)).toPx()
-                    listOf(holdGlowA, holdGlowB).forEach { c ->
+                    glowPoints.forEach { c ->
                         drawCircle(
                             color = Color.White.copy(alpha = 0.85f * a),
                             radius = r,

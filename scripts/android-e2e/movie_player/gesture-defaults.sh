@@ -368,24 +368,30 @@ wait $MT_PID
     || { echo "FAIL: zoomed two-finger swipe up did not raise brightness ($BL -> $BU)"; exit 1; }
 e2e_screenshot 09e2-zoomed-swipe-brightness
 
-# --- 7f. slow double tap while zoomed stays a double tap: each press
-# dwells 300ms+, past the old 200ms long-press threshold that fired
-# TOGGLE_ZOOM mid-gesture (zooming the video out under the attempt).
-# Now the threshold is 400ms and the armed second press never arms the
-# long-press at all -> play/pause toggles, zoom untouched ---
+# --- 7f. slow double tap while zoomed stays a double tap: press2 dwells
+# 250ms — past the old 200ms long-press threshold that fired TOGGLE_ZOOM
+# mid-gesture (zooming the video out under the attempt) — but under the
+# 300ms double-tap-hold arming window, so a still press2 that lifts is
+# still a double tap -> play/pause toggles, zoom untouched, no
+# brightness pill (a 350ms+ still press2 now ARMS the brightness drag:
+# see dtap-hold-brightness.sh) ---
 S1=$(play_state)
-adb_e shell "$MT_SH dtap 540 $TAP_Y 320 60 350"
+adb_e shell "$MT_SH dtap 540 $TAP_Y 320 60 250"
 sleep 1
 S2=$(play_state)
 [ -n "$S1" ] && [ -n "$S2" ] && [ "$S1" != "$S2" ] \
     || { echo "FAIL: slow double tap while zoomed did not toggle play/pause ($S1 -> $S2) — long-press hijack?"; exit 1; }
+[ -n "$(brightness_percent)" ] \
+    && { echo "FAIL: slow double tap armed the brightness hold"; exit 1; }
 e2e_screenshot 09f-slow-dtap-zoomed
 
 # --- 7g. tap-swipe volume with a lazy dwell while zoomed: the second
-# press holds still 500ms before dragging — the real-hand shape whose
-# dwell used to fire TOGGLE_ZOOM (zoom-out) before the swipe committed.
-# The volume slider must appear and the video must still be zoomed ---
-adb_e shell "$MT_SH tapswipe2 540 $TAP_Y 0 -600 150 500 300"
+# press holds still 250ms before dragging — past the old 200ms long-press
+# threshold whose dwell used to fire TOGGLE_ZOOM (zoom-out) before the
+# swipe committed, but under the 300ms arming window (a longer still
+# dwell is now the double-tap-hold BRIGHTNESS gesture). The volume slider
+# must appear and the video must still be zoomed ---
+adb_e shell "$MT_SH tapswipe2 540 $TAP_Y 0 -600 150 250 300"
 V=$(volume_percent_retry) || { echo "FAIL: no volume slider for dwelled tap-swipe while zoomed"; exit 1; }
 e2e_screenshot 09g-dwell-tapswipe-zoomed
 

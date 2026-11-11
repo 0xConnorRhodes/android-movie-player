@@ -378,6 +378,13 @@ if osd_visible; then echo "FAIL: single tap did not hide controls"; exit 1; fi
 adb_e shell input tap $CENTER_X $CENTER_Y
 sleep 1.2
 osd_visible || { echo "FAIL: single tap did not show controls"; exit 1; }
+# if the video restored to its END (4:00, ENDED), play toggles straight
+# back to ENDED and the readout stays "Play" — seek off the tail first
+P=$(e2e_dump | grep -oE 'text="[0-9]+:[0-9]{2}"' | head -1 | cut -d'"' -f2)
+D=$(e2e_dump | grep -oE 'text="[0-9]+:[0-9]{2}"' | tail -1 | cut -d'"' -f2)
+if [ -n "$P" ] && [ "$P" = "$D" ]; then
+    tap_exact "Back 30s"; sleep 0.5; tap_exact "Back 30s"; sleep 1
+fi
 S1=$(play_state)
 adb_e shell "input tap $CENTER_X $CENTER_Y; input tap $CENTER_X $CENTER_Y"
 sleep 1

@@ -68,11 +68,16 @@ object PlayerConfig {
      * flash locks the gesture in (vertical drag = brightness, and the
      * gesture owns the screen — no pan, scrub, tap-swipe, or zoom). The
      * preceding tap already rules out a plain long press (that arm slot
-     * is skipped for second-of-double-tap touches), so this can be much
-     * shorter than [TwoFingerHoldMs] — 500ms after two taps feels
-     * sluggish. Motion past touch slop before the hold completes cancels
-     * the arming and falls back to the tap-swipe / pan behavior. */
-    const val DoubleTapHoldArmMs = 300L
+     * is skipped for second-of-double-tap touches). Doubled from 300ms
+     * to 600ms (2026-11-12): at 300ms the speed tap-swipe false-armed
+     * brightness too often — a swipe that starts moving slowly has
+     * crossed little distance by 300ms, so the arm won the race. At
+     * 600ms a real swipe has had time to reveal itself, and any motion
+     * whose TOTAL travel from the down point passes touch slop before
+     * the hold completes cancels the arming (see PlayerScreen's
+     * arm-window slop check) and falls back to the tap-swipe / pan
+     * behavior. */
+    const val DoubleTapHoldArmMs = 600L
 
     /** Brightness change per discrete BRIGHTNESS_UP/DOWN gesture action. */
     const val BrightnessGestureStep = 0.125f

@@ -1234,6 +1234,31 @@ fun PlayerScreen(
                             // other finger lifting).
                             val p = active.firstOrNull()?.position
                                 ?: downIds.values.first()
+                            // Arm-window slop cancellation, measured as
+                            // TOTAL travel from this press's down point —
+                            // not the per-frame delta the !seekMode branch
+                            // below used to check. A slow swipe (the speed
+                            // tap-swipe especially) moves only a few px per
+                            // frame, so a per-frame check never trips, yet
+                            // the finger has clearly left the still-hold
+                            // position; and the scrub / pan-axis branches
+                            // never checked at all. Once total travel
+                            // passes touch slop this press IS a swipe,
+                            // never a hold: latch significantMove (so the
+                            // arm job's own still-check also fails) and
+                            // kill the arming job + glow here, before the
+                            // dtapHoldArmed branch or any fallback path
+                            // below can claim the gesture, so brightness
+                            // can never arm on a moving finger and no
+                            // brightness HUD can follow from this press.
+                            if (!dtapHoldArmed && dtapHoldJob != null &&
+                                (p - first.position).getDistance() >
+                                    viewConfiguration.touchSlop
+                            ) {
+                                significantMove = true
+                                longPressJob?.cancel()
+                                cancelDtapHold()
+                            }
                             if (transitioned && prevCount >= 2) {
                                 // Dropped from two fingers to one. The old code
                                 // compared the remaining finger against a stale

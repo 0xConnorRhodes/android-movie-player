@@ -247,7 +247,7 @@ e2e_screenshot 04-speed-lowered
 # in-flight swipes — the pill lingers only ~2s after lift, slower than
 # a fresh dump. The swipes cross touch slop (21px) inside the first
 # ~150ms so they commit as tap-swipes before the double-tap-hold
-# brightness arming window (300ms of touch-slop-still second press
+# brightness arming window (600ms of touch-slop-still second press
 # arms brightness instead — a slower drag would be eaten by the arm). ---
 sleep 2.5
 adb_e shell "$MT_SH tapswipe 540 1700 400 0 150 1000" &   # rightward: pill left
@@ -327,7 +327,7 @@ settle_paused || { echo "FAIL: settle after plain drag"; exit 1; }
 e2e_screenshot 08-plain-drag-no-speed
 
 # --- 7. vertical tap-swipe regression: still VOLUME, not speed. The
-# swipe crosses touch slop in ~65ms (before the 300ms arming window can
+# swipe crosses touch slop in ~65ms (before the 600ms arming window can
 # claim it) and runs 2.5s so the volume slider is held up past the
 # first dump's latency ---
 adb_e shell "$MT_SH tapswipe 540 $TAP_Y 0 -800 150 2500" &

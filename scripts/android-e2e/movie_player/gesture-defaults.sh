@@ -371,9 +371,9 @@ e2e_screenshot 09e2-zoomed-swipe-brightness
 # --- 7f. slow double tap while zoomed stays a double tap: press2 dwells
 # 250ms — past the old 200ms long-press threshold that fired TOGGLE_ZOOM
 # mid-gesture (zooming the video out under the attempt) — but under the
-# 300ms double-tap-hold arming window, so a still press2 that lifts is
+# 600ms double-tap-hold arming window, so a still press2 that lifts is
 # still a double tap -> play/pause toggles, zoom untouched, no
-# brightness pill (a 350ms+ still press2 now ARMS the brightness drag:
+# brightness pill (a 600ms+ still press2 now ARMS the brightness drag:
 # see dtap-hold-brightness.sh) ---
 S1=$(play_state)
 adb_e shell "$MT_SH dtap 540 $TAP_Y 320 60 250"
@@ -388,7 +388,7 @@ e2e_screenshot 09f-slow-dtap-zoomed
 # --- 7g. tap-swipe volume with a lazy dwell while zoomed: the second
 # press holds still 250ms before dragging — past the old 200ms long-press
 # threshold whose dwell used to fire TOGGLE_ZOOM (zoom-out) before the
-# swipe committed, but under the 300ms arming window (a longer still
+# swipe committed, but under the 600ms arming window (a longer still
 # dwell is now the double-tap-hold BRIGHTNESS gesture). The volume slider
 # must appear and the video must still be zoomed ---
 adb_e shell "$MT_SH tapswipe2 540 $TAP_Y 0 -600 150 250 300"

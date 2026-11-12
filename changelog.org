@@ -1,3 +1,34 @@
+* Brightness hold arms at 600ms; a moving second press is always a swipe
+<2026-11-12 Thu>
+
+The double-tap-hold brightness gesture false-triggered on the speed
+tap-swipe: a swipe that starts moving slowly has crossed little
+distance by the old 300ms arm, so brightness armed and owned the
+gesture before the swipe revealed itself. Two fixes:
+
+- =PlayerConfig.DoubleTapHoldArmMs= doubled, 300ms -> 600ms. A real
+  hold is deliberate, so the longer still window costs little, and a
+  real swipe gets twice as long to reveal itself first.
+- Arm cancellation now measures TOTAL travel from the second press's
+  down point against touch slop, checked at the top of the
+  single-finger branch on every event. The old checks were per-frame
+  (a slow swipe moves only a few px per frame, so they never tripped)
+  and missing entirely on the scrub / pan-axis paths. Past slop the
+  press is a swipe, never a hold: =significantMove= latches, the
+  arming job and fingertip glow are cancelled, and the gesture falls
+  through to tap-swipe speed/volume, scrub, or pan exactly as before
+  the brightness gesture existed. No brightness HUD can follow from a
+  cancelled press.
+
+e2e: =dtap-hold-brightness.sh= updated to the 600ms timing (still-hold
+legs now hold 750ms), plus two new legs that bracket and discriminate:
+a 450ms hold then drag does NOT arm (still tap-swipe volume), and a
+new =MT.java creepswipe= shape (creep 40px in ~3px steps, rest still
+across the whole arming window, then drag) is taken as tap-swipe
+SPEED with no brightness pill. Comment-only timing updates in
+=tap-swipe-speed.sh= and =gesture-defaults.sh= (their 250ms dwells are
+still under the arm window, unchanged behavior).
+
 * Double-tap, hold + drag adjusts brightness
 <2026-11-12 Thu>
 

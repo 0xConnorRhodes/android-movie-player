@@ -46,6 +46,19 @@ import java.lang.reflect.Method;
  *                                      never claims it), then the rest
  *                                      slowly so in-flight HUD dumps always
  *                                      land mid-climb
+ *   creepswipe x y totalDx creepPx creepMs pauseMs dragMs
+ *                                      tap-swipe whose second press CREEPS
+ *                                      creepPx (past touch slop, under the
+ *                                      tap-swipe commit slop) in tiny
+ *                                      per-frame steps over creepMs, rests
+ *                                      still for pauseMs (spanning the
+ *                                      arming window), then drags the rest
+ *                                      of totalDx over dragMs. A correct
+ *                                      player cancels the double-tap-hold
+ *                                      brightness arm on the creep's TOTAL
+ *                                      travel and takes the speed swipe; a
+ *                                      per-frame-slop player arms brightness
+ *                                      during the pause instead
  */
 public class MT {
     // Global input injection (the path the `input` binary uses). API 35's
@@ -132,6 +145,11 @@ public class MT {
                 break;
             case "tapramp":
                 tapramp(f(args[1]), f(args[2]), f(args[3]), f(args[4]),
+                        Long.parseLong(args[5]), Long.parseLong(args[6]),
+                        Long.parseLong(args[7]));
+                break;
+            case "creepswipe":
+                creepswipe(f(args[1]), f(args[2]), f(args[3]), f(args[4]),
                         Long.parseLong(args[5]), Long.parseLong(args[6]),
                         Long.parseLong(args[7]));
                 break;
@@ -368,6 +386,26 @@ public class MT {
         down1(d2, x, y);
         segment(d2, x, y, x + fastDx, y, fastMs);
         segment(d2, x + fastDx, y, x + totalDx, y, slowMs);
+        up1(d2, SystemClock.uptimeMillis(), x + totalDx, y);
+    }
+
+    /** Tap, brief lift, press again, creep [creepPx] horizontally in
+     * tiny steps, rest still past the arming window, then drag to the
+     * full [totalDx]. See the command list at the top of this file for
+     * what this shape discriminates. */
+    static void creepswipe(float x, float y, float totalDx, float creepPx,
+                           long creepMs, long pauseMs, long dragMs)
+            throws Exception {
+        long t = SystemClock.uptimeMillis();
+        down1(t, x, y);
+        Thread.sleep(60);
+        up1(t, SystemClock.uptimeMillis(), x, y);
+        Thread.sleep(80);
+        long d2 = SystemClock.uptimeMillis();
+        down1(d2, x, y);
+        segment(d2, x, y, x + creepPx, y, creepMs);
+        Thread.sleep(pauseMs);
+        segment(d2, x + creepPx, y, x + totalDx, y, dragMs);
         up1(d2, SystemClock.uptimeMillis(), x + totalDx, y);
     }
 

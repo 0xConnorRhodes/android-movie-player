@@ -153,6 +153,11 @@ public class MT {
                         Long.parseLong(args[5]), Long.parseLong(args[6]),
                         Long.parseLong(args[7]));
                 break;
+            case "holdjitter":
+                holdjitter(f(args[1]), f(args[2]), f(args[3]),
+                        Long.parseLong(args[4]), Long.parseLong(args[5]),
+                        f(args[6]));
+                break;
             default:
                 throw new IllegalArgumentException("unknown cmd " + cmd);
         }
@@ -326,6 +331,39 @@ public class MT {
             Thread.sleep(ms / steps);
         }
         up1(d2, SystemClock.uptimeMillis(), x + dx, y + dy);
+    }
+
+    /** Tap, then swipe `dx` px, then HOLD the finger down at the swipe's
+     * end point, emitting ±`jitterPx` px jitter moves at ~16 ms for
+     * `jitterMs` before lifting. Models a real thumb resting on the
+     * engaged speed pill: touch digitizers keep reporting micro-moves
+     * (noise of a pixel or two) while the user is holding still, which is
+     * the input pattern behind the speed-swipe audio-crackle bug. */
+    static void holdjitter(float x, float y, float dx, long gap,
+                           long jitterMs, float jitterPx) throws Exception {
+        long t = SystemClock.uptimeMillis();
+        down1(t, x, y);
+        Thread.sleep(60);
+        up1(t, SystemClock.uptimeMillis(), x, y);
+        Thread.sleep(gap);
+        long d2 = SystemClock.uptimeMillis();
+        down1(d2, x, y);
+        int steps = Math.max(2, (int) (Math.abs(dx) / 8));
+        for (int i = 1; i <= steps; i++) {
+            float f = i / (float) steps;
+            move1(d2, SystemClock.uptimeMillis(), x + dx * f, y);
+            Thread.sleep(16);
+        }
+        float holdX = x + dx;
+        long end = SystemClock.uptimeMillis() + jitterMs;
+        boolean up = true;
+        while (SystemClock.uptimeMillis() < end) {
+            float j = up ? jitterPx : -jitterPx;
+            move1(d2, SystemClock.uptimeMillis(), holdX + j, y);
+            up = !up;
+            Thread.sleep(16);
+        }
+        up1(d2, SystemClock.uptimeMillis(), holdX, y);
     }
 
     /** Double tap with exact per-press dwell times: press1 for `press1Ms`,

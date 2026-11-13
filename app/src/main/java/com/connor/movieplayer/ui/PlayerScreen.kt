@@ -11,6 +11,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
+import android.util.Log
 import android.view.LayoutInflater
 import android.view.WindowManager
 import android.widget.OverScroller
@@ -115,6 +116,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
 import androidx.media3.ui.PlayerView
 import com.connor.movieplayer.App
+import com.connor.movieplayer.BuildConfig
 import com.connor.movieplayer.player.Preamp
 import com.connor.movieplayer.GestureDefaults
 import com.connor.movieplayer.InPip
@@ -768,6 +770,17 @@ fun PlayerScreen(
                     // full screen width maps onto the whole speed range.
                     var speedSwipeStart = 1f
                     var speedSwipeStartX = 0f
+                    // The exact speed last written to the player, when it
+                    // was written, and how many writes this gesture made
+                    // (telemetry). Init from the controller so a new gesture
+                    // never re-applies the speed playback is already running
+                    // — each playbackParameters write reconfigures the audio
+                    // pipeline, and a redundant one is pure crackle risk.
+                    var lastAppliedSpeed =
+                        c?.playbackParameters?.speed
+                            ?: PlayerConfig.MinPlaybackSpeed
+                    var lastSpeedApplyAt = 0L
+                    var speedApplies = 0
                     val velocity = VelocityTracker()
 
                     val trace = GestureTrace().apply {
@@ -1054,6 +1067,17 @@ fun PlayerScreen(
                             // the picture — and the rest of the gesture is
                             // pinch/pan.
                             if (tapSwipeActive) {
+                                // The swipe ends because a second finger
+                                // joins (pinch / brightness takeover): land
+                                // any speed write the min-interval deferred
+                                // so the player ends at the pill's value.
+                                if (tapSwipeHorizontal && tapSwipeSpeedContinuous &&
+                                    lastAppliedSpeed != speed
+                                ) {
+                                    c?.playbackParameters = PlaybackParameters(speed)
+                                    lastAppliedSpeed = speed
+                                    speedApplies++
+                                }
                                 tapSwipeActive = false
                                 swipingVolume = false
                                 swipingSpeed = false
@@ -1378,10 +1402,51 @@ fun PlayerScreen(
                                                     PlayerConfig.MinPlaybackSpeed,
                                                     PlayerConfig.MaxPlaybackSpeed,
                                                 )
-                                            if (newSpeed != speed) {
-                                                speed = newSpeed
+                                            // Quantize to SpeedSwipeQuantumDenom
+                                            // before touching anything. Raw
+                                            // pixel->speed mapping changes on
+                                            // EVERY pointer event — including
+                                            // digitizer jitter while the thumb
+                                            // merely holds position — so an
+                                            // unquantized write-per-move re-
+                                            // configures the audio time-stretch
+                                            // pipeline at event rate and
+                                            // crackles the audio even when the
+                                            // speed looks frozen. The quantum
+                                            // matches the pill's 2-decimal
+                                            // label, so what the pill shows is
+                                            // always exactly what applies.
+                                            val quantized =
+                                                (newSpeed * PlayerConfig.SpeedSwipeQuantumDenom)
+                                                    .roundToInt()
+                                                    .toFloat() /
+                                                PlayerConfig.SpeedSwipeQuantumDenom
+                                            if (quantized != speed) speed = quantized
+                                            // Coalesce the player writes to
+                                            // SpeedApplyMinIntervalMs: even a
+                                            // real fast swipe crosses dozens of
+                                            // quanta per event burst, and every
+                                            // write re-rates the render. A
+                                            // write the interval skips is not
+                                            // lost — later moves re-evaluate,
+                                            // and the lift path flushes the
+                                            // final value unconditionally.
+                                            if (quantized != lastAppliedSpeed &&
+                                                now - lastSpeedApplyAt >=
+                                                    PlayerConfig.SpeedApplyMinIntervalMs
+                                            ) {
                                                 c?.playbackParameters =
-                                                    PlaybackParameters(newSpeed)
+                                                    PlaybackParameters(quantized)
+                                                lastAppliedSpeed = quantized
+                                                lastSpeedApplyAt = now
+                                                speedApplies++
+                                                if (BuildConfig.DEBUG) {
+                                                    Log.d(
+                                                        "SpeedSwipe",
+                                                        "apply=$quantized " +
+                                                            "applies=$speedApplies",
+                                                    )
+                                                }
                                             }
                                         }
                                     } else if (tapSwipeContinuous) {
@@ -1590,8 +1655,19 @@ fun PlayerScreen(
                             if (tapSwipeSpeedContinuous) {
                                 swipingSpeed = false
                                 interacting = false
+                                // Flush any min-interval-deferred write so
+                                // the audio ends at the pill's final value
+                                // (the per-file save reads the controller).
+                                if (lastAppliedSpeed != speed) {
+                                    c?.playbackParameters = PlaybackParameters(speed)
+                                    lastAppliedSpeed = speed
+                                    speedApplies++
+                                }
                                 speedHudSeq++ // linger the pill ~2s past lift
-                                trace.note("continuous=1 speed=%.2f".format(speed))
+                                trace.note(
+                                    "continuous=1 speed=%.2f applies=%d"
+                                        .format(speed, speedApplies)
+                                )
                             } else {
                                 val dx = singlePrev.x - first.position.x
                                 val swipe = if (dx > 0) {
@@ -2108,8 +2184,15 @@ fun PlayerScreen(
                             valueRange = PlayerConfig.MinPlaybackSpeed..PlayerConfig.MaxPlaybackSpeed,
                             steps = 19,
                             onValueChange = { v ->
-                                speed = v
-                                c?.playbackParameters = PlaybackParameters(v)
+                                // M3 Slider fires this per drag frame even
+                                // when the stepped value is unchanged; a
+                                // redundant playbackParameters write
+                                // reconfigures the audio pipeline, so only
+                                // write on a real change.
+                                if (v != speed) {
+                                    speed = v
+                                    c?.playbackParameters = PlaybackParameters(v)
+                                }
                                 interacting = true
                             },
                             onValueChangeFinished = { interacting = false },

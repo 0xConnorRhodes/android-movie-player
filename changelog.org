@@ -1,3 +1,50 @@
+* Speed swipe no longer crackles audio while the pill is engaged
+<2026-11-13 Fri>
+
+Tap, swipe to a speed, then rest the thumb on the pill while deciding:
+audio crackled for the whole hold and stopped the moment the pill
+dismissed — even when the displayed speed never moved.
+
+Root cause: the live swipe wrote =playbackParameters= on every pointer
+move event, and the raw pixel→speed Float compared unequal on nearly
+every event. Touch digitizers keep reporting ±1–2px jitter moves while
+a resting thumb is perfectly still, so ExoPlayer's audio time-stretch
+pipeline (SonicAudioProcessor) was re-rated at pointer-event rate —
+measured in the AVD: 196–264 player writes during one 6s hold, with a
+sustained high-discontinuity burst in the captured wav. The Float
+equality guard =if (newSpeed != speed)= was real but useless against
+jitter: raw positions never repeat exactly.
+
+Fix (all inside the continuous tap-swipe speed path plus one guard on
+the OSD speed slider):
+
+- the drag quantizes the speed to 1/100 x (the pill label's 2 decimals,
+  via =PlayerConfig.SpeedSwipeQuantumDenom=; integer math so 1x and 2x
+  land exactly), so jitter can no longer produce a "changed" value —
+  the pill always shows exactly the speed that applies.
+- player writes are coalesced to one per
+  =SpeedApplyMinIntervalMs= (50ms) during the drag, and the final
+  value flushes at lift (and when a second finger takes over), so the
+  per-file save always stores what the audio ends playing. A write the
+  interval skips is not lost — later moves re-evaluate.
+- a new gesture never re-applies the speed playback is already running
+  (=lastAppliedSpeed= init from the controller), and the OSD speed
+  slider only writes on a real value change (M3 fires =onValueChange=
+  per frame even when the stepped value is unchanged).
+
+The pill still tracks the finger per move event exactly as before;
+only the audio pipeline writes are quantized/coalesced. Discrete
+SPEED_UP/DOWN mappings, per-file saved speed, and gesture remapping
+are untouched.
+
+e2e: new =speed-hold-crackle.sh= replays the bug on a wav-backend AVD
+(MT.java =holdjitter= command: tap, swipe, then rest with ±1.5px
+jitter for 6s). Post-fix: 0 player writes during the hold, 0s crackle
+burst; pre-fix baseline on the same harness: 196 writes, 3s burst.
+Applies-count telemetry went into the gesture trace
+(=applies=N= in the continuous=1 note) and a debug-only logcat line
+(=SpeedSwipe=) ships for future audio diagnostics.
+
 * Brightness hold arms at 600ms; a moving second press is always a swipe
 <2026-11-12 Thu>
 

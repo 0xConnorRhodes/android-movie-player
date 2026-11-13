@@ -102,6 +102,22 @@ object PlayerConfig {
     const val MinPlaybackSpeed = 1f
     const val MaxPlaybackSpeed = 2f
 
+    /** Playback-speed quantization denominator for the live tap-swipe
+     * speed gesture: the drag quantizes to range/100 = 0.01 x steps,
+     * matching MediaSupport.speedLabel's 2-decimal display, so the pill
+     * always shows exactly the speed that is applied. Digitizer jitter
+     * while the thumb holds position produces sub-pixel moves that would
+     * otherwise re-apply playbackParameters at pointer-event rate
+     * (60–120 Hz) and crackle the audio. Integer math (index*100/denom)
+     * so the endpoints land on exactly 1f and 2f. */
+    const val SpeedSwipeQuantumDenom = 100
+
+    /** Min interval between playbackParameters writes while the live
+     * speed swipe is tracking. Each write reconfigures ExoPlayer's audio
+     * time-stretch pipeline, so even real speed changes are coalesced to
+     * this rate during the drag (the pending value flushes at lift). */
+    const val SpeedApplyMinIntervalMs = 50L
+
     /** Smallest-screen-width (dp) at or above which a device counts as
      * "wide" for the tap-swipe speed gesture (unfolded foldables,
      * tablets). Pixel 9 Pro Fold: ~443dp on the cover display (full-width

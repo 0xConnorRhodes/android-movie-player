@@ -173,6 +173,12 @@ if ! adb_e shell "ls $VID" >/dev/null 2>&1; then
 fi
 
 adb_e shell "run-as $PKG rm shared_prefs/settings.xml" >/dev/null 2>&1 || true
+# A stale library root whose system-side persisted URI grant died (emulator
+# userdata copied between boots) makes the Folders tab list the root as
+# silently EMPTY (FolderListing swallows the SecurityException), which
+# strands the fixture flow between "fixture visible" and "Add folder".
+# Wipe the root so this scenario's own grant flow always runs fresh.
+adb_e shell "run-as $PKG rm shared_prefs/movie_library.xml" >/dev/null 2>&1 || true
 adb_e shell am force-stop "$PKG"
 e2e_launch "$PKG"
 tap_exact "Got it" 2>/dev/null || true   # first-run immersive tutorial

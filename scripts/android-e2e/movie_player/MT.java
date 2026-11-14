@@ -158,6 +158,14 @@ public class MT {
                         Long.parseLong(args[4]), Long.parseLong(args[5]),
                         f(args[6]));
                 break;
+            case "oscdrag":
+                oscdrag(f(args[1]), f(args[2]), f(args[3]), f(args[4]),
+                        Integer.parseInt(args[5]), Long.parseLong(args[6]));
+                break;
+            case "trackdrag":
+                trackdrag(f(args[1]), f(args[2]), f(args[3]),
+                        Integer.parseInt(args[4]), Long.parseLong(args[5]));
+                break;
             default:
                 throw new IllegalArgumentException("unknown cmd " + cmd);
         }
@@ -445,6 +453,68 @@ public class MT {
         Thread.sleep(pauseMs);
         segment(d2, x + creepPx, y, x + totalDx, y, dragMs);
         up1(d2, SystemClock.uptimeMillis(), x + totalDx, y);
+    }
+
+    /** Tap, swipe preDx px to commit, then oscillate ±amp px with legMs
+     * per leg (cycles legs total), then lift. Models deliberate FINE speed
+     * adjustment: small back-and-forth corrections of ~0.01-0.05x while
+     * deciding, and (with a bigger amp) direction reversals mid-drag. */
+    static void oscdrag(float x, float y, float preDx, float amp,
+                        int cycles, long legMs) throws Exception {
+        long t = SystemClock.uptimeMillis();
+        down1(t, x, y);
+        Thread.sleep(60);
+        up1(t, SystemClock.uptimeMillis(), x, y);
+        Thread.sleep(80);
+        long d2 = SystemClock.uptimeMillis();
+        down1(d2, x, y);
+        int steps = Math.max(2, (int) (Math.abs(preDx) / 8));
+        for (int i = 1; i <= steps; i++) {
+            float f = i / (float) steps;
+            move1(d2, SystemClock.uptimeMillis(), x + preDx * f, y);
+            Thread.sleep(16);
+        }
+        float center = x + preDx;
+        float from = center;
+        for (int c = 0; c < cycles; c++) {
+            boolean dir = (c % 2 == 0);
+            float target = center + (dir ? amp : -amp);
+            int leg = Math.max(2, (int) (legMs / 16));
+            for (int i = 1; i <= leg; i++) {
+                float f = i / (float) leg;
+                move1(d2, SystemClock.uptimeMillis(),
+                        from + (target - from) * f, y);
+                Thread.sleep(legMs / leg);
+            }
+            from = target;
+        }
+        up1(d2, SystemClock.uptimeMillis(), from, y);
+    }
+
+    /** Press down at (x,y) — no preceding tap — and oscillate ±amp px for
+     * cycles legs of legMs each, then lift. For dragging the OSD speed
+     * SLIDER (a control-bar widget, not the gesture surface): the slider
+     * quantizes to its own 0.05x steps, so this exercises fine slider
+     * adjustments. */
+    static void trackdrag(float x, float y, float amp,
+                          int cycles, long legMs) throws Exception {
+        long d2 = SystemClock.uptimeMillis();
+        down1(d2, x, y);
+        Thread.sleep(80);
+        float from = x;
+        for (int c = 0; c < cycles; c++) {
+            boolean dir = (c % 2 == 0);
+            float target = x + (dir ? amp : -amp);
+            int leg = Math.max(2, (int) (legMs / 16));
+            for (int i = 1; i <= leg; i++) {
+                float f = i / (float) leg;
+                move1(d2, SystemClock.uptimeMillis(),
+                        from + (target - from) * f, y);
+                Thread.sleep(legMs / leg);
+            }
+            from = target;
+        }
+        up1(d2, SystemClock.uptimeMillis(), from, y);
     }
 
     /** Drag from (x1,y1) to (x2,y2) over `ms` in ~16ms steps. */

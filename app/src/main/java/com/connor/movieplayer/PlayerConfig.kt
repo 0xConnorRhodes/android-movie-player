@@ -103,20 +103,28 @@ object PlayerConfig {
     const val MaxPlaybackSpeed = 2f
 
     /** Playback-speed quantization denominator for the live tap-swipe
-     * speed gesture: the drag quantizes to range/100 = 0.01 x steps,
-     * matching MediaSupport.speedLabel's 2-decimal display, so the pill
-     * always shows exactly the speed that is applied. Digitizer jitter
-     * while the thumb holds position produces sub-pixel moves that would
-     * otherwise re-apply playbackParameters at pointer-event rate
-     * (60–120 Hz) and crackle the audio. Integer math (index*100/denom)
-     * so the endpoints land on exactly 1f and 2f. */
-    const val SpeedSwipeQuantumDenom = 100
+     * speed gesture: the drag quantizes to range/20 = 0.05 x steps — the
+     * same granularity as the OSD speed slider (19 steps) — so the pill
+     * always shows exactly the speed that is applied. Two constraints
+     * drove the value up from a naive 0.01 x: each playbackParameters
+     * write re-rates the audio time-stretch pipeline, and measured on the
+     * wav-capture AVD (scripts/android-e2e/movie_player/speed-adjust-
+     * matrix.sh + crackle_metric.py), SUSTAINED 0.01x-step writes pop the
+     * audio roughly once per write (3-6 pops/s during slow drags, 15-16
+     * pops/s bursts), while writes carrying >=0.05x steps pop far less
+     * often and discrete 0.1x jumps and the OSD slider (0.05x steps) read
+     * clean. Integer math (index*denom) so the endpoints land on exactly
+     * 1f and 2f. */
+    const val SpeedSwipeQuantumDenom = 20
 
     /** Min interval between playbackParameters writes while the live
      * speed swipe is tracking. Each write reconfigures ExoPlayer's audio
-     * time-stretch pipeline, so even real speed changes are coalesced to
-     * this rate during the drag (the pending value flushes at lift). */
-    const val SpeedApplyMinIntervalMs = 50L
+     * time-stretch pipeline; the wav-capture AVD measures roughly one
+     * audible pop per write when writes land 50-500ms apart (see
+     * $home_repo/apps/android/learnings/speed-swipe-playbackparameters-churn-crackle.md). 150ms keeps the audio tracking the pill within
+     * ~0.15s while capping the write rate at ~7/s; the pending value
+     * flushes at lift so the final speed always lands immediately. */
+    const val SpeedApplyMinIntervalMs = 150L
 
     /** Smallest-screen-width (dp) at or above which a device counts as
      * "wide" for the tap-swipe speed gesture (unfolded foldables,

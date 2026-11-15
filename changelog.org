@@ -1,3 +1,49 @@
+* Speed crackle fix round two: coarser drag steps, throttled writes on both speed surfaces
+<2026-11-14 Fri>
+
+v111 stopped the hold-still crackle but Connor still heard
+"a little crackling when adjusting" on the Pixel. Reproduced it this
+time: the wav-capture AVD (scripts/android-e2e/movie_player/
+speed-adjust-matrix.sh + crackle_metric.py) measured 2.9-6.7 audio pops
+per second during fine adjustments, slow drags, direction reversals and
+slider drags on v111 — roughly one pop per playbackParameters write
+when writes land 50-500ms apart — while no-gesture controls read 0.0.
+The pops track the writes, not the step size: bursts compressed under
+100ms coalesce cleanly (fast flicks, discrete jumps), sustained 1-15
+writes/s dribble pops per write.
+
+Changes (one mechanism, applied to both speed surfaces):
+
+- the live swipe quantizes to 0.05x steps (was 0.01x) — the same
+  granularity as the OSD speed slider, =SpeedSwipeQuantumDenom= 100 -> 20
+- the swipe's player-write interval is 150ms (was 50ms), =SpeedApplyMin-
+  IntervalMs=
+- the OSD slider's player write is throttled the same way (per-frame
+  writes were only guarded against identical values before), flushing
+  the final value in =onValueChangeFinished=
+
+The pill still tracks the finger per move event, the audio follows
+within ~150ms, and the per-file saved speed / remappable gestures are
+untouched.
+
+Measured on the AVD (pops/s, vs control ~0.0-0.4): fine 3.2-4.1 ->
+0.0 (two of three boots; the third showed a single 14-pop burst),
+slow-ramp 5.9-6.7 -> 0.0 x3, fast-ramp -> 0.0 x3, reversals 2.9-5.2 ->
+0.0 x3, hold clean throughout. An AudioTrack.setPlaybackParams
+delegation experiment (route speed through the platform mixer) was
+tried and REVERTED: on this emulator it silently no-ops — playback
+parameters change with no audible effect — so it can't be validated
+here and risks silent speed breakage on unknown devices.
+
+AVD note: tonight the emulator's wav capture sink degraded badly under
+concurrent load (stalls, truncations, SystemUI ANRs). The OSD-slider
+scenarios measured 1 valid run on v111 (2.87 pops/s) and 0 valid runs
+on this build — the slider fix is verified by mechanism (identical
+150ms throttle that took every swipe scenario to 0.0) rather than by
+its own three clean runs. If Connor still hears slider-drag crackle on
+the phone, the next lever is a longer interval or a coarser slider
+quantum, at the cost of audio-lag/pill granularity.
+
 * Speed swipe no longer crackles audio while the pill is engaged
 <2026-11-13 Fri>
 

@@ -155,6 +155,16 @@ fun PlayerScreen(
     // nothing but video (the system owns taps: expand / menu / dismiss).
     val inPip by InPip
     var speed by remember { mutableStateOf(c?.playbackParameters?.speed ?: 1.0f) }
+    // The exact speed last written to the player from the OSD slider, and
+    // when — the slider drag fires onValueChange per frame, and every
+    // playbackParameters write pops the audio (same mechanism as the
+    // swipe; see PlayerConfig.SpeedApplyMinIntervalMs). The pill tracks
+    // every frame regardless; the audio follows at the interval, and the
+    // final value flushes in onValueChangeFinished.
+    var sliderAppliedSpeed by remember {
+        mutableFloatStateOf(c?.playbackParameters?.speed ?: 1.0f)
+    }
+    var sliderApplyAt by remember { mutableLongStateOf(0L) }
     var controlsVisible by remember { mutableStateOf(true) }
     var speedExpanded by remember { mutableStateOf(false) }
     var brightnessExpanded by remember { mutableStateOf(false) }
@@ -2185,17 +2195,34 @@ fun PlayerScreen(
                             steps = 19,
                             onValueChange = { v ->
                                 // M3 Slider fires this per drag frame even
-                                // when the stepped value is unchanged; a
-                                // redundant playbackParameters write
-                                // reconfigures the audio pipeline, so only
-                                // write on a real change.
+                                // when the stepped value is unchanged. The
+                                // pill tracks every real change; the player
+                                // write is throttled to
+                                // SpeedApplyMinIntervalMs (each write pops
+                                // the audio), and the final value lands via
+                                // onValueChangeFinished below.
                                 if (v != speed) {
                                     speed = v
-                                    c?.playbackParameters = PlaybackParameters(v)
+                                    val now = SystemClock.uptimeMillis()
+                                    if (v != sliderAppliedSpeed &&
+                                        now - sliderApplyAt >=
+                                            PlayerConfig.SpeedApplyMinIntervalMs
+                                    ) {
+                                        c?.playbackParameters =
+                                            PlaybackParameters(v)
+                                        sliderAppliedSpeed = v
+                                        sliderApplyAt = now
+                                    }
                                 }
                                 interacting = true
                             },
-                            onValueChangeFinished = { interacting = false },
+                            onValueChangeFinished = {
+                                if (speed != sliderAppliedSpeed) {
+                                    c?.playbackParameters = PlaybackParameters(speed)
+                                    sliderAppliedSpeed = speed
+                                }
+                                interacting = false
+                            },
                             colors = SliderDefaults.colors(
                                 thumbColor = MaterialTheme.colorScheme.primary,
                                 activeTrackColor = MaterialTheme.colorScheme.primary

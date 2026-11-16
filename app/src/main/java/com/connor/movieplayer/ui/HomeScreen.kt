@@ -30,6 +30,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DriveFileRenameOutline
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Movie
@@ -566,13 +567,19 @@ private fun RecentRow(
  * left edge and its natural width is unknown until layout, so a fixed menu
  * width is what makes horizontal centering possible (rows are full-width,
  * so the anchor's left edge is the screen edge).
+ *
+ * Same fold-out pattern as the Notes app's per-row menu (Rename / Move);
+ * shared by the Recent + New rows and the Folders-tab rows. [onRename] is
+ * null where renaming does not apply.
  */
 @Composable
-private fun MediaRowMenu(
+internal fun MediaRowMenu(
     expanded: Boolean,
     onDismiss: () -> Unit,
     onRemove: (() -> Unit)?,
     onDelete: () -> Unit,
+    onRename: (() -> Unit)? = null,
+    deleteLabel: String = "Delete file",
 ) {
     val menuW = 220.dp
     val screenW = LocalConfiguration.current.screenWidthDp.dp
@@ -582,6 +589,16 @@ private fun MediaRowMenu(
         modifier = Modifier.width(menuW),
         offset = DpOffset((screenW - menuW) / 2, 0.dp),
     ) {
+        if (onRename != null) {
+            DropdownMenuItem(
+                text = { Text("Rename") },
+                leadingIcon = { Icon(Icons.Filled.DriveFileRenameOutline, contentDescription = null) },
+                onClick = {
+                    onDismiss()
+                    onRename()
+                },
+            )
+        }
         if (onRemove != null) {
             DropdownMenuItem(
                 text = { Text("Remove from Recents") },
@@ -593,7 +610,7 @@ private fun MediaRowMenu(
             )
         }
         DropdownMenuItem(
-            text = { Text("Delete file", color = MaterialTheme.colorScheme.error) },
+            text = { Text(deleteLabel, color = MaterialTheme.colorScheme.error) },
             leadingIcon = {
                 Icon(
                     Icons.Filled.Delete,

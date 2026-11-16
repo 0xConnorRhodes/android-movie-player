@@ -97,6 +97,8 @@ dependencies {
     implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.compose.ui:ui-tooling-preview")
 
+    testImplementation("junit:junit:4.13.2")
+
     // Media3 (ExoPlayer + Media session)
     implementation("androidx.media3:media3-exoplayer:1.5.1")
     implementation("androidx.media3:media3-ui:1.5.1")

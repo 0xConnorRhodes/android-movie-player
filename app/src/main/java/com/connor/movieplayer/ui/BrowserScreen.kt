@@ -26,6 +26,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -41,9 +42,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.documentfile.provider.DocumentFile
+import androidx.compose.foundation.text.KeyboardOptions
 import com.connor.movieplayer.App
 import com.connor.movieplayer.data.BrowseItem
 import com.connor.movieplayer.data.FolderListing
@@ -101,6 +104,8 @@ fun FolderBrowser(
     }
 
     var pendingDelete by remember { mutableStateOf<String?>(null) }
+    // Name being renamed + whether it is a file (fixed extension) or folder.
+    var pendingRename by remember { mutableStateOf<RenameTarget?>(null) }
 
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
@@ -133,12 +138,14 @@ fun FolderBrowser(
                                     name = item.name,
                                     isEmpty = item.isEmpty,
                                     onClick = { onOpenSubfolder(item.name) },
-                                    onLongClick = { pendingDelete = item.name },
+                                    onRename = { pendingRename = RenameTarget(item.name, isFile = false) },
+                                    onDelete = { pendingDelete = item.name },
                                 )
                                 is BrowseItem.Media -> FileRow(
                                     item = item,
                                     onClick = { onPlayFile(item.uri, item.name) },
-                                    onLongClick = { pendingDelete = item.name },
+                                    onRename = { pendingRename = RenameTarget(item.name, isFile = true) },
+                                    onDelete = { pendingDelete = item.name },
                                 )
                             }
                         }
@@ -150,6 +157,18 @@ fun FolderBrowser(
         SnackbarHost(
             hostState = snackbarHostState,
             modifier = Modifier.align(Alignment.BottomCenter),
+        )
+    }
+
+    pendingRename?.let { target ->
+        RenameDialog(
+            initialName = target.name,
+            isFile = target.isFile,
+            onExecute = { newName -> executeRename(folderRef, target.name, newName) },
+            onDone = { success ->
+                pendingRename = null
+                if (success) refreshKey++
+            },
         )
     }
 
@@ -190,6 +209,102 @@ fun FolderBrowser(
             },
         )
     }
+}
+
+/** A folder/file row queued for the rename dialog, with what it is. */
+private data class RenameTarget(val name: String, val isFile: Boolean)
+
+/** Rename the real file/folder [oldName] inside the current SAF folder.
+ *  The dialog stays composed while this runs, so the result (list refresh on
+ *  success, inline error otherwise) always lands. */
+private suspend fun executeRename(
+    folder: DocumentFile?,
+    oldName: String,
+    newName: String,
+): RenameResult = withContext(Dispatchers.IO) {
+    when {
+        folder == null -> RenameResult.Blocked("Folder unavailable — close and reopen it.")
+        folder.findFile(oldName)?.renameTo(newName) == true -> RenameResult.Ok
+        else -> RenameResult.Blocked(
+            "Could not rename — folder may be read-only, or the name is already taken."
+        )
+    }
+}
+
+/**
+ * Rename dialog for the Folders tab, modeled on the Notes app's
+ * RenameDialog: field prefilled with the name (extension stripped for files
+ * and shown as a fixed suffix), live validation, busy state, and a blocked
+ * operation keeps the dialog open with the error. Calls [onDone] with true
+ * on success, false on dismiss/failure-dismiss.
+ */
+@Composable
+private fun RenameDialog(
+    initialName: String,
+    isFile: Boolean,
+    onExecute: suspend (newName: String) -> RenameResult,
+    onDone: (success: Boolean) -> Unit,
+) {
+    val extension = RenameSupport.extensionOf(initialName, isFile)
+    var name by remember { mutableStateOf(RenameSupport.baseName(initialName, isFile)) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+
+    val liveError = RenameSupport.validationError(name)
+    val shownError = error ?: liveError
+    val valid = liveError == null && !busy
+
+    AlertDialog(
+        onDismissRequest = { if (!busy) onDone(false) },
+        title = { Text(if (isFile) "Rename file" else "Rename folder") },
+        text = {
+            Column {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = {
+                        name = it
+                        error = null
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text(if (isFile) "File name" else "Folder name") },
+                    suffix = if (extension.isNotEmpty()) { { Text(extension) } } else null,
+                    isError = shownError != null,
+                    supportingText = shownError?.let { { Text(it) } },
+                    singleLine = true,
+                    enabled = !busy,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                )
+                Text(
+                    "Only the name changes — the ${if (isFile) "file's" else "folder's"} contents stay untouched.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = valid,
+                onClick = {
+                    busy = true
+                    error = null
+                    scope.launch {
+                        when (val r = onExecute(RenameSupport.buildName(name, extension))) {
+                            is RenameResult.Ok -> onDone(true)
+                            is RenameResult.Blocked -> {
+                                error = r.message
+                                busy = false
+                            }
+                        }
+                    }
+                },
+            ) { Text("Rename") }
+        },
+        dismissButton = {
+            TextButton(onClick = { if (!busy) onDone(false) }) { Text("Cancel") }
+        },
+    )
 }
 
 @Composable
@@ -239,15 +354,18 @@ private fun DirRow(
     name: String,
     isEmpty: Boolean,
     onClick: () -> Unit,
-    onLongClick: () -> Unit,
+    onRename: () -> Unit,
+    onDelete: () -> Unit,
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
+    var menuOpen by remember { mutableStateOf(false) }
+    Box {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .combinedClickable(onClick = onClick, onLongClick = { menuOpen = true })
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
         Icon(
             Icons.Filled.Folder,
             contentDescription = null,
@@ -270,6 +388,16 @@ private fun DirRow(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
+        }
+
+        MediaRowMenu(
+            expanded = menuOpen,
+            onDismiss = { menuOpen = false },
+            onRemove = null,
+            onDelete = onDelete,
+            onRename = onRename,
+            deleteLabel = "Delete folder",
+        )
     }
 }
 
@@ -278,15 +406,18 @@ private fun DirRow(
 private fun FileRow(
     item: BrowseItem.Media,
     onClick: () -> Unit,
-    onLongClick: () -> Unit,
+    onRename: () -> Unit,
+    onDelete: () -> Unit,
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
+    var menuOpen by remember { mutableStateOf(false) }
+    Box {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .combinedClickable(onClick = onClick, onLongClick = { menuOpen = true })
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
         Box(
             modifier = Modifier
                 .size(40.dp)
@@ -317,6 +448,15 @@ private fun FileRow(
             contentDescription = "Play",
             tint = MaterialTheme.colorScheme.primary,
             modifier = Modifier.padding(start = 8.dp),
+        )
+        }
+
+        MediaRowMenu(
+            expanded = menuOpen,
+            onDismiss = { menuOpen = false },
+            onRemove = null,
+            onDelete = onDelete,
+            onRename = onRename,
         )
     }
 }

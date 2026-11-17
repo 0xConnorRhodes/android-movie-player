@@ -72,6 +72,28 @@ tap_retry() { # TEXT [TRIES]
     return 1
 }
 
+# exit_player — back to the home screen. Two traps on the way out:
+# the immersive cling (pops on the player's first edge-to-edge draw on a
+# pristine pooled AVD — BACK does not dismiss it, only "Got it" does), and
+# visible OSD controls eating the first BACK (first hides them, second
+# exits). Loop: dismiss cling if present, else BACK, never counting presses.
+exit_player() {
+    local i
+    for i in 1 2 3 4 5; do
+        e2e_text_on_screen "Movie Player" && return 0
+        if e2e_text_on_screen "Got it"; then
+            e2e_tap_text "Got it" || true
+            sleep 1
+            continue
+        fi
+        adb_e shell input keyevent KEYCODE_BACK
+        sleep 1.5
+    done
+    e2e_text_on_screen "Movie Player" && return 0
+    echo "FAIL: never left the player" >&2
+    return 1
+}
+
 # tab_active TEXT — true when the bottom-nav item TEXT is selected. BACK from
 # the player lands on whatever tab started playback, so every tab switch
 # must be verified before acting on the new page. The selected flag sits on
@@ -164,7 +186,8 @@ fi
 # --- 1. play the file once so it lands in Recents ---
 tap_row "e2e-testsrc.mp4" || { echo "FAIL: could not tap file row"; exit 1; }
 sleep 4
-adb_e shell input keyevent KEYCODE_BACK
+exit_player
+e2e_dismiss_cling   # player's first immersive entry pops the cling
 goto_tab "Recent" || exit 1
 e2e_wait_text "e2e-testsrc.mp4" 20
 e2e_screenshot 01-recents-entry
@@ -198,7 +221,8 @@ goto_tab "Folders" || exit 1
 e2e_wait_text "e2e-testsrc.mp4" 15
 tap_row "e2e-testsrc.mp4" || { echo "FAIL: could not re-tap file row"; exit 1; }
 sleep 4
-adb_e shell input keyevent KEYCODE_BACK
+exit_player
+e2e_dismiss_cling
 goto_tab "Recent" || exit 1
 e2e_wait_text "e2e-testsrc.mp4" 20
 goto_tab "New" || exit 1

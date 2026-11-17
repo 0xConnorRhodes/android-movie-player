@@ -1,3 +1,34 @@
+* Folders tab: long-press opens the fold-out menu; folders and files rename in place
+<2026-11-16 Sun>
+
+v113. Long-pressing a folder or file row in the Folders tab used to jump
+straight to the delete confirm dialog. It now opens the fold-out context
+menu the Recent and New rows already use (the centered 220dp DropdownMenu
+adapted from the Notes app's per-row long-press menu): Rename, then Delete
+in error red ("Delete folder" / "Delete file" per row type). The old
+delete dialog is unchanged, just reached through the menu.
+
+Rename follows the Notes app's RenameDialog: the field prefills with the
+current name minus its extension, files show the extension as a fixed
+suffix outside the editable text (folders have no suffix), blank names
+and names containing "/" are rejected inline, and a blocked SAF rename
+(read-only folder, name already taken) keeps the dialog open with the
+error instead of failing silently. Confirm runs DocumentFile.renameTo
+against the real file or folder on disk and bumps the listing's refresh
+key, so the row shows the new name immediately. Positions and recents
+keep keying on the old URI (a renamed file loses its resume point),
+matching how delete already behaved.
+
+The name-splitting and validation rules live in RenameSupport, plain Kotlin
+with no android.* imports, covered by 9 JVM unit tests (extension split,
+dots-in-name folders, leading dots, blank/'/' rejection, rebuild). New e2e
+scenario folders-rename verifies menu contents, file + folder rename on
+disk (`ls` probes), cancel-leaves-name, and both postures: folded menu,
+dialog, renamed list and cancel on the phone AVD, then the unfolded layout
+either via wm-size override (phone pool) or real `emu unfold`/`emu fold`
+cycling with cover-display screenshots (fold pool). All screenshots read;
+menu and dialog stay centered and unclipped in every posture.
+
 * Speed crackle fix round two: coarser drag steps, throttled writes on both speed surfaces
 <2026-11-14 Fri>
 

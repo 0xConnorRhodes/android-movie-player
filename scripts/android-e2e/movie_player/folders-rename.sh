@@ -68,6 +68,8 @@ scroll_and_tap() { # TEXT MAX_SWIPES — scroll until TEXT visible, then tap
     return 1
 }
 
+dismiss_cling() { e2e_dismiss_cling; }   # shared primitive from lib.sh
+
 tab_active() { # TEXT — selected flag sits on the nav item container
     e2e_dump | E2E_TAB="$1" python3 -c "
 import os, sys
@@ -149,7 +151,14 @@ adb_e shell "mv /sdcard/sync/vids/e2e-rename-dir2 $DIR" >/dev/null 2>&1 || true
 
 # Foldable AVD (fold pool): pin FOLDED posture for the main flow so the
 # primary pass exercises the cover display, then cycle unfold→fold later.
-FOLDABLE=$(adb_e shell cmd device_state print-state 2>/dev/null | tr -dc '0-9')
+# Detection: foldables expose TWO displays (cmd device_state print-state
+# prints a state on flat AVDs too — the phone pool is 1080x2340 and must
+# not take this branch).
+display_count() {
+    adb_e shell dumpsys SurfaceFlinger --display-id 2>/dev/null | grep -c ':' || true
+}
+FOLDABLE=""
+if [ "$(display_count)" -ge 2 ]; then FOLDABLE=1; fi
 if [ -n "$FOLDABLE" ]; then
     adb_e emu fold >/dev/null 2>&1 || true
     wait_wm_size 1080x2424 20
@@ -166,6 +175,7 @@ fi
 adb_e shell am force-stop "$PKG"
 e2e_launch "$PKG"
 e2e_wait_text "Movie Player" 30
+dismiss_cling   # first edge-to-edge launch on a pristine AVD pops the cling
 
 goto_tab "Folders" || exit 1
 if ! e2e_wait_text "e2e-testsrc.mp4" 15; then
@@ -248,6 +258,7 @@ else
 fi
 e2e_launch "$PKG"
 e2e_wait_text "Movie Player" 30
+dismiss_cling
 goto_tab "Folders" || exit 1
 e2e_wait_text "e2e-testsrcx.mp4" 20
 long_press "e2e-testsrcx.mp4"
@@ -268,6 +279,7 @@ if [ -n "$FOLDABLE" ]; then
     wait_wm_size 1080x2424 20
     e2e_launch "$PKG"
     e2e_wait_text "Movie Player" 30
+    dismiss_cling
     goto_tab "Folders" || exit 1
     e2e_wait_text "e2e-testsrcx.mp4" 20
     e2e_screenshot 09-folded-cover-list
@@ -277,6 +289,9 @@ if [ -n "$FOLDABLE" ]; then
     adb_e emu fold >/dev/null 2>&1; sleep 3
     e2e_launch "$PKG"
     e2e_wait_text "Movie Player" 30
+    dismiss_cling
+    goto_tab "Folders" || exit 1
+    e2e_wait_text "e2e-testsrcx.mp4" 20
     long_press "e2e-testsrcx.mp4"
     e2e_wait_text "Rename" 10
     cover_shot 10-folded-cover-menu

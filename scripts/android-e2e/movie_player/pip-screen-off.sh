@@ -64,9 +64,13 @@ scroll_and_tap() { # TEXT MAX_SWIPES
     return 1
 }
 
-# pip_active — the app's activity window is the system PiP window.
+# pip_active — the app's activity is the system PiP window. Reads the LIVE
+# task list, not dumpsys activity <pkg>: after a dismissal the activity's
+# stale mLastReportedMergedConfiguration still carries
+# mWindowingMode=pinned forever, which would make every post-dismiss
+# assertion fail against a window that no longer exists.
 pip_active() {
-    adb_e shell dumpsys activity "$PKG" | grep -q "mWindowingMode=pinned"
+    adb_e shell dumpsys activity activities | grep -q "Task{.*$PKG.*mode=pinned"
 }
 
 # sess — "STATE POSITION" of the app's active media session record.

@@ -34,6 +34,11 @@ CENTER_X=540; CENTER_Y=1150
 VID=/sdcard/sync/vids/e2e-testsrc.mp4
 ASSET="$(dirname "${BASH_SOURCE[0]}")/assets/e2e-testsrc.mp4"
 
+# Offline like every other movie_player scenario (pip.sh): the granted
+# sync/vids folder makes this file sync-active, and an online app races
+# the position assertions with its own pushes/reconciles (and would push
+# fixture progress to the real sync server).
+adb_e shell cmd connectivity airplane-mode enable >/dev/null 2>&1 || true
 adb_e shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS >/dev/null 2>&1 || true
 
 fail() { echo "FAIL: $1"; exit 1; }

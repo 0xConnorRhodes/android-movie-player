@@ -144,17 +144,40 @@ wake_unlock() { # wake the screen and swipe a non-secure keyguard away if shown
     return 0
 }
 
-# dismiss_pip — dismiss the PiP window on a LIT screen, the way the user
-# does: tap the window once to surface the SystemUI overlay, then hit the
-# Dismiss (X) button; BACK is the fallback.
+# dismiss_pip — dismiss the PiP window the way the user does: tap the
+# window once to surface the SystemUI PiP overlay, then hit the Dismiss
+# (X) button. The overlay is NOT in the uiautomator tree (SystemUI window,
+# invisible to dumps), so the X is tapped by geometry: SystemUI pins the
+# menu buttons at fixed 24dp insets from the pinned task's corners.
+pip_pin_bounds() { # prints "l t r b" of the pinned task, empty if none
+    adb_e shell dumpsys activity activities | python3 -c '
+import sys, re
+for line in sys.stdin:
+    if "mWindowingMode=pinned" not in line: continue
+    m = re.search(r"mBounds=Rect\((\d+), ?(\d+) - (\d+), ?(\d+)\)", line)
+    if m: print(*m.groups()); break'
+}
 dismiss_pip() {
-    local c
-    adb_e shell input tap 540 1150   # PiP window center (right-bottom quadrant on phone AVD)
+    local b dens x y
+    b=$(pip_pin_bounds) || true
+    [ -n "$b" ] || fail "no pinned task to dismiss"
+    dens=$(adb_e shell wm density | grep -oE "[0-9]+" | head -1); dens=${dens:-440}
+    set -- $b
+    adb_e shell input tap $(( ( $1 + $3 ) / 2 )) $(( ( $2 + $4 ) / 2 ))   # surface the overlay
+    sleep 1
+    x=$(( $3 - 24 * dens / 160 )); y=$(( $2 + 24 * dens / 160 ))          # the X button
+    adb_e shell input tap $x $y
     sleep 1.5
-    c=$(node_exact "Dismiss") && { adb_e shell input tap $c; sleep 1.5; return 0; }
-    adb_e shell input keyevent KEYCODE_BACK
-    sleep 1.5
-    return 0
+    if pip_active; then   # one retry (overlay timing); never re-tap center
+                          # twice — a second center tap hits the overlay's
+                          # EXPAND button and would fullscreen instead
+        b=$(pip_pin_bounds)
+        set -- $b
+        adb_e shell input tap $(( ( $1 + $3 ) / 2 )) $(( ( $2 + $4 ) / 2 ))
+        sleep 1
+        adb_e shell input tap $x $y
+        sleep 1.5
+    fi
 }
 
 # --- seed the video + open the player (same fixture as pip.sh) ---

@@ -7,6 +7,7 @@ import android.content.res.Configuration
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
 import android.util.Rational
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -83,8 +84,14 @@ class MainActivity : ComponentActivity() {
         // onStop while still flagged as PiP means the PiP window was
         // dismissed (the X), not expanded — an expanded activity restarts
         // and resumes without stopping. Like other media apps, dismissal
-        // stops playback.
-        if (isInPictureInPictureMode) {
+        // stops playback. Locking the phone / screen-off while floating in
+        // PiP ALSO lands here — the activity is stopped while still flagged
+        // as PiP, and the PiP window returns after unlock — but there the
+        // user asked for the audio to CONTINUE. Only stop when the dismissal
+        // happened on a lit screen.
+        if (isInPictureInPictureMode &&
+            getSystemService(PowerManager::class.java).isInteractive
+        ) {
             App.get().player.stop()
         }
     }

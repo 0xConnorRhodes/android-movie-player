@@ -34,6 +34,10 @@ class PlaybackService : MediaSessionService() {
                     .build(),
                 /* handleAudioFocus = */ true
             )
+            // Keep decoding (and the partial wakelock with it) while the
+            // screen is off — locked-phone playback must not stall on CPU
+            // suspend (WAKE_LOCK permission is already in the manifest).
+            .setWakeMode(C.WAKE_MODE_LOCAL)
             .setHandleAudioBecomingNoisy(true)
             .setSeekBackIncrementMs(30_000)
             .setSeekForwardIncrementMs(30_000)

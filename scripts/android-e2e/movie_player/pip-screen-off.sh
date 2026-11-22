@@ -285,6 +285,10 @@ dismiss_pip
 pip_active && fail "PiP window not dismissed"
 S4=$(sess)
 echo "$S4" | grep -q "^PLAYING" && fail "playback kept running after PiP dismissal ('$S4')"
+# The stop path writes its final position through an async IO coroutine —
+# give it a moment to land before sampling, or the frozen-position assert
+# below races that write and reads a pre-stop value.
+sleep 3
 POS3=$(saved_pos)
 sleep 7
 POS4=$(saved_pos)

@@ -1,3 +1,36 @@
+* PiP audio keeps playing through lock / screen-off
+<2026-11-22 Sat>
+
+v114. Locking the phone (or the screen turning off) while a video floated
+in picture-in-picture stopped playback. MainActivity.onStop treated every
+onStop while the activity was still flagged as PiP as an X-dismissal and
+stopped the player — but a screen-off in PiP stops the activity the same
+way, and the PiP window survives lock and returns after unlock, so the
+dismissal reading was wrong exactly when it mattered.
+
+Fixes:
+
+- the onStop dismissal stop is now gated on PowerManager.isInteractive:
+  only a dismissal on a lit screen stops playback; lock / screen-off in
+  PiP keeps playing (audio through the MediaSessionService foreground
+  notification, as with any other background playback)
+- PlaybackService sets WAKE_MODE_LOCAL so ExoPlayer holds a partial
+  wakelock while playing and local decode cannot stall on CPU suspend
+  with the display asleep
+- MainActivity pins white status/nav icons via enableEdgeToEdge
+  (SystemBarStyle.dark): the app is dark-only, and the default style
+  follows the system theme, which drew dark icons over the near-black
+  background on light-theme devices
+
+New e2e scenario pip-screen-off: playing + HOME → PiP, KEYCODE_POWER,
+asserts session PLAYING and the app-saved position advancing through a
+14s screen-off window (same pid), PiP window back after wake, and the
+control case — dismissing the PiP window on a lit screen still stops
+playback (session leaves PLAYING, saved position frozen). A-leg
+verified the bug unfixed (session NONE at screen-off), B-leg green on
+phone + fold AVDs; folded and unfolded posture screenshots read, status
+bar legibility asserted on both.
+
 * Folders tab: long-press opens the fold-out menu; folders and files rename in place
 <2026-11-16 Sun>
 

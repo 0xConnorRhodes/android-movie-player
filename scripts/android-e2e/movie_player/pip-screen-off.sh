@@ -172,11 +172,13 @@ dismiss_pip() {
                           # twice — a second center tap hits the overlay's
                           # EXPAND button and would fullscreen instead
         b=$(pip_pin_bounds)
-        set -- $b
-        adb_e shell input tap $(( ( $1 + $3 ) / 2 )) $(( ( $2 + $4 ) / 2 ))
-        sleep 1
-        adb_e shell input tap $x $y
-        sleep 1.5
+        if [ -n "$b" ]; then
+            set -- $b
+            adb_e shell input tap $(( ( $1 + $3 ) / 2 )) $(( ( $2 + $4 ) / 2 ))
+            sleep 1
+            adb_e shell input tap $x $y
+            sleep 1.5
+        fi
     fi
 }
 

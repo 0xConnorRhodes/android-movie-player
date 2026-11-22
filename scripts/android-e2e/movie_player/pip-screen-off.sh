@@ -164,18 +164,18 @@ dismiss_pip() {
     dens=$(adb_e shell wm density | grep -oE "[0-9]+" | head -1); dens=${dens:-440}
     set -- $b
     adb_e shell input tap $(( ( $1 + $3 ) / 2 )) $(( ( $2 + $4 ) / 2 ))   # surface the overlay
-    sleep 1
+    sleep 2.5                                                            # menu must settle — a tap
+                                                                         # during the open animation is eaten
     x=$(( $3 - 24 * dens / 160 )); y=$(( $2 + 24 * dens / 160 ))          # the X button
     adb_e shell input tap $x $y
     sleep 1.5
-    if pip_active; then   # one retry (overlay timing); never re-tap center
-                          # twice — a second center tap hits the overlay's
-                          # EXPAND button and would fullscreen instead
+    if pip_active; then   # one retry; never re-tap center while the menu
+                          # is open — that hits its EXPAND button instead
         b=$(pip_pin_bounds)
         if [ -n "$b" ]; then
             set -- $b
             adb_e shell input tap $(( ( $1 + $3 ) / 2 )) $(( ( $2 + $4 ) / 2 ))
-            sleep 1
+            sleep 2.5
             adb_e shell input tap $x $y
             sleep 1.5
         fi

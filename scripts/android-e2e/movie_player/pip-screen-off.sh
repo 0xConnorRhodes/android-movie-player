@@ -138,10 +138,13 @@ sys.exit(1)')
 }
 
 wake_unlock() { # wake the screen and swipe a non-secure keyguard away if shown
-    adb_e shell input keyevent KEYCODE_POWER
-    sleep 1.5
-    screen_asleep && { sleep 1; return 0; }
     local i
+    for i in 1 2 3 4; do
+        adb_e shell input keyevent KEYCODE_POWER
+        sleep 2
+        screen_asleep || break
+    done
+    screen_asleep && return 0
     for i in 1 2 3; do
         if adb_e shell dumpsys window policy 2>/dev/null | grep -q "showing=true"; then
             adb_e shell input swipe 540 2200 540 600 200
@@ -253,8 +256,14 @@ e2e_screenshot 03-pip-playing
 
 # --- 2. screen off while floating: playback must survive ---
 adb_e shell svc power stayon false >/dev/null 2>&1 || true
-adb_e shell input keyevent KEYCODE_POWER
-sleep 1.5
+# The sleep can lag under concurrent e2e load; only press while awake so a
+# landed-but-slow press is never toggled back awake.
+i=0
+while ! screen_asleep && [ $i -lt 4 ]; do
+    adb_e shell input keyevent KEYCODE_POWER
+    sleep 2
+    i=$((i+1))
+done
 screen_asleep || fail "screen did not sleep after KEYCODE_POWER"
 
 PID1=$(adb_e shell pidof "$PKG" | tr -d '\r ')

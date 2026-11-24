@@ -118,7 +118,7 @@ for block in dump.split("package="):
 }
 
 set_metrics() { # W H CX CY from the ACTIVE display (posture-dependent)
-    read -r W H <<<"$(adb_e shell wm size | tr -dc '0-9\n' | tail -1 | tr 'x' ' ')"
+    read -r W H <<<"$(adb_e shell wm size | tr -dc '0-9x\n' | tail -1 | tr 'x' ' ')"
     [ -n "$W" ] && [ -n "$H" ] || fail "could not read wm size"
     CX=$((W / 2)); CY=$((H / 2))
 }

@@ -59,9 +59,27 @@ scroll_and_tap() { # TEXT MAX_SWIPES
     return 1
 }
 
-# pip_active — the app's activity window is the system PiP window.
+# pip_active — the app's activity window is the system PiP window. Polled:
+# a single grep after a fixed sleep loses on a loaded host (the pinned-window
+# state takes seconds to settle under emulator load, and the transition out
+# of pip on expand has its own latency).
 pip_active() {
-    adb_e shell dumpsys activity "$PKG" | grep -q "mWindowingMode=pinned"
+    local i
+    for i in 1 2 3 4 5 6 7 8; do
+        adb_e shell dumpsys activity "$PKG" | grep -q "mWindowingMode=pinned" && return 0
+        sleep 1
+    done
+    return 1
+}
+
+# pip_inactive — polled complement for the "no longer pinned" asserts.
+pip_inactive() {
+    local i
+    for i in 1 2 3 4 5 6 7 8; do
+        adb_e shell dumpsys activity "$PKG" | grep -q "mWindowingMode=pinned" || return 0
+        sleep 1
+    done
+    return 1
 }
 
 # sess — "STATE POSITION" of the app's active media session record (e.g.
@@ -174,7 +192,7 @@ echo "sess in pip (paused): $(sess)"
 # --- 2. expand back: controls re-appear (paused -> no auto-hide race) ---
 adb_e shell am start -n "$PKG/.MainActivity" >/dev/null
 sleep 2.5
-pip_active && fail "still pinned after expand"
+pip_inactive || fail "still pinned after expand"
 osd_up || fail "player controls not shown after expanding from PiP"
 e2e_screenshot 03-expanded-controls
 
@@ -196,7 +214,7 @@ e2e_screenshot 04-pip-home-auto
 # --- 4. expand back mid-play: player functional, then pause it ---
 adb_e shell am start -n "$PKG/.MainActivity" >/dev/null
 sleep 2.5
-pip_active && fail "still pinned after expand (playing)"
+pip_inactive || fail "still pinned after expand (playing)"
 sess | grep -q "^PLAYING" || fail "playback interrupted by expand"
 # settle_paused re-shows the OSD (taps the video) and pauses via the
 # transport button — proving the player UI is fully functional after
@@ -208,7 +226,7 @@ e2e_screenshot 05-expanded-playing
 # --- 5. HOME while paused -> no PiP ---
 adb_e shell input keyevent KEYCODE_HOME
 sleep 3
-pip_active && fail "HOME while paused entered PiP (should not)"
+pip_inactive || fail "HOME while paused entered PiP (should not)"
 e2e_screenshot 06-home-paused-no-pip
 
 echo "PASS: pip"

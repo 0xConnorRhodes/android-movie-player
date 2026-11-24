@@ -318,7 +318,10 @@ for i in 1 2 3; do B5=$(brightness_percent) && break; sleep 0.5; done
 # no post-lift assertion — the pill fades ~2s after lift, racing
 # uiautomator's ~1.5s dumps. ---
 sleep 2.5   # let the previous pill fade so the in-flight value is unambiguous
-adb_e shell "$MT_SH hswipe2 490 1900 590 1900 0 1200 0 1200 700 6000" &
+# Start mid-screen: the old 1900+1200 start/dy pair pushed the pointer off
+# the display (2340 tall), the touch got cancelled ~2s in and the in-flight
+# pill vanished (this leg failed on main the same way — fixed here).
+adb_e shell "$MT_SH hswipe2 490 1100 590 1100 0 900 0 900 700 6000" &
 MT_PID=$!
 sleep 1.5
 for i in 1 2 3; do BM=$(brightness_percent) && break; sleep 0.5; done

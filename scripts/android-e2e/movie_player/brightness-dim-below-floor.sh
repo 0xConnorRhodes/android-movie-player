@@ -10,11 +10,11 @@
 # the screen to the old 1% floor.
 #
 #   1. seeded from a very dim system setting (1/255 — under the old floor),
-#      a drag DOWN lands at a NEGATIVE pill value, never at/above the seed
+#      a drag DOWN lands at a NEGATIVE value, never at/above the seed
 #   2. a full drag-down sweeps deep negative (<= -40%), never past -100%
 #   3. pixel proof (no PIL — pure-python decoder): the SAME paused frame at
 #      a positive value (no overlay — the pixel appearance of everything
-#      the old app could do) vs deep negative — the center-patch median
+#      the old app could show) vs deep negative — the center-patch median
 #      drops with the overlay alpha (~0.4x at -60%). Screencap sees the
 #      overlay because it is drawn INTO the window; the backlight level
 #      never shows in a capture, which is what makes this a clean overlay
@@ -22,6 +22,12 @@
 #   4. playback unaffected at deep dim: Play starts, position advances, Pause
 #   5. the OSD brightness slider covers the same range: a tap at its left
 #      quarter labels a negative percent, far right a strongly positive one
+#
+# All value reads use the OSD brightness-row label, not the gesture pill:
+# the pill lingers only ~2s after a drag while a uiautomator dump takes
+# 1.5-2.5s on tp's software emulator (see
+# $home_repo/$home_repo/apps/android/learnings/e2e-hud-linger-vs-dump-latency.md);
+# the label is persistent whenever the expanded row is on screen.
 #
 # Folded AND unfolded legs on the fold pool:
 #   scripts/bin/android-e2e movie_player --device-class fold brightness-dim-below-floor
@@ -54,41 +60,6 @@ build_mt || { echo "mt injector build failed"; exit 1; }
 
 fail() { echo "FAIL: $1"; exit 1; }
 
-# --- signed integer from the center brightness pill (negative values are
-# the whole point of this scenario), or fails ---
-brightness_percent() {
-    e2e_dump | grep -oE 'Brightness -?[0-9]+%' | head -1 | grep -oE -- '-?[0-9]+'
-}
-brightness_percent_retry() {
-    local i b
-    for i in 1 2 3; do b=$(brightness_percent) && { echo "$b"; return 0; }; sleep 0.5; done
-    return 1
-}
-
-# The OSD brightness-slider label is plain "-55%" / "0%" text (no prefix).
-slider_label() {
-    e2e_dump | grep -oE 'text="-?[0-9]+%"' | head -1 | sed 's/text="//;s/%"//' | grep -oE -- '-?[0-9]+'
-}
-slider_label_retry() {
-    local i b
-    for i in 1 2 3; do b=$(slider_label) && { echo "$b"; return 0; }; sleep 0.7; done
-    return 1
-}
-
-# bounds "x1 y1 x2 y2" of the node whose text is that label
-label_bounds() {
-    e2e_dump | python3 -c '
-import re, sys
-for node in re.finditer(r"<node [^>]*>", sys.stdin.read()):
-    tag = node.group(0)
-    tm = re.search(r"text=\"([^\"]*)\"", tag)
-    if not tm or not re.fullmatch(r"-?[0-9]+%", tm.group(1)): continue
-    bm = re.search(r"bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]\"", tag)
-    if not bm: continue
-    print(" ".join(bm.groups())); sys.exit(0)
-sys.exit(1)'
-}
-
 node_exact() { # EXACT_TEXT — prints "x y"
     e2e_dump | E2E_TARGET="$1" python3 -c '
 import os, re, sys
@@ -104,28 +75,47 @@ sys.exit(1)'
 }
 tap_exact() { local c; c=$(node_exact "$1") && adb_e shell input tap $c; }
 
-# Show the OSD (tap center) and wait for DESC to appear, retrying the tap:
-# screencap -d eats the NEXT input event on this software emulator, so the
-# first tap after a screenshot silently vanishes. Mid-loop wait keeps the
-# a11y tree a beat behind the fade-in too.
-show_osd_tap() { # DESC
+# Make sure the OSD is up and DESC is on screen, toggling with center taps.
+# Retries: the first tap after a screenshot silently vanishes (screencap -d
+# eats the next input event on this software emulator), and one dump right
+# after the fade-in can serve the stale pre-change a11y tree.
+show_osd() { # DESC
     local i
-    for i in 1 2 3; do
+    for i in 1 2 3 4; do
+        if e2e_text_on_screen "$1"; then return 0; fi
         adb_e shell input tap "$CX" "$CY"
-        e2e_wait_text "$1" 5 && return 0
+        e2e_wait_text "$1" 4
     done
-    return 1
+    e2e_text_on_screen "$1"
 }
 
-# From the app home, reach the video row and open it. The folded cover's
-# home tab is the empty-recents state ("Browse folders") — the file grid
-# lives behind that button / the Folders tab; unfolded home lists it direct.
-open_video() {
-    e2e_text_on_screen "e2e-testsrc.mp4" && return 0
-    tap_exact "Browse folders" || e2e_tap_text "Folders"
-    sleep 1.5
-    e2e_text_on_screen "e2e-testsrc.mp4" || e2e_tap_text "Folders"
-    e2e_wait_text "e2e-testsrc.mp4" 15
+# The OSD brightness-slider label is plain "-55%" / "0%" text (no prefix).
+slider_label() {
+    e2e_dump | grep -oE 'text="-?[0-9]+%"' | head -1 | sed 's/text="//;s/%"//' | grep -oE -- '-?[0-9]+'
+}
+
+# Persistent brightness read: show the OSD, expand the brightness row, read
+# its label. Never races a fade — unlike the gesture pill. Leaves the OSD
+# up (it auto-hides).
+read_brightness_label() {
+    show_osd "Brightness" || return 1
+    e2e_text_on_screen "%" || tap_exact "Brightness"   # expand the row
+    e2e_wait_text "%" 6 || return 1
+    slider_label
+}
+
+# bounds "x1 y1 x2 y2" of the node whose text is that label
+label_bounds() {
+    e2e_dump | python3 -c '
+import re, sys
+for node in re.finditer(r"<node [^>]*>", sys.stdin.read()):
+    tag = node.group(0)
+    tm = re.search(r"text=\"([^\"]*)\"", tag)
+    if not tm or not re.fullmatch(r"-?[0-9]+%", tm.group(1)): continue
+    bm = re.search(r"bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]\"", tag)
+    if not bm: continue
+    print(" ".join(bm.groups())); sys.exit(0)
+sys.exit(1)'
 }
 
 # Active-display screenshot with retry (plain screencap grabs a stale
@@ -185,9 +175,8 @@ for y in range(h):
     out[y * stride:(y + 1) * stride] = line
     prev = line
 
-# center patch: clear of OSD chrome and edge HUDs. The brightness pill is
-# center-screen but only lingers ~2s after a gesture; callers sleep it off
-# before capturing.
+# center patch: clear of OSD chrome and edge HUDs. Callers let the OSD
+# auto-hide before capturing, and the (brief) gesture pill fades within 2s.
 vals = []
 for y in range(int(h * 0.30), int(h * 0.70), 4):
     base = y * stride
@@ -200,9 +189,9 @@ PYEOF
 }
 
 # One arm-then-drag brightness gesture; positive DY drags DOWN (dimmer),
-# the value moves DY/H of the full range. Args: START_Y DY HOLD_MS DRAG_MS.
+# the value moves DY/H of the full range. Args: START_Y DY.
 dim_drag() {
-    adb_e shell "$MT_SH dtaphold $CX $1 $2 $3 $4" >/dev/null 2>&1
+    adb_e shell "$MT_SH dtaphold $CX $1 $2 750 500" >/dev/null 2>&1
 }
 # px-dy worth PCT range points at the current posture ($H is set per leg).
 dy_for_pct() {
@@ -211,8 +200,8 @@ dy_for_pct() {
 # Move the value by PCT points (positive = brighter/up, negative = dimmer),
 # chunked to <=30 pts per drag: a single big drag would push the pointer
 # off the display (an up-drag from mid-screen by 80% of H ends above y=0),
-# which cancels the gesture mid-flight and no pill ever appears. Arms are
-# taken alternately at 70% / 25% height so both directions stay on screen.
+# which cancels the gesture mid-flight. Arms are taken at 70% / 25% height
+# so both directions stay on screen.
 dim_drag_pct() { # PCT
     local pct=$1 step y dypx
     while [ "$pct" -ne 0 ]; do
@@ -225,7 +214,7 @@ dim_drag_pct() { # PCT
             y=$(( H * 25 / 100 ))
             dypx=$(dy_for_pct "$step")
         fi
-        dim_drag "$y" "$dypx" 750 500
+        dim_drag "$y" "$dypx"
         sleep 0.4
         pct=$(( pct - (pct > 0 ? step : -step) ))
     done
@@ -265,7 +254,7 @@ run_posture() { # TAG — full leg set at the CURRENT posture. The sync/vids
 # SAF grant already exists (granted once below, unfolded — the documentsui
 # picker's compact folded layout hides the drawer entries this flow taps),
 # and it persists in app data across force-stops and posture changes.
-    local tag="$1" B B2 base dark tr_l lb midy tx track_l track_r dens
+    local tag="$1" B B2 base dark tx lb midy track_l track_r dens
     dim=$(adb_e shell wm size | tr -dc '0-9x')
     W=${dim%%x*}; H=${dim##*x}
     CX=$((W / 2)); CY=$((H * 47 / 100)); TAP_Y=$((H * 45 / 100))
@@ -281,30 +270,28 @@ run_posture() { # TAG — full leg set at the CURRENT posture. The sync/vids
     tap_exact "e2e-testsrc.mp4"
     sleep 3
     settle_paused || fail "[$tag] could not reach paused+OSD state"
-    sleep 3.5   # let the OSD auto-hide so screenshots see clean video
 
     # --- 1. THE regression: the system level (1/255) sits UNDER the old 1%
     # app floor. A drag DOWN must go further DOWN (negative) — the old clamp
     # pulled the value UP to 1%, brightening a system-dimmed screen. ---
     dim_drag_pct -6
-    B=$(brightness_percent_retry) || fail "[$tag] no brightness pill after small drag down"
+    B=$(read_brightness_label) || fail "[$tag] brightness value unreadable after small drag down"
     [ "$B" -le 0 ] || fail "[$tag] drag down from a sub-floor system level did not go negative (got ${B}% — the old 1% floor raised the screen)"
     echo "  ok($tag): seeded ~1% system, drag down -> ${B}%"
 
     # --- 2. sweep deep into the negative range ---
     dim_drag_pct -60
-    B2=$(brightness_percent_retry) || fail "[$tag] no pill after deep drag"
+    B2=$(read_brightness_label) || fail "[$tag] brightness value unreadable after deep drag"
     [ "$B2" -le -40 ] || fail "[$tag] deep drag did not reach the negative range (got ${B2}%)"
     [ "$B2" -ge -100 ] || fail "[$tag] value below the -100% floor (got ${B2}%)"
     echo "  ok($tag): deep drag -> ${B2}%"
-    shot "$tag-1-deep-negative" || fail "[$tag] deep-negative screenshot"
 
     # --- 3. playback unaffected at deep dim: Play starts, time advances ---
-    show_osd_tap "Play" || fail "[$tag] OSD (Play button) missing while dimmed"
+    show_osd "Play" || fail "[$tag] OSD (Play button) missing while dimmed"
     tap_exact "Play" || fail "[$tag] Play button vanished after wait"
     sleep 1.5
     STRICT=1 e2e_player_paused && fail "[$tag] player still paused after Play at deep dim"
-    show_osd_tap "Pause" || fail "[$tag] Pause button missing while dimmed"
+    show_osd "Pause" || fail "[$tag] Pause button missing while dimmed"
     tap_exact "Pause" || fail "[$tag] Pause button vanished after wait"
     echo "  ok($tag): playback works at ${B2}%"
 
@@ -312,9 +299,9 @@ run_posture() { # TAG — full leg set at the CURRENT posture. The sync/vids
     # overlay — everything the old app's floor could show) vs deep negative
     # (overlay). The overlay scales captured pixels by 1 - alpha. ---
     dim_drag_pct 80   # up out of the negative range -> ~ +14%, overlay off
-    B=$(brightness_percent_retry) || fail "[$tag] no pill after park up"
+    B=$(read_brightness_label) || fail "[$tag] brightness value unreadable after park up"
     [ "$B" -gt 0 ] || fail "[$tag] park-up landed at ${B}% (want > 0: baseline must be overlay-free)"
-    sleep 3.5   # pill off screen before capturing
+    sleep 3.5   # OSD auto-hides so the screenshot sees clean video
     shot "$tag-2-baseline-positive" || fail "[$tag] baseline screenshot"
     base=$(patch_median "$E2E_OUT/$tag-2-baseline-positive.png") || fail "[$tag] baseline decode"
     base=${base#median=}
@@ -322,7 +309,7 @@ run_posture() { # TAG — full leg set at the CURRENT posture. The sync/vids
         || fail "[$tag] baseline patch too dark to compare (median=$base)"
 
     dim_drag_pct -65    # down ~65 pts -> ~ -50..-60%
-    B=$(brightness_percent_retry) || fail "[$tag] no pill after dim down"
+    B=$(read_brightness_label) || fail "[$tag] brightness value unreadable after dim down"
     [ "$B" -le -40 ] || fail "[$tag] dim-down landed at ${B}% (want <= -40)"
     sleep 3.5
     shot "$tag-3-below-floor-dim" || fail "[$tag] dim screenshot"
@@ -336,10 +323,9 @@ run_posture() { # TAG — full leg set at the CURRENT posture. The sync/vids
     # --- 5. the OSD slider covers the same range: left quarter negative,
     # far right strongly positive. Track spans from after the row icon to
     # just before the label; dp positions via the live density. ---
-    show_osd_tap "Brightness" || fail "[$tag] Brightness toolbar button missing"
-    tap_exact "Brightness" || fail "[$tag] Brightness button vanished after wait"
+    show_osd "Brightness" || fail "[$tag] Brightness toolbar button missing"
+    e2e_text_on_screen "%" || tap_exact "Brightness"   # expand the row
     e2e_wait_text "%" 8 || fail "[$tag] brightness slider row did not expand"
-    sleep 0.5
     lb=$(label_bounds) || fail "[$tag] brightness slider label not found"
     set -- $lb
     midy=$(( ($2 + $4) / 2 ))
@@ -349,27 +335,35 @@ run_posture() { # TAG — full leg set at the CURRENT posture. The sync/vids
     tx=$(( track_l + (track_r - track_l) / 4 ))
     adb_e shell input tap $tx $midy
     sleep 1
-    tr_l=$(slider_label_retry) || fail "[$tag] slider label after left-quarter tap"
-    [ "$tr_l" -lt 0 ] || fail "[$tag] slider left quarter shows ${tr_l}% (want negative)"
+    B=$(slider_label) || fail "[$tag] slider label after left-quarter tap"
+    [ "$B" -lt 0 ] || fail "[$tag] slider left quarter shows ${B}% (want negative)"
     tx=$(( track_l + (track_r - track_l) * 9 / 10 ))
     adb_e shell input tap $tx $midy
     sleep 1
-    tr_l=$(slider_label_retry) || fail "[$tag] slider label after right tap"
-    [ "$tr_l" -gt 50 ] || fail "[$tag] slider far right shows ${tr_l}% (want strongly positive)"
-    echo "  ok($tag): slider spans the range (left quarter negative, right -> ${tr_l}%)"
-    adb_e shell input tap "$CX" "$CY"; sleep 1
+    B=$(slider_label) || fail "[$tag] slider label after right tap"
+    [ "$B" -gt 50 ] || fail "[$tag] slider far right shows ${B}% (want strongly positive)"
+    echo "  ok($tag): slider spans the range (left quarter negative, right -> ${B}%)"
 }
 
-# --- fold posture handling: real CLOSED/OPENED legs on the fold pool; a
-# single leg on flat AVDs (harness discards state per run — no cleanup) ---
-if e2e_is_fold_avd; then
-    e2e_set_posture OPENED   # grant flow needs the unfolded two-pane picker
-fi
+# From the app home, reach the video row and open it. The folded cover's
+# home tab is the empty-recents state ("Browse folders") — the file grid
+# lives behind that button / the Folders tab; unfolded home lists it direct.
+open_video() {
+    e2e_text_on_screen "e2e-testsrc.mp4" && return 0
+    tap_exact "Browse folders" || e2e_tap_text "Folders"
+    sleep 1.5
+    e2e_text_on_screen "e2e-testsrc.mp4" || e2e_tap_text "Folders"
+    e2e_wait_text "e2e-testsrc.mp4" 15
+}
 
-# --- seed the video + grant sync/vids once (from brightness-override.sh) ---
+# --- seed the video + grant sync/vids once (from brightness-override.sh);
+# the picker needs the unfolded two-pane layout, so open the fold first ---
 adb_e shell mkdir -p /sdcard/sync/vids
 if ! adb_e shell "ls $VID" >/dev/null 2>&1; then
     adb_e push "$ASSET" "$VID" >/dev/null
+fi
+if e2e_is_fold_avd; then
+    e2e_set_posture OPENED
 fi
 adb_e shell am force-stop "$PKG"
 e2e_launch "$PKG"
@@ -393,6 +387,8 @@ if ! e2e_text_on_screen "e2e-testsrc.mp4"; then
     e2e_wait_text "e2e-testsrc.mp4" 20
 fi
 
+# --- fold posture handling: real CLOSED/OPENED legs on the fold pool; a
+# single leg on flat AVDs (harness discards state per run — no cleanup) ---
 if e2e_is_fold_avd; then
     e2e_set_posture CLOSED
     run_posture folded

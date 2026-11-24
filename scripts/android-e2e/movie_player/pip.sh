@@ -46,7 +46,16 @@ for node in re.finditer(r"<node [^>]*>", xml):
     x1,y1,x2,y2 = map(int, bm.groups()); print((x1+x2)//2,(y1+y2)//2); sys.exit(0)
 sys.exit(1)'
 }
-tap_exact() { local c; c=$(node_exact "$1") && adb_e shell input tap $c; }
+tap_exact() { # TEXT/DESC — retried: dumps intermittently return empty on a
+    # loaded host (broken pipe / partial trees), and a single miss reads as a
+    # missing button.
+    local c i
+    for i in 1 2 3; do
+        c=$(node_exact "$1") && adb_e shell input tap $c && return 0
+        sleep 1.2
+    done
+    return 1
+}
 
 scroll_and_tap() { # TEXT MAX_SWIPES
     local text="$1" max="$2" i

@@ -266,7 +266,11 @@ run_posture() { # TAG — full leg set at the CURRENT posture. The sync/vids
 
     # --- 3. playback unaffected at deep dim: Play starts, time advances ---
     adb_e shell input tap "$CX" "$CY"; sleep 1
-    tap_exact "Play" || fail "[$tag] Play button missing while dimmed"
+    tap_exact "Play" || {
+        e2e_dump > "$E2E_OUT/$tag-fail-no-play.xml" 2>/dev/null || true
+        shot "$tag-fail-no-play-shot" || true
+        fail "[$tag] Play button missing while dimmed"
+    }
     sleep 1.5
     STRICT=1 e2e_player_paused && fail "[$tag] player still paused after Play at deep dim"
     adb_e shell input tap "$CX" "$CY"; sleep 1

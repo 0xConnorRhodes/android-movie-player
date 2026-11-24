@@ -17,13 +17,16 @@
 #      including its edge case: pressing it while folded + portrait
 #      re-exits full screen immediately (bars stay shown, icon unchanged).
 #
-# Ground truth for bars-shown vs hidden: the uiautomator dump contains
-# SystemUI nodes (the clock) exactly when the status bar is on screen —
-# the immersive cling hides no dumps (its scrim hides APP nodes, and the
-# wait loop dismisses it anyway). Every leg also asserts the screenshot's
-# pixel dimensions (which display + rotation the app really rendered in:
-# folded cover 1080x2424, unfolded inner 2076x2152, transposed in
-# landscape) and polls `mCurrentRotation`, so a silent posture/rotation
+# Ground truth for bars-shown vs hidden: the a11y tree on this image never
+# contains SystemUI status-bar nodes, so the oracle is the APP's own inset
+# geometry in the dump. The OSD top bar pads by statusBars union displayCutout
+# and the bottom chrome by navigationBars — so with bars shown the title row
+# starts ~60-80px down and the lowest chrome node ends ~100px above the
+# window bottom; with bars hidden they hug the edges (~20px / ~44px). Pure
+# app-node bounds, rotation-independent. Every leg also asserts the
+# screenshot's pixel dimensions (which display + rotation the app really
+# rendered in: folded cover 1080x2424, unfolded inner 2076x2152, transposed
+# in landscape) and polls `mCurrentRotation`, so a silent posture/rotation
 # failure cannot masquerade as a pass. One launch, one video, one app
 # process across every transition — the bars respond dynamically while
 # playback runs, never via a restart.
@@ -139,10 +142,15 @@ settle_osd_paused() {
     return 1
 }
 
-# True ground truth for the system bars: the status bar's SystemUI nodes
-# (clock, battery) appear in the dump exactly when the bar is on screen.
+# True ground truth for the system bars, from the app's OWN inset geometry
+# (this image's a11y tree never exposes SystemUI status-bar nodes): with
+# bars shown, the OSD title row (desc "Back") starts below the status-bar
+# inset and the lowest chrome node ends above the nav-bar inset; with bars
+# hidden both hug the window edges. Thresholds in px @390dpi: shown needs
+# top_gap >= 55 and bottom_gap >= 70; hidden needs top_gap <= 30 and
+# bottom_gap <= 60 (measured gaps: ~66-78/~100 shown vs ~20/~44 hidden).
 wait_bars() { # shown|hidden LABEL
-    local expect="$1" label="$2" i xml found=""
+    local expect="$1" label="$2" i xml verdict=""
     for i in 1 2 3 4 5 6 7 8 9 10; do
         xml=$(e2e_dump) || { sleep 1.5; continue; }
         if printf '%s' "$xml" | grep -q 'text="Got it"'; then
@@ -151,19 +159,44 @@ wait_bars() { # shown|hidden LABEL
             sleep 1.5
             continue
         fi
-        found=$(printf '%s' "$xml" | grep -c 'package="com.android.systemui"')
-        if [ "$expect" = "shown" ] && [ "$found" -gt 0 ]; then
-            note "$label: bars SHOWN (systemui nodes=$found)"; return 0
-        fi
-        if [ "$expect" = "hidden" ] && [ "$found" = "0" ]; then
-            note "$label: bars HIDDEN (full screen)"; return 0
-        fi
+        verdict=$(printf '%s' "$xml" | BARS_EXPECT="$expect" python3 -c '
+import os, re, sys
+xml = sys.stdin.read()
+expect = os.environ["BARS_EXPECT"]
+nodes = []
+for node in re.finditer(r"<node [^>]*>", xml):
+    tag = node.group(0)
+    bm = re.search(r"bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]\"", tag)
+    dm = re.search(r"content-desc=\"([^\"]*)\"", tag)
+    if not bm:
+        continue
+    x1, y1, x2, y2 = map(int, bm.groups())
+    nodes.append((dm.group(1) if dm else "", y1, y2))
+if not nodes:
+    sys.exit("no nodes in dump")
+# Edge-to-edge app window: the lowest app node marks the window bottom.
+win_h = max(n[2] for n in nodes)
+top = [n[1] for n in nodes if n[0] == "Back"]
+bottoms = [n[2] for n in nodes if n[0] in (
+    "Back 30s", "Play", "Pause", "Forward 30s", "Lock", "Brightness",
+    "Enter full screen", "Exit full screen")]
+if not top or not bottoms:
+    sys.exit("OSD nodes missing (controls hidden?)")
+top_gap = min(top)
+bottom_gap = win_h - max(bottoms)
+shown = top_gap >= 55 and bottom_gap >= 70
+hidden = top_gap <= 30 and bottom_gap <= 60
+ok = (expect == "shown" and shown) or (expect == "hidden" and hidden)
+if not ok:
+    sys.exit("inconclusive for %s (top_gap=%d bottom_gap=%d)" % (expect, top_gap, bottom_gap))
+print("top_gap=%d bottom_gap=%d -> bars %s" % (top_gap, bottom_gap, expect))
+') && { note "$label: bars $expect — $verdict"; return 0; }
         sleep 1.5
     done
-    echo "e2e: FAIL — $label: expected bars $expect (systemui nodes=${found:-none})" >&2
+    echo "e2e: FAIL — $label: expected bars $expect (last: ${verdict:-dump failed})" >&2
     printf '%s' "$xml" > "$E2E_OUT/fail-bars-$label-dump.xml" 2>/dev/null || true
     adb_e shell dumpsys window windows 2>/dev/null \
-        | grep -iE 'requestedVisibleTypes|immersive' | head -8 \
+        | grep -iE 'immersive|statusbar|navbar' | head -8 \
         > "$E2E_OUT/fail-bars-$label-dumpsys.txt" 2>/dev/null || true
     return 1
 }

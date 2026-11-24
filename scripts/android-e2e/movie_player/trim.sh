@@ -126,7 +126,7 @@ set_metrics() { # W H CX CY from the ACTIVE display (posture-dependent)
 settle_paused() {
     local i xml play pb
     tap_exact "Got it" 2>/dev/null || true
-    for i in 1 2 3 4 5 6; do
+    for i in $(seq 1 12); do
         xml=$(e2e_dump) || continue
         play=$(echo "$xml" | grep -oE 'content-desc="(Play|Pause)"' | head -1 | cut -d'"' -f2)
         pb=$(echo "$xml" | python3 -c '

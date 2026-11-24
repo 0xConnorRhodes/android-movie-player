@@ -132,20 +132,89 @@ video_paused() {
     [ -n "$t1" ] && [ "$t1" = "$t2" ]
 }
 
+# Strict variant: no time text at all counts as NOT paused (used by
+# entry_pause, where a false "paused" verdict would skip every mechanism).
+video_paused_strict() {
+    local t1 t2 tries=0
+    while :; do
+        t1=$(e2e_dump | grep -oE 'text="[0-9]+:[0-9][0-9]?"' | head -1)
+        [ -n "$t1" ] && break
+        tries=$((tries + 1))
+        [ "$tries" -ge 3 ] && return 1
+        sleep 1
+    done
+    sleep 1.3
+    t2=$(e2e_dump | grep -oE 'text="[0-9]+:[0-9][0-9]?"' | head -1)
+    [ -n "$t1" ] && [ "$t1" = "$t2" ]
+}
+
+# One-time entry pause for the freshly opened, PLAYING video. Every other
+# settle relies on the pause-center cache seeded here. Mechanisms, in order:
+#   a. media-session dispatch pause (works when playback is already up;
+#      lost if it fires before the session has the item — harmless)
+#   b. the notification shade's media card Pause button (dumpable overlay)
+#   c. show the OSD, then keep it alive with background gutter taps: a tap
+#      on the chrome Column (x=30 is its left gutter, left of the first
+#      button) increments controlsActivity and resets the 3s auto-hide
+#      timer every 1.5s, so the uiautomator dump — however slow — always
+#      lands on a VISIBLE OSD. Its Pause bounds then get tapped, and the
+#      bounds go into the cache for every later settle.
+entry_pause() {
+    local i k xml c bg dim W H
+    video_paused_strict && return 0
+    for i in 1 2; do
+        adb_e shell cmd media_session dispatch pause >/dev/null 2>&1 || true
+        sleep 2.5
+        video_paused_strict && return 0
+    done
+    if adb_e shell cmd statusbar expand-notifications >/dev/null 2>&1; then
+        sleep 1.5
+        if tap_target "Pause"; then
+            sleep 1
+            adb_e shell input keyevent 4 >/dev/null 2>&1 || true
+            sleep 1
+            video_paused_strict && return 0
+        fi
+        adb_e shell input keyevent 4 >/dev/null 2>&1 || true
+        sleep 1
+    fi
+    dim=$(wm_size); W=${dim%%x*}; H=${dim##*x}
+    for i in 1 2 3; do
+        mid_tap
+        ( for k in 1 2 3 4 5 6 7 8; do
+              adb_e shell input tap 30 $((H - 60)) >/dev/null 2>&1
+              sleep 1.5
+          done ) &
+        bg=$!
+        xml=$(e2e_dump) || xml=""
+        wait "$bg" || true
+        [ -n "$xml" ] || continue
+        c=$(center_from "$xml" "Pause")
+        if [ -n "$c" ]; then
+            echo "$c" > "$E2E_OUT/pause-center.txt"
+            adb_e shell input tap $c
+            sleep 1
+            video_paused_strict && return 0
+        fi
+    done
+    return 1
+}
+
 # Pause playback (if needed) and make sure the OSD is on screen. The OSD
 # auto-hides after 3s of PLAYING and uiautomator dumps during playback land
-# too late to beat it, so: (1) try the media-session pause once (keycode
-# 127, no-op when already paused; stderr logged for evidence), (2) whenever
-# a dump DOES show the Pause button, remember its center — from then on
-# "show controls + pause by cached coordinate" lands well inside the 3s
-# window without any dump. The cache is invalidated on every posture /
-# rotation change (different display geometry). Then read ONE dump per
-# attempt; handles the immersive cling inline. A dump showing the player
-# (chrome row) with no transport nodes is a raced dump — retry, do NOT tap:
-# the mid-screen tap would just hide a visible OSD.
+# too late to beat it, so entry_pause (above) pauses once and seeds the
+# cached Pause coordinate; from then on "show controls + pause by cached
+# coordinate" lands well inside the 3s window without any dump. The cache
+# is invalidated on every posture / rotation change (different display
+# geometry). Then read ONE dump per attempt; handles the immersive cling
+# inline. A dump showing the player (chrome row) with no transport nodes is
+# a raced dump — retry, do NOT tap: the mid-screen tap would just hide a
+# visible OSD.
 settle_osd_paused() {
     local i xml play back c
-    adb_e shell cmd media_session dispatch pause > "$E2E_OUT/dispatch-pause.log" 2>&1 || true
+    if [ ! -s "$E2E_OUT/pause-center.txt" ]; then
+        entry_pause || true
+    fi
     for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14; do
         if [ -s "$E2E_OUT/pause-center.txt" ] && ! video_paused; then
             adb_e shell cmd media_session dispatch pause >/dev/null 2>&1 || true

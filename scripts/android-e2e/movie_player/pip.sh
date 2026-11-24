@@ -106,8 +106,17 @@ for block in dump.split("package="):
     break'
 }
 
-# osd_up — the bottom toolbar (transport controls) is on screen.
-osd_up() { e2e_text_on_screen "Back 30s"; }
+# osd_up — the bottom toolbar (transport controls) is on screen. Polled:
+# right after expanding from PiP the controls fade in while the dump takes
+# seconds on a loaded host.
+osd_up() {
+    local i
+    for i in 1 2 3 4 5 6; do
+        e2e_text_on_screen "Back 30s" && return 0
+        sleep 1.2
+    done
+    return 1
+}
 
 # settle_paused — leave the player PAUSED with the OSD visible, using ONE
 # dump per step (pause via the OSD button; re-show the OSD with a center tap

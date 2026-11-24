@@ -294,15 +294,17 @@ set_rotation() { # 0|1 — rotation lock via user_rotation (player follows:
     adb_e shell settings put system user_rotation "$1"
 }
 
-wait_rotation() { # 0|1 LABEL
-    local want="$1" label="$2" got="" i
+wait_rotation() { # 0|1 LABEL — 0 = portrait (ROTATION_0), 1 = landscape
+    # (ROTATION_90; this image reports surface-rotation tokens, not indices)
+    local want="$1" label="$2" got="" i wanttok="ROTATION_0"
+    [ "$want" = "1" ] && wanttok="ROTATION_90"
     for i in 1 2 3 4 5 6 7 8; do
         got=$(adb_e shell "dumpsys window displays | grep -m1 mCurrentRotation" \
             | grep -oE 'ROTATION_[0-9]+')
-        [ "$got" = "ROTATION_$want" ] && { note "$label: rotation=$got"; return 0; }
+        [ "$got" = "$wanttok" ] && { note "$label: rotation=$got"; return 0; }
         sleep 1
     done
-    echo "e2e: FAIL — $label: rotation stuck at ${got:-none}, want ROTATION_$want" >&2
+    echo "e2e: FAIL — $label: rotation stuck at ${got:-none}, want $wanttok" >&2
     return 1
 }
 

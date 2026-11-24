@@ -189,12 +189,15 @@ settle_osd_paused() {
 }
 
 # True ground truth for the system bars, from the app's OWN inset geometry
-# (this image's a11y tree never exposes SystemUI status-bar nodes): with
-# bars shown, the OSD title row (desc "Back") starts below the status-bar
-# inset and the lowest chrome node ends above the nav-bar inset; with bars
-# hidden both hug the window edges. Thresholds in px @390dpi: shown needs
-# top_gap >= 55 and bottom_gap >= 70; hidden needs top_gap <= 30 and
-# bottom_gap <= 60 (measured gaps: ~66-78/~100 shown vs ~20/~44 hidden).
+# (this image's a11y tree never exposes SystemUI status-bar nodes): the OSD
+# bottom chrome pads by navigationBars, so with the nav bar shown the lowest
+# chrome node ends ~59px higher above the window bottom than when hidden.
+# Measured across postures: hidden bottom_gap 44-69px (portrait + landscape,
+# the landscape pill sits a little lower), shown 117-128px. Cutout insets
+# vary per posture (landscape's side punch hole pushes the top row down),
+# so top_gap is logged but NOT classified — the nav bar carries the state
+# (both bars hide/show together), and the status bar's own presence on
+# shown legs is asserted by e2e_assert_status_bar_legible + the screenshots.
 wait_bars() { # shown|hidden LABEL
     local expect="$1" label="$2" i xml verdict=""
     for i in 1 2 3 4 5 6 7 8 9 10; do
@@ -230,8 +233,8 @@ if not top or not bottoms:
     sys.exit("OSD nodes missing (controls hidden?)")
 top_gap = min(top)
 bottom_gap = win_h - max(bottoms)
-shown = top_gap >= 55 and bottom_gap >= 70
-hidden = top_gap <= 30 and bottom_gap <= 60
+shown = bottom_gap >= 100
+hidden = bottom_gap <= 95
 ok = (expect == "shown" and shown) or (expect == "hidden" and hidden)
 if not ok:
     sys.exit("inconclusive for %s (top_gap=%d bottom_gap=%d)" % (expect, top_gap, bottom_gap))

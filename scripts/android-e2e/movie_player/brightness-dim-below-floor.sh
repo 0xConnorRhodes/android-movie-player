@@ -35,8 +35,8 @@
 
 PKG="${E2E_PKG:?}"
 MT_SH="CLASSPATH=/data/local/tmp/mtinject.dex app_process /system/bin MT"
-VID=/sdcard/sync/vids/e2e-testsrc.mp4
-ASSET="$(dirname "${BASH_SOURCE[0]}")/assets/e2e-testsrc.mp4"
+VID=/sdcard/sync/vids/e2e-testsrc-20min.mp4
+ASSET="$(dirname "${BASH_SOURCE[0]}")/assets/e2e-testsrc-20min.mp4"
 
 adb_e shell cmd connectivity airplane-mode enable >/dev/null 2>&1 || true
 adb_e shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS >/dev/null 2>&1 || true
@@ -325,7 +325,7 @@ run_posture() { # TAG — full leg set at the CURRENT posture. The sync/vids
     e2e_launch "$PKG"
     e2e_wait_text "Movie Player" 30
     open_video || fail "[$tag] video row not reachable"
-    tap_exact "e2e-testsrc.mp4"
+    tap_exact "e2e-testsrc-20min.mp4"
     sleep 3
     settle_paused || fail "[$tag] could not reach paused+OSD state"
 
@@ -418,11 +418,11 @@ run_posture() { # TAG — full leg set at the CURRENT posture. The sync/vids
 # home tab is the empty-recents state ("Browse folders") — the file grid
 # lives behind that button / the Folders tab; unfolded home lists it direct.
 open_video() {
-    e2e_text_on_screen "e2e-testsrc.mp4" && return 0
+    e2e_text_on_screen "e2e-testsrc-20min.mp4" && return 0
     tap_exact "Browse folders" || e2e_tap_text "Folders"
     sleep 1.5
-    e2e_text_on_screen "e2e-testsrc.mp4" || e2e_tap_text "Folders"
-    e2e_wait_text "e2e-testsrc.mp4" 15
+    e2e_text_on_screen "e2e-testsrc-20min.mp4" || e2e_tap_text "Folders"
+    e2e_wait_text "e2e-testsrc-20min.mp4" 15
 }
 
 # --- seed the video + grant sync/vids once (from brightness-override.sh);
@@ -437,23 +437,23 @@ fi
 adb_e shell am force-stop "$PKG"
 e2e_launch "$PKG"
 e2e_wait_text "Movie Player" 30
-if ! e2e_text_on_screen "e2e-testsrc.mp4"; then
+if ! e2e_text_on_screen "e2e-testsrc-20min.mp4"; then
     e2e_tap_text "Folders"
     e2e_wait_text "Add folder" 15
     tap_exact "Add folder"
     sleep 2
     e2e_wait_text "USE THIS FOLDER" 20
-    if ! e2e_text_on_screen "e2e-testsrc.mp4"; then
+    if ! e2e_text_on_screen "e2e-testsrc-20min.mp4"; then
         sleep 2
         adb_e shell input swipe 540 1800 540 600 400; sleep 1
         tap_exact "sync" || true; sleep 1.5
         tap_exact "vids" || true; sleep 1.5
-        e2e_wait_text "e2e-testsrc.mp4" 15
+        e2e_wait_text "e2e-testsrc-20min.mp4" 15
     fi
     tap_exact "USE THIS FOLDER"
     e2e_wait_text "ALLOW" 10
     tap_exact "ALLOW"
-    e2e_wait_text "e2e-testsrc.mp4" 20
+    e2e_wait_text "e2e-testsrc-20min.mp4" 20
 fi
 
 # --- fold posture handling: real CLOSED/OPENED legs on the fold pool; a

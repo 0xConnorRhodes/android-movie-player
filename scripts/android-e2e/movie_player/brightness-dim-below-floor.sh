@@ -200,13 +200,35 @@ PYEOF
 }
 
 # One arm-then-drag brightness gesture; positive DY drags DOWN (dimmer),
-# the value moves DY/H of the full range. Args: DY HOLD_MS DRAG_MS.
+# the value moves DY/H of the full range. Args: START_Y DY HOLD_MS DRAG_MS.
 dim_drag() {
-    adb_e shell "$MT_SH dtaphold $CX $TAP_Y $1 $2 $3" >/dev/null 2>&1
+    adb_e shell "$MT_SH dtaphold $CX $1 $2 $3 $4" >/dev/null 2>&1
 }
 # px-dy worth PCT range points at the current posture ($H is set per leg).
 dy_for_pct() {
     python3 -c "print(int($H * $1 / 100.0))"
+}
+# Move the value by PCT points (positive = brighter/up, negative = dimmer),
+# chunked to <=30 pts per drag: a single big drag would push the pointer
+# off the display (an up-drag from mid-screen by 80% of H ends above y=0),
+# which cancels the gesture mid-flight and no pill ever appears. Arms are
+# taken alternately at 70% / 25% height so both directions stay on screen.
+dim_drag_pct() { # PCT
+    local pct=$1 step y dypx
+    while [ "$pct" -ne 0 ]; do
+        if [ "$pct" -gt 0 ]; then
+            step=$(( pct < 30 ? pct : 30 ))
+            y=$(( H * 70 / 100 ))
+            dypx=$(( -$(dy_for_pct "$step") ))
+        else
+            step=$(( -pct < 30 ? -pct : 30 ))
+            y=$(( H * 25 / 100 ))
+            dypx=$(dy_for_pct "$step")
+        fi
+        dim_drag "$y" "$dypx" 750 500
+        sleep 0.4
+        pct=$(( pct - (pct > 0 ? step : -step) ))
+    done
 }
 
 # settle_paused — leave the player PAUSED (from brightness-override.sh).
@@ -264,13 +286,13 @@ run_posture() { # TAG — full leg set at the CURRENT posture. The sync/vids
     # --- 1. THE regression: the system level (1/255) sits UNDER the old 1%
     # app floor. A drag DOWN must go further DOWN (negative) — the old clamp
     # pulled the value UP to 1%, brightening a system-dimmed screen. ---
-    dim_drag "$(dy_for_pct 6)" 750 400
+    dim_drag_pct -6
     B=$(brightness_percent_retry) || fail "[$tag] no brightness pill after small drag down"
     [ "$B" -le 0 ] || fail "[$tag] drag down from a sub-floor system level did not go negative (got ${B}% — the old 1% floor raised the screen)"
     echo "  ok($tag): seeded ~1% system, drag down -> ${B}%"
 
     # --- 2. sweep deep into the negative range ---
-    dim_drag "$(dy_for_pct 60)" 750 600
+    dim_drag_pct -60
     B2=$(brightness_percent_retry) || fail "[$tag] no pill after deep drag"
     [ "$B2" -le -40 ] || fail "[$tag] deep drag did not reach the negative range (got ${B2}%)"
     [ "$B2" -ge -100 ] || fail "[$tag] value below the -100% floor (got ${B2}%)"
@@ -289,7 +311,7 @@ run_posture() { # TAG — full leg set at the CURRENT posture. The sync/vids
     # --- 4. pixel proof: the SAME paused frame at a positive value (no
     # overlay — everything the old app's floor could show) vs deep negative
     # (overlay). The overlay scales captured pixels by 1 - alpha. ---
-    dim_drag "-$(dy_for_pct 80)" 750 500   # up ~80 pts -> back to positive
+    dim_drag_pct 80   # up out of the negative range -> ~ +14%, overlay off
     B=$(brightness_percent_retry) || fail "[$tag] no pill after park up"
     [ "$B" -gt 0 ] || fail "[$tag] park-up landed at ${B}% (want > 0: baseline must be overlay-free)"
     sleep 3.5   # pill off screen before capturing
@@ -299,7 +321,7 @@ run_posture() { # TAG — full leg set at the CURRENT posture. The sync/vids
     python3 -c "import sys; sys.exit(0 if $base >= 20 else 1)" \
         || fail "[$tag] baseline patch too dark to compare (median=$base)"
 
-    dim_drag "$(dy_for_pct 65)" 750 500    # down ~65 pts -> ~ -50..-60%
+    dim_drag_pct -65    # down ~65 pts -> ~ -50..-60%
     B=$(brightness_percent_retry) || fail "[$tag] no pill after dim down"
     [ "$B" -le -40 ] || fail "[$tag] dim-down landed at ${B}% (want <= -40)"
     sleep 3.5

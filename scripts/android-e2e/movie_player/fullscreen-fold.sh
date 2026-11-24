@@ -113,9 +113,40 @@ scroll_and_tap() { # TEXT MAX_SWIPES
 # dump per attempt; playback must be paused before dumping (the ticking
 # seek bar keeps uiautomator from reaching idle). Handles the immersive
 # cling inline (it re-arms per posture change).
+# Seek-time text stability probe: dumps are only reliable while playback is
+# PAUSED (the ticking position text blocks uiautomator idle and the OSD
+# auto-hides after 3s of playing, outpacing every dump). Returns 0 when the
+# first seek time text is present and unchanged across 1.3s. If the time
+# text never shows up at all, assume the UI loop can handle it (returns 0).
+video_paused() {
+    local t1 t2 tries=0
+    while :; do
+        t1=$(e2e_dump | grep -oE 'text="[0-9]+:[0-9][0-9]?"' | head -1)
+        [ -n "$t1" ] && break
+        tries=$((tries + 1))
+        [ "$tries" -ge 3 ] && return 0
+        sleep 1
+    done
+    sleep 1.3
+    t2=$(e2e_dump | grep -oE 'text="[0-9]+:[0-9][0-9]?"' | head -1)
+    [ -n "$t1" ] && [ "$t1" = "$t2" ]
+}
+
+# Pause playback (if needed) and make sure the OSD is on screen. Probes the
+# seek-time text first and pauses via the media session (no UI needed),
+# then drives the UI: reads ONE dump per attempt. Handles the immersive
+# cling inline (it re-arms per posture change). A dump showing the player
+# (chrome row) with no transport nodes is a raced dump — retry, do NOT tap:
+# the mid-screen tap would just hide a visible OSD.
 settle_osd_paused() {
     local i xml play back c
-    for i in 1 2 3 4 5 6 7 8 9 10; do
+    for i in 1 2 3 4 5 6 7 8 9 10 11 12; do
+        if [ "$i" = "1" ]; then
+            if ! video_paused; then
+                adb_e shell cmd media_session dispatch play-pause >/dev/null 2>&1 || true
+                sleep 1.2
+            fi
+        fi
         xml=$(e2e_dump) || { sleep 1.5; continue; }
         if printf '%s' "$xml" | grep -q 'text="Got it"'; then
             c=$(center_from "$xml" "Got it")

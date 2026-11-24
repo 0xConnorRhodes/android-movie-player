@@ -118,11 +118,20 @@ slider_label() {
 
 # Persistent brightness read: show the OSD, expand the brightness row, read
 # its label. Never races a fade — unlike the gesture pill. Leaves the OSD
-# up (it auto-hides).
+# up (it auto-hides only during playback). Retry the expand toggle: chips
+# are mutually exclusive and one dump right after the tap can be stale.
 read_brightness_label() {
-    show_osd "Brightness" || return 1
-    e2e_text_on_screen "%" || tap_exact "Brightness"   # expand the row
-    e2e_wait_text "%" 6 || return 1
+    show_osd "Brightness" || { e2e_dump > "$E2E_OUT/read-fail-no-osd.xml" 2>/dev/null || true; return 1; }
+    local i
+    for i in 1 2 3; do
+        if e2e_text_on_screen "%"; then break; fi
+        tap_exact "Brightness"   # expand the row
+        e2e_wait_text "%" 4
+    done
+    if ! e2e_wait_text "%" 4; then
+        e2e_dump > "$E2E_OUT/read-fail-no-label.xml" 2>/dev/null || true
+        return 1
+    fi
     slider_label
 }
 

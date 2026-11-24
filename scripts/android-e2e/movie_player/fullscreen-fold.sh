@@ -115,8 +115,8 @@ scroll_and_tap() { # TEXT MAX_SWIPES
 # cling inline (it re-arms per posture change).
 settle_osd_paused() {
     local i xml play back c
-    for i in 1 2 3 4 5 6 7 8; do
-        xml=$(e2e_dump) || { mid_tap; sleep 1.5; continue; }
+    for i in 1 2 3 4 5 6 7 8 9 10; do
+        xml=$(e2e_dump) || { sleep 1.5; continue; }
         if printf '%s' "$xml" | grep -q 'text="Got it"'; then
             c=$(center_from "$xml" "Got it")
             [ -n "$c" ] && adb_e shell input tap $c
@@ -126,6 +126,10 @@ settle_osd_paused() {
         back=$(printf '%s' "$xml" | grep -c 'content-desc="Back 30s"')
         play=$(printf '%s' "$xml" | grep -oE 'content-desc="(Play|Pause)"' | head -1 | cut -d'"' -f2)
         if [ "$back" = "0" ]; then
+            if printf '%s' "$xml" | grep -q 'content-desc="Previous positions"'; then
+                sleep 1.5   # raced dump: OSD visible but tree partial — retry, do NOT tap
+                continue
+            fi
             mid_tap
             sleep 1.5
             continue
@@ -134,7 +138,7 @@ settle_osd_paused() {
             c=$(center_from "$xml" "Pause")
             [ -n "$c" ] && adb_e shell input tap $c
             sleep 0.7
-            continue
+            continue   # next iteration verifies Play desc + Back 30s
         fi
         if [ "$play" = "Play" ]; then return 0; fi
     done

@@ -149,6 +149,7 @@ sys.exit(1)')
             sleep 0.8
         fi
     done
+    e2e_screenshot 00-settle-failed || true
     return 1
 }
 

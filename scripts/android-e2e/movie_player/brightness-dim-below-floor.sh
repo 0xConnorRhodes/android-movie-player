@@ -289,6 +289,7 @@ ensure_paused() {
         if e2e_text_on_screen "Play"; then return 0; fi
         tap_exact "Pause" || adb_e shell input tap "$CX" "$CY"
         sleep 1.2
+        e2e_dump > "$E2E_OUT/$tag-pause-debug-$i.xml" 2>/dev/null || true
     done
     e2e_text_on_screen "Play"
 }

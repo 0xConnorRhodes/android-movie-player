@@ -1,3 +1,60 @@
+* Fold-aware full screen: system bars on the folded cover in portrait, sticky toolbar toggle
+<2026-11-23 Sun>
+
+v115. The player hid the status and navigation bars unconditionally. On the
+Pixel 9 Pro Fold that made the folded cover a dead end: video ran edge to
+edge with no gesture bar, so getting home meant hunting for the transient
+bars instead of one swipe up. Now the ONLY automatic exit from full screen
+is the folded cover display held in portrait — there the status bar and the
+swipe bar stay visible (one swipe home); folded landscape and every
+unfolded orientation stay immersive. The rule re-evaluates live: the
+manifest already handles orientation|screenSize|smallestScreenSize|density
+in place, so folding or rotating mid-video re-applies the right bar state
+without dropping playback.
+
+Fold detection is smallestScreenWidthDp < 600 (cover ~443dp vs inner ~852dp
+on the Pixel 9 Pro Fold — the same breakpoint the OSD wide-layout and
+speed-swipe checks already use), gated on the device reporting a folding
+feature (android.hardware.sensor.hinge / foldable / sensor.hinge_angle) so
+ordinary phones keep immersive video in portrait.
+
+New toolbar button toggles full screen. Exiting is a sticky override: the
+bars stay shown through every fold state and orientation until the same
+button toggles back in or the player closes. Toggling back in hands control
+to the automatic rule, which immediately re-exits full screen if the phone
+is folded + portrait at that moment (intended). The icon and
+contentDescription ("Enter/Exit full screen") always reflect the effective
+state.
+
+Fixes:
+
+- the OSD title bar pads by statusBars union displayCutout, so it clears
+  the status bar in the states where the bars are shown
+- the full-screen toggle rides with the transport row on narrow screens
+  (the chrome row had no spare width: one more 48dp button pushed the pip
+  button off 411dp phones) and with the chrome row on wide screens, where
+  the row also scrolls horizontally as overflow insurance
+- PiP untouched: no PiP code path changed; the pip e2e scenario is green on
+  the new build
+
+New e2e scenario fullscreen-fold: all four automatic combinations plus the
+sticky manual-out cycle and the toggle-back-in edge case, driven in ONE app
+process across every fold/rotate transition (no restarts). Bar state is
+asserted from the OSD's own inset geometry (this image's a11y tree never
+exposes SystemUI status-bar nodes; the nav-bar inset moves the chrome row
+~59px, which separates shown from hidden across postures), each leg asserts
+the screenshot's pixel dimensions (which display and rotation really
+rendered), status-bar legibility is asserted where bars are shown, and
+screenshots for every state are in the artifacts.
+
+Also in e2e: lib.sh gained e2e_player_pause / e2e_player_paused —
+deterministic pause for any scenario that must dump a PLAYING player (the
+OSD auto-hides 3s into playback and dumps land too late): media-session
+dispatch, then the notification-shade media card, then a show-OSD dance
+kept alive by chrome gutter taps, with the Pause bounds cached for later
+settlings. pip.sh and pip-screen-off.sh use it, and their PiP/OSD asserts
+poll instead of firing once.
+
 * PiP audio keeps playing through lock / screen-off
 <2026-11-22 Sat>
 

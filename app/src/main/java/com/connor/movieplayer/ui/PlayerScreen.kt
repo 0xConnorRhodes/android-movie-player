@@ -2357,6 +2357,33 @@ fun PlayerScreen(
                         Icon(Icons.Filled.Forward30, contentDescription = "Forward 30s", tint = Color.White)
                     }
                 }
+                // The full-screen toggle rides with the transport group on
+                // narrow screens (the chrome row has no spare width there —
+                // one more 48dp button pushed the pip button off-screen on
+                // 411dp phones — while the transport row has ~200dp of
+                // slack) and with the chrome group on wide screens where the
+                // shared bar fits everything.
+                val fullScreenToggle: @Composable () -> Unit = {
+                    IconButton(onClick = {
+                        controlsActivity++
+                        // One assignment both ways: leaving full screen
+                        // sticks (the bars stay up through every fold and
+                        // rotation until this flips back); pressing while
+                        // already out re-arms the automatic rule, which
+                        // immediately re-exits full screen when folded +
+                        // portrait (intended — the icon then reflects
+                        // whatever the rule decides).
+                        manualFullScreenOut = fullScreen
+                    }) {
+                        Icon(
+                            if (fullScreen) Icons.Filled.FullscreenExit
+                            else Icons.Filled.Fullscreen,
+                            contentDescription = if (fullScreen) "Exit full screen"
+                            else "Enter full screen",
+                            tint = Color.White
+                        )
+                    }
+                }
                 // Targets a ~30dp visual gap between the drawn track and the
                 // button glyphs: 14dp of slack below the track inside the
                 // 32dp seek hit box + 12dp icon inset + this padding.
@@ -2374,20 +2401,17 @@ fun PlayerScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             transportGroup()
+                            fullScreenToggle()
                         }
                     }
 
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            // The chrome row now carries the full-screen
-                            // toggle too; on the folded cover (~443dp) the
-                            // fixed-size buttons + pills can overflow, so
-                            // scroll horizontally instead of clipping the
-                            // end controls (clip, pip) off screen. Wide
-                            // screens fit without scrolling — no change
-                            // there.
-                            .horizontalScroll(rememberScrollState()),
+                            .then(
+                                if (osdSingleRow) Modifier.horizontalScroll(rememberScrollState())
+                                else Modifier
+                            ),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Box {
@@ -2436,24 +2460,8 @@ fun PlayerScreen(
                         }) {
                             Icon(Icons.Filled.Lock, contentDescription = "Lock", tint = Color.White)
                         }
-                        IconButton(onClick = {
-                            controlsActivity++
-                            // One assignment both ways: leaving full screen
-                            // sticks (the bars stay up through every fold and
-                            // rotation until this flips back); pressing while
-                            // already out re-arms the automatic rule, which
-                            // immediately re-exits full screen when folded +
-                            // portrait (intended — the icon then reflects
-                            // whatever the rule decides).
-                            manualFullScreenOut = fullScreen
-                        }) {
-                            Icon(
-                                if (fullScreen) Icons.Filled.FullscreenExit
-                                else Icons.Filled.Fullscreen,
-                                contentDescription = if (fullScreen) "Exit full screen"
-                                else "Enter full screen",
-                                tint = Color.White
-                            )
+                        if (osdSingleRow) {
+                            fullScreenToggle()
                         }
                         Row(
                             modifier = Modifier

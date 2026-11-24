@@ -134,9 +134,12 @@ object PlayerConfig {
     const val SpeedSwipeWideMinSmallestWidthDp = 600
 
     /** Smallest-screen-width (dp) at or above which the OSD puts transport
-     * (Back 30s / play / Forward 30s) and chrome (history, lock, fullscreen,
-     * brightness, speed, preamp, clip, pip) on ONE shared bottom bar instead
-     * of two stacked rows. The stacked rows exist because one phone-width line
+     * (Back 30s / play / Forward 30s) and chrome (history, lock, brightness,
+     * speed, preamp, clip, pip — plus the full-screen toggle, which on
+     * narrower screens rides with the transport row instead: the chrome row
+     * has no spare width there and one more 48dp button pushed the pip
+     * button off 411dp phones) on ONE shared bottom bar instead of two
+     * stacked rows. The stacked rows exist because one phone-width line
      * can't hold both groups (the pip button used to sit on top of Back
      * 30s); unfolded foldables and tablets (~852dp inner display on the
      * Pixel 9 Pro Fold vs ~443dp folded) fit comfortably. Same 600dp

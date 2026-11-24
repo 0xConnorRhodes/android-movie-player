@@ -145,7 +145,7 @@ video_paused() {
 # the mid-screen tap would just hide a visible OSD.
 settle_osd_paused() {
     local i xml play back c
-    adb_e shell cmd media_session dispatch 127 > "$E2E_OUT/dispatch127.log" 2>&1 || true
+    adb_e shell cmd media_session dispatch pause > "$E2E_OUT/dispatch-pause.log" 2>&1 || true
     for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14; do
         if [ -s "$E2E_OUT/pause-center.txt" ] && ! video_paused; then
             mid_tap
@@ -380,7 +380,7 @@ if ! e2e_text_on_screen "e2e-testsrc.mp4"; then
 fi
 e2e_tap_text "e2e-testsrc.mp4"
 sleep 1   # short: the OSD auto-hides 3s after opening while PLAYING
-note "sessions: $(adb_e shell cmd media_session 2>&1 | grep -iE 'connor|state=' | head -3 | tr '\n' ';')"
+note "sessions: $(adb_e shell cmd media_session list-sessions 2>&1 | head -4 | tr '\n' ';')"
 settle_osd_paused || { echo "e2e: FAIL — no paused+OSD state"; exit 1; }
 
 PID0=$(adb_e shell pidof "$PKG" | tr -dc '0-9')

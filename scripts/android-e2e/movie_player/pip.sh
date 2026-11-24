@@ -106,6 +106,12 @@ osd_up() { e2e_text_on_screen "Back 30s"; }
 settle_paused() {
     local i xml play pb
     tap_exact "Got it" 2>/dev/null || true   # dismiss immersive tutorial
+    # Pause deterministically first (lib.sh primitive): while PLAYING the OSD
+    # auto-hides after 3s and dumps land too late; the primitive dispatches a
+    # session pause, falls back to the shade card / gutter-tap-kept OSD, and
+    # seeds the cached Pause coordinate. The loop below still handles the
+    # cling and verifies Play-desc + Back 30s.
+    e2e_player_pause "$E2E_OUT/pip-pause-center.txt" || true
     for i in 1 2 3 4 5 6; do
         xml=$(e2e_dump) || continue
         play=$(echo "$xml" | grep -oE 'content-desc="(Play|Pause)"' | head -1 | cut -d'"' -f2)

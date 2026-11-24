@@ -362,14 +362,19 @@ sleep 1.0
 BL=$(brightness_percent_retry) || { echo "FAIL: no pill while zoomed swipe-down in flight"; exit 1; }
 wait $MT_PID
 sleep 2.5   # let the pill fade
-# zoomed swipe-up: pill in flight AND value above the parked level
-adb_e shell "$MT_SH hswipe2 490 1150 590 1150 0 -1200 0 -1200 700 3000" &
+# zoomed swipe-up: pill in flight AND RISING — two in-flight reads assert
+# the drag's own trajectory. (Comparing against the down-swipe's mid-flight
+# value broke once the floor stopped pegging at 1%: mid-up at 1s has not
+# climbed back past mid-down yet. The old clamp hid that for years.)
+adb_e shell "$MT_SH hswipe2 490 1150 590 1150 0 -1200 0 -1200 700 6000" &
 MT_PID=$!
 sleep 1.0
 BU=$(brightness_percent_retry) || { echo "FAIL: no pill while zoomed swipe-up in flight"; exit 1; }
+sleep 2
+BU2=$(brightness_percent) || true
 wait $MT_PID
-[ "$BU" -gt "$BL" ] \
-    || { echo "FAIL: zoomed two-finger swipe up did not raise brightness ($BL -> $BU)"; exit 1; }
+[ -n "$BU2" ] && [ "$BU2" -gt "$BU" ] \
+    || { echo "FAIL: zoomed two-finger swipe up did not raise brightness in flight ($BU -> $BU2)"; exit 1; }
 e2e_screenshot 09e2-zoomed-swipe-brightness
 
 # --- 7f. slow double tap while zoomed stays a double tap: press2 dwells

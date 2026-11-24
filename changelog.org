@@ -1,3 +1,56 @@
+* Brightness below the screen minimum: 0% = the real backlight floor, negative percentages dim further with an overlay
+<2026-11-24 Tue>
+
+v116. The brightness slider bottomed out at 1% — an artificial floor that
+sat ABOVE the screen's actual minimum. On a phone auto-dimmed past that
+(auto brightness + reduce white point), opening the player and dragging
+down RAISED the screen to the app floor: exactly backwards in a dark room.
+
+The range is now -100%..100%. 0% is the screen minimum itself (a
+screenBrightness override of 0 — the old slider never went below 1%);
+dragging down through it keeps the override pinned at that floor and dims
+the picture further with a translucent black overlay — the Screen Filter
+method: alpha compositing multiplies the window's light output by
+(1 - alpha), so the picture goes far darker than the backlight floor
+without (and cannot) touching the backlight. The overlay is an in-window
+Compose Box instead of a system overlay window: no permission, scoped to
+the player, continuous across the floor (overlay alpha starts at 0 exactly
+where the override bottoms out — no jump), -100% = fully black. It covers
+video AND OSD/HUD (uniform dimming preserves contrast, so the chrome stays
+usable relative to the picture), is draw-only (gestures pass through), and
+clears with the override in PiP/background where the system slider owns
+the screen.
+
+Everything that moves brightness covers the full range: the OSD slider,
+the two-finger swipe, and the double-tap-hold drag; step gestures too.
+Because a drag-down is only ever a value decrease — the slider seeds from
+the current system level when untouched — dragging down can never raise
+the screen, from any starting point including sub-floor system levels.
+Top end unchanged (100% = 1.0 override); the setting persists as before
+(per-session override, restored on exit). Pill and slider label round
+signed ("Brightness -45%", "-50%" in the OSD row).
+
+New e2e scenario brightness-dim-below-floor runs the whole story on the
+fold pool, folded AND unfolded: seeded from a 1/255 system level (under
+the old floor), a drag down must land NEGATIVE (the regression, asserts
+the old clamp is gone), a full drag sweeps deep negative (<= -40%, never
+past -100%), the SAME paused frame at a positive value vs deep negative
+shows the overlay scaling captured pixels (~0.4x median at -60% — a clean
+overlay assertion since backlight level never shows in a screencap),
+playback advances at deep dim, and the OSD slider taps label negative on
+the left quarter and strongly positive far right.
+
+e2e fixes along the way (gesture-defaults had been failing on main):
+7d's in-flight swipe pushed the pointer off the display and was cancelled
+mid-gesture (now starts mid-screen); the zoomed swipe-up compared
+mid-flight values across phases, which only passed while the old 1% clamp
+pegged the park (now asserts its own rising trajectory, and stays on
+screen); 7f's unguarded play_state died silently under set -e (guarded,
+per the e2e-hud-linger learning). New learning:
+apps/android/learnings/e2e-screencap-eats-next-input.md — screencap -d
+swallows the next input event on the software emulator, and injected drags
+that leave the display get cancelled.
+
 * Fold-aware full screen: system bars on the folded cover in portrait, sticky toolbar toggle
 <2026-11-23 Sun>
 

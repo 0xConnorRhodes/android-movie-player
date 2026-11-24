@@ -281,11 +281,23 @@ sys.exit(1)')
     return 1
 }
 
+# Tap Pause until the transport desc flips back to Play (= really paused;
+# the OSD never auto-hides while paused, so every later leg is stable).
+ensure_paused() {
+    local i
+    for i in 1 2 3 4 5 6; do
+        if e2e_text_on_screen "Play"; then return 0; fi
+        tap_exact "Pause" || adb_e shell input tap "$CX" "$CY"
+        sleep 1.2
+    done
+    e2e_text_on_screen "Play"
+}
+
 run_posture() { # TAG — full leg set at the CURRENT posture. The sync/vids
 # SAF grant already exists (granted once below, unfolded — the documentsui
 # picker's compact folded layout hides the drawer entries this flow taps),
 # and it persists in app data across force-stops and posture changes.
-    local tag="$1" B B2 base dark tx lb midy track_l track_r dens
+    local tag="$1" B B2 base dark tx lb midy track_l track_r dens paused_ok i
     dim=$(adb_e shell wm size | tr -dc '0-9x')
     W=${dim%%x*}; H=${dim##*x}
     CX=$((W / 2)); CY=$((H * 47 / 100)); TAP_Y=$((H * 45 / 100))
@@ -317,11 +329,16 @@ run_posture() { # TAG — full leg set at the CURRENT posture. The sync/vids
     [ "$B2" -ge -100 ] || fail "[$tag] value below the -100% floor (got ${B2}%)"
     echo "  ok($tag): deep drag -> ${B2}%"
 
-    # --- 3. playback unaffected at deep dim: Play starts, and the Pause
-    # button replacing Play in the transport row is the playback proof ---
+    # --- 3. playback unaffected at deep dim: Play starts (transport flips
+    # to Pause) and pausing flips it back — both flips are the proof ---
     show_tap "Play" || fail "[$tag] Play button missing while dimmed"
-    sleep 1
-    show_tap "Pause" || fail "[$tag] player did not start at deep dim (Pause never appeared)"
+    paused_ok=""
+    for i in 1 2 3; do
+        if e2e_wait_text "Pause" 6; then paused_ok=1; break; fi
+        show_tap "Play" || true
+    done
+    [ -n "$paused_ok" ] || fail "[$tag] player did not start at deep dim (Pause never appeared)"
+    ensure_paused || fail "[$tag] could not pause after the playback check"
     echo "  ok($tag): playback works at ${B2}%"
 
     # --- 4. pixel proof: the SAME paused frame at a positive value (no

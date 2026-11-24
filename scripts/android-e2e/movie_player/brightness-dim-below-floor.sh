@@ -104,6 +104,19 @@ sys.exit(1)'
 }
 tap_exact() { local c; c=$(node_exact "$1") && adb_e shell input tap $c; }
 
+# Show the OSD (tap center) and wait for DESC to appear, retrying the tap:
+# screencap -d eats the NEXT input event on this software emulator, so the
+# first tap after a screenshot silently vanishes. Mid-loop wait keeps the
+# a11y tree a beat behind the fade-in too.
+show_osd_tap() { # DESC
+    local i
+    for i in 1 2 3; do
+        adb_e shell input tap "$CX" "$CY"
+        e2e_wait_text "$1" 5 && return 0
+    done
+    return 1
+}
+
 # From the app home, reach the video row and open it. The folded cover's
 # home tab is the empty-recents state ("Browse folders") — the file grid
 # lives behind that button / the Folders tab; unfolded home lists it direct.
@@ -264,16 +277,12 @@ run_posture() { # TAG — full leg set at the CURRENT posture. The sync/vids
     echo "  ok($tag): deep drag -> ${B2}%"
     shot "$tag-1-deep-negative" || fail "[$tag] deep-negative screenshot"
 
-    # --- 3. playback unaffected at deep dim: Play starts, time advances.
-    # e2e_wait_text over the tap: one dump right after the OSD fade-in can
-    # serve the stale pre-change a11y tree on this software emulator. ---
-    adb_e shell input tap "$CX" "$CY"
-    e2e_wait_text "Play" 10 || fail "[$tag] OSD (Play button) missing while dimmed"
+    # --- 3. playback unaffected at deep dim: Play starts, time advances ---
+    show_osd_tap "Play" || fail "[$tag] OSD (Play button) missing while dimmed"
     tap_exact "Play" || fail "[$tag] Play button vanished after wait"
     sleep 1.5
     STRICT=1 e2e_player_paused && fail "[$tag] player still paused after Play at deep dim"
-    adb_e shell input tap "$CX" "$CY"
-    e2e_wait_text "Pause" 10 || fail "[$tag] Pause button missing while dimmed"
+    show_osd_tap "Pause" || fail "[$tag] Pause button missing while dimmed"
     tap_exact "Pause" || fail "[$tag] Pause button vanished after wait"
     echo "  ok($tag): playback works at ${B2}%"
 
@@ -305,8 +314,7 @@ run_posture() { # TAG — full leg set at the CURRENT posture. The sync/vids
     # --- 5. the OSD slider covers the same range: left quarter negative,
     # far right strongly positive. Track spans from after the row icon to
     # just before the label; dp positions via the live density. ---
-    adb_e shell input tap "$CX" "$CY"
-    e2e_wait_text "Brightness" 10 || fail "[$tag] Brightness toolbar button missing"
+    show_osd_tap "Brightness" || fail "[$tag] Brightness toolbar button missing"
     tap_exact "Brightness" || fail "[$tag] Brightness button vanished after wait"
     e2e_wait_text "%" 8 || fail "[$tag] brightness slider row did not expand"
     sleep 0.5

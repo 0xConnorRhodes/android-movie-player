@@ -104,6 +104,17 @@ sys.exit(1)'
 }
 tap_exact() { local c; c=$(node_exact "$1") && adb_e shell input tap $c; }
 
+# From the app home, reach the video row and open it. The folded cover's
+# home tab is the empty-recents state ("Browse folders") — the file grid
+# lives behind that button / the Folders tab; unfolded home lists it direct.
+open_video() {
+    e2e_text_on_screen "e2e-testsrc.mp4" && return 0
+    tap_exact "Browse folders" || e2e_tap_text "Folders"
+    sleep 1.5
+    e2e_text_on_screen "e2e-testsrc.mp4" || e2e_tap_text "Folders"
+    e2e_wait_text "e2e-testsrc.mp4" 15
+}
+
 # Active-display screenshot with retry (plain screencap grabs a stale
 # display-0 buffer while folded — lib.sh picks the right display id).
 shot() { # NAME
@@ -231,7 +242,7 @@ run_posture() { # TAG — full leg set at the CURRENT posture. The sync/vids
     adb_e shell am force-stop "$PKG"
     e2e_launch "$PKG"
     e2e_wait_text "Movie Player" 30
-    e2e_wait_text "e2e-testsrc.mp4" 15
+    open_video || fail "[$tag] video row not reachable"
     tap_exact "e2e-testsrc.mp4"
     sleep 3
     settle_paused || fail "[$tag] could not reach paused+OSD state"

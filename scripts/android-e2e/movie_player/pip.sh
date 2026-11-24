@@ -112,6 +112,9 @@ for block in dump.split("package="):
 osd_up() {
     local i
     for i in 1 2 3 4 5 6; do
+        if e2e_text_on_screen "Got it"; then
+            e2e_dismiss_cling || true   # immersive re-entry re-arms the cling
+        fi
         e2e_text_on_screen "Back 30s" && return 0
         sleep 1.2
     done

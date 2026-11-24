@@ -132,20 +132,20 @@ video_paused() {
     [ -n "$t1" ] && [ "$t1" = "$t2" ]
 }
 
-# Pause playback (if needed) and make sure the OSD is on screen. Probes the
-# seek-time text first and pauses via the media session (no UI needed),
-# then drives the UI: reads ONE dump per attempt. Handles the immersive
-# cling inline (it re-arms per posture change). A dump showing the player
-# (chrome row) with no transport nodes is a raced dump — retry, do NOT tap:
-# the mid-screen tap would just hide a visible OSD.
+# Pause playback (if needed) and make sure the OSD is on screen. Pauses via
+# the media session first (keycode 127 = KEYCODE_MEDIA_PAUSE; a no-op when
+# already paused, so state-guessing is never needed), verifies with the
+# seek-time stability probe, then drives the UI: reads ONE dump per attempt.
+# Handles the immersive cling inline (it re-arms per posture change). A dump
+# showing the player (chrome row) with no transport nodes is a raced dump —
+# retry, do NOT tap: the mid-screen tap would just hide a visible OSD.
 settle_osd_paused() {
     local i xml play back c
+    adb_e shell cmd media_session dispatch 127 >/dev/null 2>&1 || true
     for i in 1 2 3 4 5 6 7 8 9 10 11 12; do
-        if [ "$i" = "1" ]; then
-            if ! video_paused; then
-                adb_e shell cmd media_session dispatch play-pause >/dev/null 2>&1 || true
-                sleep 1.2
-            fi
+        if ! video_paused; then
+            adb_e shell cmd media_session dispatch 127 >/dev/null 2>&1 || true
+            sleep 1.2
         fi
         xml=$(e2e_dump) || { sleep 1.5; continue; }
         if printf '%s' "$xml" | grep -q 'text="Got it"'; then
@@ -373,6 +373,7 @@ if ! e2e_text_on_screen "e2e-testsrc.mp4"; then
 fi
 e2e_tap_text "e2e-testsrc.mp4"
 sleep 3
+note "sessions: $(adb_e shell cmd media_session 2>/dev/null | grep -iE 'connor|state=' | head -3 | tr '\n' ';')"
 settle_osd_paused || { echo "e2e: FAIL — no paused+OSD state"; exit 1; }
 
 PID0=$(adb_e shell pidof "$PKG" | tr -dc '0-9')

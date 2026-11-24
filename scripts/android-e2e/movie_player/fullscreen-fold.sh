@@ -310,7 +310,8 @@ wait_rotation() { # 0|1 LABEL
 # display AND rotation the app really rendered in. Transposed dims in
 # landscape are expected (rotated buffer).
 shot_dims() { # NAME WANT_WxH LABEL
-    local name="$1" want="$2" label="$3" w=${want%%x*} h=${want##*x}
+    local name="$1" want="$2" label="$3"
+    local w=${want%%x*} h=${want##*x}
     e2e_shot_active_display "$name" || return 1
     python3 - "$E2E_OUT/$name.png" "$w" "$h" "$name" <<'PY'
 import struct, sys

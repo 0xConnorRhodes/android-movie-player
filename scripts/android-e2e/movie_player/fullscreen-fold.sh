@@ -148,6 +148,7 @@ settle_osd_paused() {
     adb_e shell cmd media_session dispatch pause > "$E2E_OUT/dispatch-pause.log" 2>&1 || true
     for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14; do
         if [ -s "$E2E_OUT/pause-center.txt" ] && ! video_paused; then
+            adb_e shell cmd media_session dispatch pause >/dev/null 2>&1 || true
             mid_tap
             adb_e shell input tap "$(cat "$E2E_OUT/pause-center.txt")"
             sleep 1.2
@@ -163,9 +164,14 @@ settle_osd_paused() {
         play=$(printf '%s' "$xml" | grep -oE 'content-desc="(Play|Pause)"' | head -1 | cut -d'"' -f2)
         if [ "$back" = "0" ]; then
             if printf '%s' "$xml" | grep -q 'content-desc="Previous positions"'; then
+                adb_e shell cmd media_session dispatch pause >/dev/null 2>&1 || true
                 sleep 1.5   # raced dump: OSD visible but tree partial — retry, do NOT tap
                 continue
             fi
+            # controls hidden: re-spray pause (a no-op when already paused,
+            # never resumes) in case the entry dispatch landed before
+            # playback started, then show the OSD
+            adb_e shell cmd media_session dispatch pause >/dev/null 2>&1 || true
             mid_tap
             sleep 1.5
             continue

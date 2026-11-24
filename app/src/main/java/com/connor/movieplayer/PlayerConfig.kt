@@ -82,6 +82,16 @@ object PlayerConfig {
     /** Brightness change per discrete BRIGHTNESS_UP/DOWN gesture action. */
     const val BrightnessGestureStep = 0.125f
 
+    /** Lowest slider/gesture brightness value. The range below 0 is the
+     * Screen-Filter territory: 0 = the screen's minimum backlight (a
+     * screenBrightness override of 0f), and negative values keep the
+     * override pinned at that floor while a black overlay composites the
+     * window's light output down by (1 + value). So -100% = alpha 1 = a
+     * fully black picture, and the mapping is continuous across the floor
+     * (overlay alpha starts at 0 exactly where the override bottoms out).
+     * See the dim overlay in PlayerScreen. */
+    const val BrightnessMinValue = -1f
+
     /** How long after a tap's lift a following swipe still counts as the
      * swipe half of a tap-swipe. Generous vs. the double-tap timeout so a
      * slightly lazy tap-swipe works even after the single-tap action has

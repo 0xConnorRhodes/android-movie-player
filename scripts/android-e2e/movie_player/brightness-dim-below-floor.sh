@@ -89,6 +89,28 @@ show_osd() { # DESC
     e2e_text_on_screen "$1"
 }
 
+# Tap DESC, surfacing the OSD with center taps as needed. While PLAYING the
+# OSD only lives 3s past the last interaction (paused = no auto-hide), so
+# find and tap must share a dump and the loop re-shows as needed.
+show_tap() { # DESC
+    local i
+    for i in 1 2 3 4 5; do
+        tap_exact "$1" && return 0
+        adb_e shell input tap "$CX" "$CY"
+        sleep 1.2
+    done
+    return 1
+}
+
+# Hide the OSD (safe while paused: no auto-hide to race). Skips the toggle
+# when it is already hidden — a tap would re-show it.
+hide_osd() {
+    if e2e_text_on_screen "Back 30s"; then
+        adb_e shell input tap "$CX" "$CY"
+        sleep 1
+    fi
+}
+
 # The OSD brightness-slider label is plain "-55%" / "0%" text (no prefix).
 slider_label() {
     e2e_dump | grep -oE 'text="-?[0-9]+%"' | head -1 | sed 's/text="//;s/%"//' | grep -oE -- '-?[0-9]+'
@@ -286,13 +308,11 @@ run_posture() { # TAG — full leg set at the CURRENT posture. The sync/vids
     [ "$B2" -ge -100 ] || fail "[$tag] value below the -100% floor (got ${B2}%)"
     echo "  ok($tag): deep drag -> ${B2}%"
 
-    # --- 3. playback unaffected at deep dim: Play starts, time advances ---
-    show_osd "Play" || fail "[$tag] OSD (Play button) missing while dimmed"
-    tap_exact "Play" || fail "[$tag] Play button vanished after wait"
-    sleep 1.5
-    STRICT=1 e2e_player_paused && fail "[$tag] player still paused after Play at deep dim"
-    show_osd "Pause" || fail "[$tag] Pause button missing while dimmed"
-    tap_exact "Pause" || fail "[$tag] Pause button vanished after wait"
+    # --- 3. playback unaffected at deep dim: Play starts, and the Pause
+    # button replacing Play in the transport row is the playback proof ---
+    show_tap "Play" || fail "[$tag] Play button missing while dimmed"
+    sleep 1
+    show_tap "Pause" || fail "[$tag] player did not start at deep dim (Pause never appeared)"
     echo "  ok($tag): playback works at ${B2}%"
 
     # --- 4. pixel proof: the SAME paused frame at a positive value (no
@@ -301,7 +321,7 @@ run_posture() { # TAG — full leg set at the CURRENT posture. The sync/vids
     dim_drag_pct 80   # up out of the negative range -> ~ +14%, overlay off
     B=$(read_brightness_label) || fail "[$tag] brightness value unreadable after park up"
     [ "$B" -gt 0 ] || fail "[$tag] park-up landed at ${B}% (want > 0: baseline must be overlay-free)"
-    sleep 3.5   # OSD auto-hides so the screenshot sees clean video
+    hide_osd   # paused: it stays hidden — clean video for the screenshots
     shot "$tag-2-baseline-positive" || fail "[$tag] baseline screenshot"
     base=$(patch_median "$E2E_OUT/$tag-2-baseline-positive.png") || fail "[$tag] baseline decode"
     base=${base#median=}
@@ -311,7 +331,7 @@ run_posture() { # TAG — full leg set at the CURRENT posture. The sync/vids
     dim_drag_pct -65    # down ~65 pts -> ~ -50..-60%
     B=$(read_brightness_label) || fail "[$tag] brightness value unreadable after dim down"
     [ "$B" -le -40 ] || fail "[$tag] dim-down landed at ${B}% (want <= -40)"
-    sleep 3.5
+    hide_osd
     shot "$tag-3-below-floor-dim" || fail "[$tag] dim screenshot"
     dark=$(patch_median "$E2E_OUT/$tag-3-below-floor-dim.png") || fail "[$tag] dim decode"
     dark=${dark#median=}

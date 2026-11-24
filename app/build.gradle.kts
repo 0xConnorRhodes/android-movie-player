@@ -71,6 +71,13 @@ android {
     }
     kotlinOptions { jvmTarget = "17" }
 
+    // Robolectric Compose UI tests (ClipNameRowTest) need resources + manifest.
+    testOptions {
+        unitTests {
+            isIncludeAndroidResources = true
+        }
+    }
+
     buildFeatures { compose = true; buildConfig = true }
     packaging {
         resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
@@ -98,6 +105,15 @@ dependencies {
     implementation("androidx.compose.ui:ui-tooling-preview")
 
     testImplementation("junit:junit:4.13.2")
+
+    // Robolectric + Compose UI tests (see android-dev skill, self-verification
+    // rung 1): render and drive composables on the JVM.
+    testImplementation("androidx.test:core:1.6.1")
+    testImplementation("androidx.test.ext:junit:1.2.1")
+    testImplementation("org.robolectric:robolectric:4.14.1")
+    testImplementation(platform("androidx.compose:compose-bom:2024.12.01"))
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
 
     // Media3 (ExoPlayer + Media session)
     implementation("androidx.media3:media3-exoplayer:1.5.1")

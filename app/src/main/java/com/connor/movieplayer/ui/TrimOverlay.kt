@@ -33,7 +33,6 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.FastRewind
@@ -41,11 +40,9 @@ import androidx.compose.material.icons.filled.Forward30
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Replay30
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -139,10 +136,9 @@ fun TrimOverlay(
     val geom = remember { StripGeom(with(density) { 34.dp.toPx() }) }
     var stripWidthPx by remember { mutableIntStateOf(0) }
 
-    val defaultName = remember {
-        title.substringBeforeLast('.') + "_" + stampForName(aMs) + "_" + stampForName(bMs)
-    }
-    var clipName by remember { mutableStateOf(defaultName) }
+    // Blank name field (Connor types his own title); this is only the
+    // save-time fallback when he leaves it empty — never put into the box.
+    val defaultName = remember { ClipNaming.defaultName(title, aMs, bMs) }
     var exporting by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
 
@@ -178,14 +174,14 @@ fun TrimOverlay(
         )
     }
 
-    fun save() {
+    fun save(nameBase: String) {
         if (exporting) return
         exporting = true
         error = null
         scope.launch {
             try {
                 val res = ClipExporter.export(
-                    context, srcUri, clipName.trim().ifEmpty { defaultName }, aMs, bMs,
+                    context, srcUri, nameBase, aMs, bMs,
                 )
                 Toast.makeText(context, "Clip saved: ${res.name}", Toast.LENGTH_LONG).show()
                 onDismiss()
@@ -509,54 +505,11 @@ fun TrimOverlay(
             Spacer(Modifier.height(8.dp))
 
             // --- name + save ---
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                OutlinedTextField(
-                    value = clipName,
-                    onValueChange = { clipName = it.take(120) },
-                    label = { Text("Clip name") },
-                    singleLine = true,
-                    enabled = !exporting,
-                    modifier = Modifier.weight(1f)
-                )
-                Spacer(Modifier.width(10.dp))
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(22.dp))
-                        .background(
-                            if (exporting) MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)
-                            else MaterialTheme.colorScheme.primary
-                        )
-                        .clickable(enabled = !exporting) { save() }
-                        .padding(horizontal = 22.dp, vertical = 14.dp)
-                ) {
-                    if (exporting) {
-                        CircularProgressIndicator(
-                            color = MaterialTheme.colorScheme.onPrimary,
-                            strokeWidth = 2.dp,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    } else {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                Icons.Filled.Check,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onPrimary,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Text(
-                                "Save",
-                                color = MaterialTheme.colorScheme.onPrimary,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
-                    }
-                }
-            }
+            ClipNameRow(
+                defaultName = defaultName,
+                exporting = exporting,
+                onSave = { save(it) },
+            )
 
             error?.let {
                 Text(
@@ -792,8 +745,3 @@ internal fun formatTimeTenth(ms: Long): String {
     else "%d:%02d.%d".format(m, sec, tenths % 10)
 }
 
-/** filename stamp: h-m-s zero-padded, dashes for filesystem safety. */
-private fun stampForName(ms: Long): String {
-    val s = ms / 1000
-    return "%02d-%02d-%02d".format(s / 3600, (s % 3600) / 60, s % 60)
-}

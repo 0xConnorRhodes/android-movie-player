@@ -283,22 +283,36 @@ sys.exit(1)')
 
 # Tap Pause until the transport desc flips back to Play (= really paused;
 # the OSD never auto-hides while paused, so every later leg is stable).
-ensure_paused() {
+pause_player() {
     local i
-    for i in 1 2 3 4 5 6; do
-        if e2e_text_on_screen "Play"; then return 0; fi
-        tap_exact "Pause" || adb_e shell input tap "$CX" "$CY"
-        sleep 1.2
-        e2e_dump > "$E2E_OUT/$tag-pause-debug-$i.xml" 2>/dev/null || true
+    adb_e shell cmd media_session dispatch pause >/dev/null 2>&1 || true
+    sleep 1.5
+    for i in 1 2 3; do
+        show_osd "Back 30s" || continue
+        STRICT=1 e2e_player_paused && return 0
+        adb_e shell cmd media_session dispatch pause >/dev/null 2>&1 || true
+        sleep 1.5
     done
-    e2e_text_on_screen "Play"
+    # media-session dispatch ignored — fall back to the transport button
+    for i in 1 2 3 4; do
+        tap_exact "Pause" || adb_e shell input tap "$CX" "$CY"
+        sleep 1.5
+        show_osd "Back 30s" || continue
+        STRICT=1 e2e_player_paused && return 0
+    done
+    return 1
+}
+
+# position text of the seek row ("0:07") — the playback probe
+position_text() {
+    e2e_dump | grep -oE 'text="[0-9]+:[0-9]{2}"' | head -1 | cut -d'"' -f2
 }
 
 run_posture() { # TAG — full leg set at the CURRENT posture. The sync/vids
 # SAF grant already exists (granted once below, unfolded — the documentsui
 # picker's compact folded layout hides the drawer entries this flow taps),
 # and it persists in app data across force-stops and posture changes.
-    local tag="$1" B B2 base dark tx lb midy track_l track_r dens paused_ok i
+    local tag="$1" B B2 base dark tx lb midy track_l track_r dens T1 T2 i
     dim=$(adb_e shell wm size | tr -dc '0-9x')
     W=${dim%%x*}; H=${dim##*x}
     CX=$((W / 2)); CY=$((H * 47 / 100)); TAP_Y=$((H * 45 / 100))
@@ -330,17 +344,25 @@ run_posture() { # TAG — full leg set at the CURRENT posture. The sync/vids
     [ "$B2" -ge -100 ] || fail "[$tag] value below the -100% floor (got ${B2}%)"
     echo "  ok($tag): deep drag -> ${B2}%"
 
-    # --- 3. playback unaffected at deep dim: Play starts (transport flips
-    # to Pause) and pausing flips it back — both flips are the proof ---
+    # --- 3. playback unaffected at deep dim: show the OSD, keep it alive
+    # with chrome-gutter taps (a playing OSD auto-hides after 3s), and prove
+    # the position advances. Media-session dispatch pauses for the stable
+    # frame the next leg needs (a11y transport taps proved flaky here). ---
     show_tap "Play" || fail "[$tag] Play button missing while dimmed"
-    paused_ok=""
-    for i in 1 2 3; do
-        if e2e_wait_text "Pause" 6; then paused_ok=1; break; fi
-        show_tap "Play" || true
-    done
-    [ -n "$paused_ok" ] || fail "[$tag] player did not start at deep dim (Pause never appeared)"
-    ensure_paused || fail "[$tag] could not pause after the playback check"
-    echo "  ok($tag): playback works at ${B2}%"
+    sleep 1
+    ( for i in 1 2 3 4 5 6 7 8; do
+          adb_e shell input tap 30 $((H - 60)) >/dev/null 2>&1
+          sleep 1.5
+      done ) &
+    KEEPALIVE=$!
+    T1=$(position_text)
+    sleep 4
+    T2=$(position_text)
+    wait "$KEEPALIVE" || true
+    [ -n "$T1" ] && [ -n "$T2" ] && [ "$T2" != "$T1" ] \
+        || fail "[$tag] position not advancing at deep dim ($T1 -> $T2)"
+    pause_player || fail "[$tag] could not pause after the playback check"
+    echo "  ok($tag): playback advances at ${B2}% ($T1 -> $T2)"
 
     # --- 4. pixel proof: the SAME paused frame at a positive value (no
     # overlay — everything the old app's floor could show) vs deep negative

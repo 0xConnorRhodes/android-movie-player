@@ -264,17 +264,17 @@ run_posture() { # TAG — full leg set at the CURRENT posture. The sync/vids
     echo "  ok($tag): deep drag -> ${B2}%"
     shot "$tag-1-deep-negative" || fail "[$tag] deep-negative screenshot"
 
-    # --- 3. playback unaffected at deep dim: Play starts, time advances ---
-    adb_e shell input tap "$CX" "$CY"; sleep 1
-    tap_exact "Play" || {
-        e2e_dump > "$E2E_OUT/$tag-fail-no-play.xml" 2>/dev/null || true
-        shot "$tag-fail-no-play-shot" || true
-        fail "[$tag] Play button missing while dimmed"
-    }
+    # --- 3. playback unaffected at deep dim: Play starts, time advances.
+    # e2e_wait_text over the tap: one dump right after the OSD fade-in can
+    # serve the stale pre-change a11y tree on this software emulator. ---
+    adb_e shell input tap "$CX" "$CY"
+    e2e_wait_text "Play" 10 || fail "[$tag] OSD (Play button) missing while dimmed"
+    tap_exact "Play" || fail "[$tag] Play button vanished after wait"
     sleep 1.5
     STRICT=1 e2e_player_paused && fail "[$tag] player still paused after Play at deep dim"
-    adb_e shell input tap "$CX" "$CY"; sleep 1
-    tap_exact "Pause" || fail "[$tag] Pause button missing while dimmed"
+    adb_e shell input tap "$CX" "$CY"
+    e2e_wait_text "Pause" 10 || fail "[$tag] Pause button missing while dimmed"
+    tap_exact "Pause" || fail "[$tag] Pause button vanished after wait"
     echo "  ok($tag): playback works at ${B2}%"
 
     # --- 4. pixel proof: the SAME paused frame at a positive value (no
@@ -305,9 +305,11 @@ run_posture() { # TAG — full leg set at the CURRENT posture. The sync/vids
     # --- 5. the OSD slider covers the same range: left quarter negative,
     # far right strongly positive. Track spans from after the row icon to
     # just before the label; dp positions via the live density. ---
-    adb_e shell input tap "$CX" "$CY"; sleep 1
-    tap_exact "Brightness" || fail "[$tag] Brightness toolbar button missing"
-    sleep 1
+    adb_e shell input tap "$CX" "$CY"
+    e2e_wait_text "Brightness" 10 || fail "[$tag] Brightness toolbar button missing"
+    tap_exact "Brightness" || fail "[$tag] Brightness button vanished after wait"
+    e2e_wait_text "%" 8 || fail "[$tag] brightness slider row did not expand"
+    sleep 0.5
     lb=$(label_bounds) || fail "[$tag] brightness slider label not found"
     set -- $lb
     midy=$(( ($2 + $4) / 2 ))

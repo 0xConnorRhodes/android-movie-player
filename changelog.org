@@ -1,3 +1,26 @@
+* Clip name field starts empty in the trim editor: no more pre-filled generated title
+<2026-11-24 Mon>
+
+v117. Making a clip used to hand you a text box already stuffed with the
+auto-generated name (`<video>_<start>_<end>`) — saving the clip under your
+own title meant wiping that string out first. The field now starts empty,
+with a "My clip" hint in the box while it's empty, and whatever you type
+is the saved file's name, verbatim. Leaving it blank still saves fine: the
+generated name applies at save time as a fallback and is never written
+back into the field.
+
+The name field + Save button moved into their own ClipNameRow composable
+(naming rules in ClipNaming), so the contract has unit tests (Robolectric
+compose: starts empty, typed title wins, blank falls back, no back-fill).
+The trim e2e scenario now runs the clip flow folded AND unfolded on the
+fold pool (it used to be a single flat-phone leg) and asserts the empty
+field on open, the blank-save fallback filename
+(`<video>_<A>_<B>.mp4`), and the typed-save filename — plus the whole
+existing flow (shuttle, From A auto-pause, handle drag, pinch zoom,
+stream-copy duration). Seeding fixes along the way: the API-35 SAF picker
+needs its ALLOW tap after USE THIS FOLDER, and typed spaces go through
+`input text` as %s.
+
 * Brightness below the screen minimum: 0% = the real backlight floor, negative percentages dim further with an overlay
 <2026-11-24 Tue>
 

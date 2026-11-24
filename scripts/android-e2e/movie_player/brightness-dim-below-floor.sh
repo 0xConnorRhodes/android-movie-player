@@ -215,7 +215,10 @@ sys.exit(1)')
     return 1
 }
 
-run_posture() { # TAG — full leg set at the CURRENT posture
+run_posture() { # TAG — full leg set at the CURRENT posture. The sync/vids
+# SAF grant already exists (granted once below, unfolded — the documentsui
+# picker's compact folded layout hides the drawer entries this flow taps),
+# and it persists in app data across force-stops and posture changes.
     local tag="$1" B B2 base dark tr_l lb midy tx track_l track_r dens
     dim=$(adb_e shell wm size | tr -dc '0-9x')
     W=${dim%%x*}; H=${dim##*x}
@@ -228,25 +231,7 @@ run_posture() { # TAG — full leg set at the CURRENT posture
     adb_e shell am force-stop "$PKG"
     e2e_launch "$PKG"
     e2e_wait_text "Movie Player" 30
-    if ! e2e_text_on_screen "e2e-testsrc.mp4"; then
-        # fresh install: grant the sync/vids folder through the SAF picker
-        e2e_tap_text "Folders"
-        e2e_wait_text "Add folder" 15
-        tap_exact "Add folder"
-        sleep 2
-        e2e_wait_text "USE THIS FOLDER" 20
-        if ! e2e_text_on_screen "e2e-testsrc.mp4"; then
-            sleep 2
-            adb_e shell input swipe 540 1800 540 600 400; sleep 1
-            tap_exact "sync" || true; sleep 1.5
-            tap_exact "vids" || true; sleep 1.5
-            e2e_wait_text "e2e-testsrc.mp4" 15
-        fi
-        tap_exact "USE THIS FOLDER"
-        e2e_wait_text "ALLOW" 10
-        tap_exact "ALLOW"
-        e2e_wait_text "e2e-testsrc.mp4" 20
-    fi
+    e2e_wait_text "e2e-testsrc.mp4" 15
     tap_exact "e2e-testsrc.mp4"
     sleep 3
     settle_paused || fail "[$tag] could not reach paused+OSD state"
@@ -330,6 +315,37 @@ run_posture() { # TAG — full leg set at the CURRENT posture
 
 # --- fold posture handling: real CLOSED/OPENED legs on the fold pool; a
 # single leg on flat AVDs (harness discards state per run — no cleanup) ---
+if e2e_is_fold_avd; then
+    e2e_set_posture OPENED   # grant flow needs the unfolded two-pane picker
+fi
+
+# --- seed the video + grant sync/vids once (from brightness-override.sh) ---
+adb_e shell mkdir -p /sdcard/sync/vids
+if ! adb_e shell "ls $VID" >/dev/null 2>&1; then
+    adb_e push "$ASSET" "$VID" >/dev/null
+fi
+adb_e shell am force-stop "$PKG"
+e2e_launch "$PKG"
+e2e_wait_text "Movie Player" 30
+if ! e2e_text_on_screen "e2e-testsrc.mp4"; then
+    e2e_tap_text "Folders"
+    e2e_wait_text "Add folder" 15
+    tap_exact "Add folder"
+    sleep 2
+    e2e_wait_text "USE THIS FOLDER" 20
+    if ! e2e_text_on_screen "e2e-testsrc.mp4"; then
+        sleep 2
+        adb_e shell input swipe 540 1800 540 600 400; sleep 1
+        tap_exact "sync" || true; sleep 1.5
+        tap_exact "vids" || true; sleep 1.5
+        e2e_wait_text "e2e-testsrc.mp4" 15
+    fi
+    tap_exact "USE THIS FOLDER"
+    e2e_wait_text "ALLOW" 10
+    tap_exact "ALLOW"
+    e2e_wait_text "e2e-testsrc.mp4" 20
+fi
+
 if e2e_is_fold_avd; then
     e2e_set_posture CLOSED
     run_posture folded

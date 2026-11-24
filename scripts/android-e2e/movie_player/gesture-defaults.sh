@@ -384,10 +384,10 @@ e2e_screenshot 09e2-zoomed-swipe-brightness
 # still a double tap -> play/pause toggles, zoom untouched, no
 # brightness pill (a 600ms+ still press2 now ARMS the brightness drag:
 # see dtap-hold-brightness.sh) ---
-S1=$(play_state)
+S1=$(play_state) || { echo "FAIL: no play state before zoomed slow-dtap (OSD unreachable)"; e2e_dump > "${E2E_OUT:-/tmp}/7f-no-playstate.xml" 2>/dev/null || true; exit 1; }
 adb_e shell "$MT_SH dtap 540 $TAP_Y 320 60 250"
 sleep 1
-S2=$(play_state)
+S2=$(play_state) || { echo "FAIL: no play state after zoomed slow-dtap"; e2e_dump > "${E2E_OUT:-/tmp}/7f-no-playstate-2.xml" 2>/dev/null || true; exit 1; }
 [ -n "$S1" ] && [ -n "$S2" ] && [ "$S1" != "$S2" ] \
     || { echo "FAIL: slow double tap while zoomed did not toggle play/pause ($S1 -> $S2) — long-press hijack?"; exit 1; }
 [ -n "$(brightness_percent)" ] \

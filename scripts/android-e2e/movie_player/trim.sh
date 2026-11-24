@@ -405,6 +405,10 @@ if ! e2e_text_on_screen "e2e-testsrc.mp4"; then
         sleep 1.5
     fi
     tap_exact "USE THIS FOLDER"
+    sleep 1
+    # API-35 DocumentsUI shows a confirm dialog after "Use This Folder"
+    # (same as brightness-dim-below-floor's seeding)
+    e2e_wait_text "ALLOW" 10 && tap_exact "ALLOW"
     sleep 2
 fi
 

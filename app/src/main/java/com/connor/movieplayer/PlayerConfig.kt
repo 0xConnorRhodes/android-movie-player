@@ -134,14 +134,25 @@ object PlayerConfig {
     const val SpeedSwipeWideMinSmallestWidthDp = 600
 
     /** Smallest-screen-width (dp) at or above which the OSD puts transport
-     * (Back 30s / play / Forward 30s) and chrome (history, lock, brightness,
-     * speed, preamp, clip, pip) on ONE shared bottom bar instead of two
-     * stacked rows. The stacked rows exist because one phone-width line
+     * (Back 30s / play / Forward 30s) and chrome (history, lock, fullscreen,
+     * brightness, speed, preamp, clip, pip) on ONE shared bottom bar instead
+     * of two stacked rows. The stacked rows exist because one phone-width line
      * can't hold both groups (the pip button used to sit on top of Back
      * 30s); unfolded foldables and tablets (~852dp inner display on the
      * Pixel 9 Pro Fold vs ~443dp folded) fit comfortably. Same 600dp
      * breakpoint as the speed-swipe constant above. */
     const val OsdSingleRowMinSmallestWidthDp = 600
+
+    /** Largest smallest-screen-width (dp) that still counts as the FOLDED
+     * cover display for the full-screen rule: at or below this width, a
+     * foldable held in portrait shows the system bars (the one-swipe path
+     * home) instead of immersive video. Pixel 9 Pro Fold: ~443dp on the
+     * cover display, ~852dp unfolded — the same breakpoint as
+     * [OsdSingleRowMinSmallestWidthDp] (600dp sits between them and matches
+     * the standard window-size breakpoint). Only consulted when the device
+     * actually has a folding feature, so ordinary phones (narrow in both
+     * orientations) keep immersive video in portrait too. */
+    const val FoldedCoverMaxSmallestWidthDp = 600
 
     /** Fraction of the window width that sweeps the whole speed range on
      * a wide screen. The inner display of an unfolded foldable is ~2x the

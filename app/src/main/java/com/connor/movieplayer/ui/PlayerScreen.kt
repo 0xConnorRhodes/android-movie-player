@@ -28,6 +28,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -44,8 +45,10 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -53,6 +56,8 @@ import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.BrightnessHigh
 import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.Forward30
+import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Pause
@@ -227,15 +232,56 @@ fun PlayerScreen(
     val pipSupported = remember {
         context.packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
     }
+    val configuration = LocalConfiguration.current
     val landscape =
-        LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+        configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val portrait =
+        configuration.orientation == Configuration.ORIENTATION_PORTRAIT
     // One shared OSD bottom bar (transport + chrome side by side) on wide
     // screens — unfolded foldables and tablets; two stacked rows on
     // phone-width screens, where a single line overlapped (see
     // PlayerConfig.OsdSingleRowMinSmallestWidthDp).
     val osdSingleRow =
-        LocalConfiguration.current.smallestScreenWidthDp >=
+        configuration.smallestScreenWidthDp >=
             PlayerConfig.OsdSingleRowMinSmallestWidthDp
+
+    // Fold-aware full screen (Pixel 9 Pro Fold). The automatic rule exits
+    // full screen ONLY for the folded cover display held in portrait —
+    // there the status + navigation bars are the one-swipe path home — and
+    // keeps it for folded landscape and every unfolded orientation. The
+    // folded cover looks like an ordinary phone by width (~443dp smallest
+    // width vs ~852dp unfolded, the same breakpoint the OSD wide-layout
+    // check uses), so the rule is gated on the device actually having a
+    // folding feature; without the gate a plain phone in portrait would
+    // lose immersive video too. Compose recomputes this live on every
+    // fold / rotate configuration change (the manifest handles
+    // orientation|screenSize|smallestScreenSize|density in place, no
+    // activity recreation), so the bars follow the posture while the video
+    // keeps playing. Chosen over a Jetpack WindowManager FoldingFeature
+    // lookup because a folded cover window carries no FoldingFeature in
+    // its layout info — "folded" would still need a width/feature guess —
+    // and this width signal is already the codebase's established fold
+    // detector (OsdSingleRowMinSmallestWidthDp, SpeedSwipeWide-
+    // MinSmallestWidthDp).
+    val hasFoldingFeature = remember {
+        val pm = context.packageManager
+        pm.hasSystemFeature("android.hardware.sensor.hinge") ||
+            pm.hasSystemFeature("android.hardware.foldable") ||
+            pm.hasSystemFeature("android.hardware.sensor.hinge_angle")
+    }
+    // Sticky manual override: once the user toggles OUT of full screen with
+    // the toolbar button, the automatic rule stands down — the bars stay up
+    // through every fold and rotation — until the same button toggles back
+    // in, or the player closes (which resets it in the effect below).
+    // Toggling back IN hands control to the automatic rule, which
+    // immediately re-exits full screen if the phone is folded + portrait at
+    // that moment (intended).
+    var manualFullScreenOut by remember { mutableStateOf(false) }
+    val autoFullScreen = !(hasFoldingFeature &&
+        configuration.smallestScreenWidthDp <
+            PlayerConfig.FoldedCoverMaxSmallestWidthDp &&
+        portrait)
+    val fullScreen = !manualFullScreenOut && autoFullScreen
     // Native over-scroll driver for inertial panning (same physics Android
     // uses for lists / scroll views), ticked per display frame from a coroutine.
     val flingScroller = remember { OverScroller(context) }
@@ -294,25 +340,39 @@ fun PlayerScreen(
         w.attributes = lp
     }
 
-    // Full immersive mode while in the player: hide both the status bar and
-    // the navigation/gesture bar so neither overlays the video. They reappear
-    // transiently on a swipe (systemBarsBehavior) and are restored on exit so
-    // the library/browser file manager keeps its normal system bars. Also
-    // restore the pre-player screen-brightness override on exit.
+    // Full-screen while in the player, driven by the fold-aware rule above
+    // plus the sticky manual override: the rule alone wants the status and
+    // navigation bars hidden nearly everywhere, manual-out pins them shown
+    // regardless of fold state or orientation, and exiting the player
+    // always restores them so the library/browser file manager keeps its
+    // normal system bars — and forgets the sticky override. Re-applies on
+    // every rule/override change (fold, rotate, toolbar toggle) without
+    // touching playback; the bars still reappear transiently on a swipe
+    // while full screen (systemBarsBehavior). Also restore the pre-player
+    // screen-brightness override on exit.
     DisposableEffect(window) {
         val controller = window?.let { WindowCompat.getInsetsController(it, it.decorView) }
         controller?.systemBarsBehavior =
             WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        controller?.hide(WindowInsetsCompat.Type.systemBars())
         val originalBrightness = window?.attributes?.screenBrightness
             ?: WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
         onDispose {
+            manualFullScreenOut = false
             controller?.show(WindowInsetsCompat.Type.systemBars())
             window?.let { w ->
                 val lp = w.attributes
                 lp.screenBrightness = originalBrightness
                 w.attributes = lp
             }
+        }
+    }
+    LaunchedEffect(fullScreen, inPip) {
+        val controller = window?.let { WindowCompat.getInsetsController(it, it.decorView) }
+            ?: return@LaunchedEffect
+        if (fullScreen && !inPip) {
+            controller.hide(WindowInsetsCompat.Type.systemBars())
+        } else {
+            controller.show(WindowInsetsCompat.Type.systemBars())
         }
     }
 
@@ -2043,7 +2103,9 @@ fun PlayerScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(Color(0x88000000))
-                    .windowInsetsPadding(WindowInsets.displayCutout)
+                    .windowInsetsPadding(
+                        WindowInsets.statusBars.union(WindowInsets.displayCutout)
+                    )
                     .onGloballyPositioned { osdHits.top = it.boundsInRoot() }
                     .pointerInput(Unit) {
                         detectTapGestures { controlsActivity++ }
@@ -2316,7 +2378,16 @@ fun PlayerScreen(
                     }
 
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            // The chrome row now carries the full-screen
+                            // toggle too; on the folded cover (~443dp) the
+                            // fixed-size buttons + pills can overflow, so
+                            // scroll horizontally instead of clipping the
+                            // end controls (clip, pip) off screen. Wide
+                            // screens fit without scrolling — no change
+                            // there.
+                            .horizontalScroll(rememberScrollState()),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Box {
@@ -2364,6 +2435,25 @@ fun PlayerScreen(
                             controlsVisible = false
                         }) {
                             Icon(Icons.Filled.Lock, contentDescription = "Lock", tint = Color.White)
+                        }
+                        IconButton(onClick = {
+                            controlsActivity++
+                            // One assignment both ways: leaving full screen
+                            // sticks (the bars stay up through every fold and
+                            // rotation until this flips back); pressing while
+                            // already out re-arms the automatic rule, which
+                            // immediately re-exits full screen when folded +
+                            // portrait (intended — the icon then reflects
+                            // whatever the rule decides).
+                            manualFullScreenOut = fullScreen
+                        }) {
+                            Icon(
+                                if (fullScreen) Icons.Filled.FullscreenExit
+                                else Icons.Filled.Fullscreen,
+                                contentDescription = if (fullScreen) "Exit full screen"
+                                else "Enter full screen",
+                                tint = Color.White
+                            )
                         }
                         Row(
                             modifier = Modifier

@@ -132,19 +132,24 @@ video_paused() {
     [ -n "$t1" ] && [ "$t1" = "$t2" ]
 }
 
-# Pause playback (if needed) and make sure the OSD is on screen. Pauses via
-# the media session first (keycode 127 = KEYCODE_MEDIA_PAUSE; a no-op when
-# already paused, so state-guessing is never needed), verifies with the
-# seek-time stability probe, then drives the UI: reads ONE dump per attempt.
-# Handles the immersive cling inline (it re-arms per posture change). A dump
-# showing the player (chrome row) with no transport nodes is a raced dump —
-# retry, do NOT tap: the mid-screen tap would just hide a visible OSD.
+# Pause playback (if needed) and make sure the OSD is on screen. The OSD
+# auto-hides after 3s of PLAYING and uiautomator dumps during playback land
+# too late to beat it, so: (1) try the media-session pause once (keycode
+# 127, no-op when already paused; stderr logged for evidence), (2) whenever
+# a dump DOES show the Pause button, remember its center — from then on
+# "show controls + pause by cached coordinate" lands well inside the 3s
+# window without any dump. The cache is invalidated on every posture /
+# rotation change (different display geometry). Then read ONE dump per
+# attempt; handles the immersive cling inline. A dump showing the player
+# (chrome row) with no transport nodes is a raced dump — retry, do NOT tap:
+# the mid-screen tap would just hide a visible OSD.
 settle_osd_paused() {
     local i xml play back c
-    adb_e shell cmd media_session dispatch 127 >/dev/null 2>&1 || true
-    for i in 1 2 3 4 5 6 7 8 9 10 11 12; do
-        if ! video_paused; then
-            adb_e shell cmd media_session dispatch 127 >/dev/null 2>&1 || true
+    adb_e shell cmd media_session dispatch 127 > "$E2E_OUT/dispatch127.log" 2>&1 || true
+    for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14; do
+        if [ -s "$E2E_OUT/pause-center.txt" ] && ! video_paused; then
+            mid_tap
+            adb_e shell input tap "$(cat "$E2E_OUT/pause-center.txt")"
             sleep 1.2
         fi
         xml=$(e2e_dump) || { sleep 1.5; continue; }
@@ -167,7 +172,7 @@ settle_osd_paused() {
         fi
         if [ "$play" = "Pause" ]; then
             c=$(center_from "$xml" "Pause")
-            [ -n "$c" ] && adb_e shell input tap $c
+            [ -n "$c" ] && { echo "$c" > "$E2E_OUT/pause-center.txt"; adb_e shell input tap $c; }
             sleep 0.7
             continue   # next iteration verifies Play desc + Back 30s
         fi
@@ -274,6 +279,7 @@ press_toggle() { # Enter|Exit LABEL — tap the toolbar toggle by desc
 
 set_posture() { # folded|unfolded LABEL — real hinge state, polled
     local label="$2"
+    rm -f "$E2E_OUT/pause-center.txt"   # display geometry changed
     if [ "$1" = "folded" ]; then adb_e emu fold; else adb_e emu unfold; fi
     sleep 3
     local want=2 st=""
@@ -290,6 +296,7 @@ set_posture() { # folded|unfolded LABEL — real hinge state, polled
 
 set_rotation() { # 0|1 — rotation lock via user_rotation (player follows:
     # auto-rotate off -> the player requests UNSPECIFIED, not FULL_SENSOR)
+    rm -f "$E2E_OUT/pause-center.txt"   # display geometry changed
     adb_e shell settings put system accelerometer_rotation 0
     adb_e shell settings put system user_rotation "$1"
 }
@@ -372,8 +379,8 @@ if ! e2e_text_on_screen "e2e-testsrc.mp4"; then
     fi
 fi
 e2e_tap_text "e2e-testsrc.mp4"
-sleep 3
-note "sessions: $(adb_e shell cmd media_session 2>/dev/null | grep -iE 'connor|state=' | head -3 | tr '\n' ';')"
+sleep 1   # short: the OSD auto-hides 3s after opening while PLAYING
+note "sessions: $(adb_e shell cmd media_session 2>&1 | grep -iE 'connor|state=' | head -3 | tr '\n' ';')"
 settle_osd_paused || { echo "e2e: FAIL — no paused+OSD state"; exit 1; }
 
 PID0=$(adb_e shell pidof "$PKG" | tr -dc '0-9')

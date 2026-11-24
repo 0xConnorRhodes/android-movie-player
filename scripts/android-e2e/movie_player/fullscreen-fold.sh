@@ -161,8 +161,10 @@ video_paused_strict() {
 #      bounds go into the cache for every later settle.
 entry_pause() {
     local i k xml c bg dim W H
-    video_paused_strict && return 0
-    for i in 1 2; do
+    sleep 2
+    e2e_dismiss_cling || true   # first immersive entry pops the cling OVER the
+    video_paused_strict && return 0   # player: its scrim hides app nodes and
+    for i in 1 2; do                # eats injected taps until dismissed
         adb_e shell cmd media_session dispatch pause >/dev/null 2>&1 || true
         sleep 2.5
         video_paused_strict && return 0
@@ -180,6 +182,9 @@ entry_pause() {
     fi
     dim=$(wm_size); W=${dim%%x*}; H=${dim##*x}
     for i in 1 2 3; do
+        if e2e_dump | grep -q 'text="Got it"'; then
+            e2e_dismiss_cling || true   # cling re-arms per state change
+        fi
         mid_tap
         ( for k in 1 2 3 4 5 6 7 8; do
               adb_e shell input tap 30 $((H - 60)) >/dev/null 2>&1
@@ -188,6 +193,10 @@ entry_pause() {
         bg=$!
         xml=$(e2e_dump) || xml=""
         wait "$bg" || true
+        if printf '%s' "$xml" | grep -q 'text="Got it"'; then
+            e2e_dismiss_cling || true
+            continue
+        fi
         [ -n "$xml" ] || continue
         c=$(center_from "$xml" "Pause")
         if [ -n "$c" ]; then

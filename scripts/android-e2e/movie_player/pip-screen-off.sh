@@ -111,6 +111,9 @@ screen_asleep() {
 settle_paused() {
     local i xml play pb
     tap_exact "Got it" 2>/dev/null || true   # dismiss immersive tutorial
+    # Deterministic pause first (lib.sh primitive): while PLAYING the OSD
+    # auto-hides after 3s and dumps land too late to catch it.
+    e2e_player_pause "$E2E_OUT/pso-pause-center.txt" || true
     for i in 1 2 3 4 5 6; do
         xml=$(e2e_dump) || continue
         play=$(echo "$xml" | grep -oE 'content-desc="(Play|Pause)"' | head -1 | cut -d'"' -f2)

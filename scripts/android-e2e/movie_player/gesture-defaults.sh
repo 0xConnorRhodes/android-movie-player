@@ -87,8 +87,9 @@ play_state() {
 }
 osd_visible() { e2e_text_on_screen "Back 30s"; }
 
-brightness_percent() { # prints integer or fails
-    e2e_dump | grep -oE 'Brightness [0-9]+%' | head -1 | grep -oE '[0-9]+'
+brightness_percent() { # prints signed integer or fails (the range now
+# extends below the screen minimum into negative percentages)
+    e2e_dump | grep -oE 'Brightness -?[0-9]+%' | head -1 | grep -oE -- '-?[0-9]+'
 }
 brightness_percent_retry() {
     local i b

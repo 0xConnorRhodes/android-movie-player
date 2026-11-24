@@ -78,8 +78,10 @@ play_state() {
 }
 osd_visible() { e2e_text_on_screen "Back 30s"; }
 
-brightness_percent() { # integer from the center pill label, or fails
-    e2e_dump | grep -oE 'Brightness [0-9]+%' | head -1 | grep -oE '[0-9]+'
+brightness_percent() { # signed integer from the center pill label, or fails
+# (the floor is now the screen minimum at 0% and dimming goes NEGATIVE,
+# so the sign must survive extraction for the -lt/-gt ordering checks)
+    e2e_dump | grep -oE 'Brightness -?[0-9]+%' | head -1 | grep -oE -- '-?[0-9]+'
 }
 brightness_percent_retry() {
     local i b
@@ -215,7 +217,8 @@ sleep 2.5
 
 # --- 1. arm + drag DOWN parks brightness low (headroom for later ups).
 # Each press holds still 750ms — past the 600ms arming window — then
-# drags a near-full screen height. Repeat until the floor reads ~1%. ---
+# drags a near-full screen height. Repeat until the value reads low
+# (<= 5%; one full drag reaches the negative below-minimum range) ---
 parked=""
 for i in 1 2 3; do
     adb_e shell "$MT_SH dtaphold $CENTER_X $TAP_Y 1200 750 400"

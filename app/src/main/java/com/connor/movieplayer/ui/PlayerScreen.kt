@@ -289,16 +289,24 @@ fun PlayerScreen(
     val telemetry = remember { App.get().telemetry }
     val window = remember { (context as? Activity)?.window }
     val view = LocalView.current
-    // Per-activity screen brightness override (0..1). Restored on exit so the
-    // rest of the app keeps the system setting. BRIGHTNESS_OVERRIDE_NONE (-1)
-    // means "follow system"; seed the slider from the system value in that case.
+    // Per-activity brightness value, PlayerConfig.BrightnessMinValue (-1)..1.
+    // 0..1 is the window screenBrightness override; 0 = the screen's minimum
+    // backlight (the override floor — lower than the old 0.01 slider floor,
+    // which sat ABOVE the hardware minimum and made a drag-down RAISE the
+    // screen on devices auto-brightness had already dimmed further). Values
+    // below 0 keep the override pinned at that floor and drive the dim
+    // overlay below — the Screen Filter method of going darker than the
+    // system allows. Restored on exit so the rest of the app keeps the
+    // system setting. BRIGHTNESS_OVERRIDE_NONE (-1) means "follow system";
+    // seed the slider from the system value in that case (never coerced up:
+    // a system level under the old floor must stay under it).
     val systemBrightness = remember {
         runCatching {
             Settings.System.getInt(
                 context.contentResolver,
                 Settings.System.SCREEN_BRIGHTNESS,
             ) / 255f
-        }.getOrDefault(0.5f).coerceIn(0.01f, 1f)
+        }.getOrDefault(0.5f).coerceIn(0f, 1f)
     }
     var brightness by remember {
         mutableFloatStateOf(
@@ -313,10 +321,12 @@ fun PlayerScreen(
     var brightnessModified by remember { mutableStateOf(false) }
 
     // Apply the override to the window only while the player is the visible
-    // foreground UI. Entering PiP or being hidden to the background (e.g.
-    // audio-only playback after swiping home) clears it so the system
-    // brightness slider owns the screen; returning to the foreground
-    // re-applies the modified value.
+    // foreground UI. Negative values (overlay territory) write the floor: the
+    // framework clamps the override at the hardware minimum, and the dim
+    // overlay below composites the rest. Entering PiP or being hidden to the
+    // background (e.g. audio-only playback after swiping home) clears it so
+    // the system brightness slider owns the screen; returning to the
+    // foreground re-applies the modified value.
     val lifecycleOwner = LocalLifecycleOwner.current
     var foreground by remember {
         mutableStateOf(
@@ -335,7 +345,7 @@ fun PlayerScreen(
         val w = window ?: return@LaunchedEffect
         val lp = w.attributes
         lp.screenBrightness =
-            if (brightnessModified && foreground && !inPip) brightness
+            if (brightnessModified && foreground && !inPip) brightness.coerceAtLeast(0f)
             else WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
         w.attributes = lp
     }
@@ -687,7 +697,8 @@ fun PlayerScreen(
             }
             PlayerAction.BRIGHTNESS_DOWN -> {
                 applyBrightness(
-                    (brightness - PlayerConfig.BrightnessGestureStep).coerceAtLeast(0.01f)
+                    (brightness - PlayerConfig.BrightnessGestureStep)
+                        .coerceAtLeast(PlayerConfig.BrightnessMinValue)
                 )
                 brightnessHudSeq++
             }
@@ -1009,8 +1020,9 @@ fun PlayerScreen(
                                 // Hold completed: arm. Anchor brightness and
                                 // the vertical origin where the finger now
                                 // rests — a full screen height of travel
-                                // sweeps the 0..1 range, same as the
-                                // two-finger swipe.
+                                // sweeps the whole range (below the screen
+                                // minimum that's the dim overlay), same as
+                                // the two-finger swipe.
                                 dtapHoldArmed = true
                                 holdGlowA = singlePrev
                                 holdGlowB = singlePrev
@@ -1303,7 +1315,9 @@ fun PlayerScreen(
                             } else if (twoFingerMode == TwoFingerMode.SWIPE) {
                                 // Live brightness tracking: a full screen
                                 // height of focal travel sweeps the whole
-                                // 0..1 range; up (negative dy) brightens.
+                                // range, floor to 1; up (negative dy)
+                                // brightens, down goes through the screen
+                                // minimum into overlay-dimmed negatives.
                                 // Zoom/pan stay untouched — the swipe owns
                                 // this gesture, so a sloppy swipe can never
                                 // zoom the video.
@@ -1311,7 +1325,7 @@ fun PlayerScreen(
                                     applyBrightness(
                                         (swipeStartBrightness -
                                             (focal.y - swipeStartFocalY) / h)
-                                            .coerceIn(0.01f, 1f)
+                                            .coerceIn(PlayerConfig.BrightnessMinValue, 1f)
                                     )
                                 }
                                 trace.sample(now, 2, focal, zoom, panX, panY)
@@ -1384,7 +1398,7 @@ fun PlayerScreen(
                                     applyBrightness(
                                         (dtapHoldStartBrightness -
                                             (p.y - dtapHoldStartY) / h)
-                                            .coerceIn(0.01f, 1f)
+                                            .coerceIn(PlayerConfig.BrightnessMinValue, 1f)
                                     )
                                 }
                                 trace.sample(now, 1, p, zoom, panX, panY)
@@ -1913,7 +1927,7 @@ fun PlayerScreen(
             modifier = Modifier.align(Alignment.Center)
         ) {
             Text(
-                "Brightness ${(brightness * 100).toInt()}%",
+                "Brightness ${(brightness * 100).roundToInt()}%",
                 color = Color.White,
                 modifier = Modifier
                     .clip(RoundedCornerShape(50))
@@ -2170,7 +2184,7 @@ fun PlayerScreen(
                         )
                         Slider(
                             value = brightness,
-                            valueRange = 0.01f..1f,
+                            valueRange = PlayerConfig.BrightnessMinValue..1f,
                             onValueChange = { v ->
                                 applyBrightness(v)
                                 interacting = true
@@ -2185,9 +2199,9 @@ fun PlayerScreen(
                                 .padding(horizontal = 12.dp)
                         )
                         Text(
-                            "${(brightness * 100).toInt()}%",
+                            "${(brightness * 100).roundToInt()}%",
                             color = Color.White,
-                            modifier = Modifier.width(48.dp)
+                            modifier = Modifier.width(56.dp)   // fits "-100%"
                         )
                     }
                 }
@@ -2623,6 +2637,33 @@ fun PlayerScreen(
                     controlsVisible = true
                 },
             )
+        }
+
+        // Below-minimum dimming, the Screen Filter method: the backlight
+        // floor is a software clamp apps cannot push through, so screen
+        // filter apps go darker by compositing a translucent BLACK overlay
+        // over the rendered output — alpha blending multiplies what's under
+        // it by (1 - alpha), which scales the window's light output without
+        // touching the backlight. Here the overlay is an in-window Box
+        // instead of a SYSTEM_ALERT_WINDOW layer: same compositing, scoped
+        // to the player only, no permission. It covers the whole player
+        // (video AND OSD/HUD — uniform dimming preserves contrast, so the
+        // chrome stays usable relative to the picture) and is draw-only:
+        // no pointerInput, so gestures and controls underneath still work.
+        // -brightness is the alpha (continuous across the floor: 0% = floor
+        // with no overlay, -100% = fully black). The condition mirrors the
+        // window override above exactly, so overlay and backlight always
+        // agree — cleared in PiP/background where the system slider owns
+        // the screen.
+        if (brightnessModified && foreground && !inPip) {
+            val dimAlpha = (-brightness).coerceIn(0f, 1f)
+            if (dimAlpha > 0f) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = dimAlpha))
+                )
+            }
         }
     }
 }

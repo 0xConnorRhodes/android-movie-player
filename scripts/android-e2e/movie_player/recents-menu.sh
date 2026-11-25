@@ -50,10 +50,15 @@ wait_row_gone() { # TEXT [TIMEOUT_S]
     return 1
 }
 
-# long_press TEXT — same-coords swipe = long press on the exact-text row
+# long_press TEXT — same-coords swipe = long press on the exact-text row;
+# the press point is kept in LP_X/LP_Y so callers can assert the menu
+# opened at the finger (see context-menu-position.sh for the full matrix)
+LP_X=0; LP_Y=0
 long_press() { # TEXT
     local c
-    c=$(row_center "$1") && adb_e shell input swipe ${c% *} ${c#* } ${c% *} ${c#* } 650
+    c=$(row_center "$1") || return 1
+    LP_X=${c% *}; LP_Y=${c#* }
+    adb_e shell input swipe "$LP_X" "$LP_Y" "$LP_X" "$LP_Y" 650
 }
 
 # tap_retry TEXT — poll for the node, then tap. Overlays (sheets, dialogs)
@@ -192,20 +197,21 @@ goto_tab "Recent" || exit 1
 e2e_wait_text "e2e-testsrc.mp4" 20
 e2e_screenshot 01-recents-entry
 
-# --- 2. long-press opens the context menu with both options, centered ---
+# --- 2. long-press opens the context menu with both options, at the finger ---
 long_press "e2e-testsrc.mp4"
 e2e_wait_text "Remove from Recents" 10
 e2e_assert_text "Delete file"
-# while the menu is the dumped window, its root bounds center on the screen
-# (1080px wide emulator; with the menu open uiautomator dumps the popup only)
-e2e_dump | python3 -c "
-import re, sys
+# while the menu is the dumped window, its root bounds are the menu's:
+# top-left must sit at the press point (LP_X/LP_Y), not centered
+LP_X=$LP_X LP_Y=$LP_Y e2e_dump | python3 -c "
+import os, re, sys
 xml = sys.stdin.read()
 root = re.search(r'<node [^>]*>', xml)
 b = re.search(r'bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]\"', root.group(0))
 x1, y1, x2, y2 = map(int, b.groups())
-cx = (x1 + x2) // 2
-sys.exit(0 if abs(cx - 540) < 60 else 1)" || { echo "FAIL: menu not centered (root center != 540)"; exit 1; }
+px, py = int(os.environ['LP_X']), int(os.environ['LP_Y'])
+print(f'menu root: [{x1},{y1}][{x2},{y2}] press=({px},{py})')
+sys.exit(0 if abs(x1 - px) <= 36 and abs(y1 - py) <= 36 else 1)" || { echo "FAIL: menu not at press point"; exit 1; }
 e2e_screenshot 02-sheet
 
 # --- 3. Remove from Recents drops the entry, keeps the file ---

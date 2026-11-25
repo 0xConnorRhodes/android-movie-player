@@ -16,7 +16,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.SystemBarStyle
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -29,6 +31,8 @@ import com.connor.movieplayer.ui.HomeScreen
 import com.connor.movieplayer.ui.PlayerScreen
 import com.connor.movieplayer.ui.Screen
 import com.connor.movieplayer.ui.SettingsScreen
+import androidx.compose.ui.platform.LocalContext
+import com.connor.movieplayer.ui.theme.DarkMovieTheme
 import com.connor.movieplayer.ui.theme.MovieTheme
 
 // True while the player activity's window is the system picture-in-picture
@@ -128,15 +132,17 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // Dark-only app (MovieTheme is always darkColorScheme): pin white
-        // status/nav icons. enableEdgeToEdge's default follows the SYSTEM
-        // theme, which drew dark icons over this near-black background on
-        // light-theme devices
-        // (apps/android/learnings/status-bar-icon-contrast-edge-to-edge.md).
-        enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
-            navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
-        )
+        // The browser follows the system theme and the player stays
+        // dark, so bar icon color follows the effective backdrop, not a
+        // pin: dark icons over the light browser, white icons over the
+        // dark browser and over the player. AppRoot re-applies this when
+        // the screen or the system theme changes. The initial style here
+        // matches the system theme, which is what the browser shows
+        // first. (Icon color is independent of layout; see
+        // apps/android/learnings/status-bar-icon-contrast-edge-to-edge.md.)
+        val systemDark = resources.configuration.uiMode and
+            Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+        applyBarStyle(systemDark)
         ensureNotificationPermission()
         setContent {
             MovieTheme {
@@ -144,6 +150,28 @@ class MainActivity : ComponentActivity() {
                     AppRoot()
                 }
             }
+        }
+    }
+
+    /**
+     * Posts the system bar icon color for a [dark] backdrop: white icons
+     * when true, dark icons when false.
+     */
+    fun applyBarStyle(dark: Boolean) {
+        if (dark) {
+            enableEdgeToEdge(
+                statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+                navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+            )
+        } else {
+            enableEdgeToEdge(
+                statusBarStyle = SystemBarStyle.light(
+                    Color.TRANSPARENT, Color.TRANSPARENT
+                ),
+                navigationBarStyle = SystemBarStyle.light(
+                    Color.TRANSPARENT, Color.TRANSPARENT
+                ),
+            )
         }
     }
 
@@ -167,6 +195,14 @@ private fun AppRoot() {
     // user was instead of resetting to the Recents tab.
     val stateHolder = rememberSaveableStateHolder()
 
+    // Bar icons track the effective backdrop: the player is dark even
+    // in light mode, everything else follows the system theme.
+    val systemDark = isSystemInDarkTheme()
+    val activity = LocalContext.current as? MainActivity
+    LaunchedEffect(current, systemDark) {
+        activity?.applyBarStyle(current is Screen.Player || systemDark)
+    }
+
     BackHandler(enabled = backStack.size > 1) { backStack.removeAt(backStack.lastIndex) }
 
     when (val screen = current) {
@@ -183,10 +219,12 @@ private fun AppRoot() {
             )
         }
 
-        is Screen.Player -> PlayerScreen(
-            title = screen.title,
-            onBack = { backStack.removeAt(backStack.lastIndex) }
-        )
+        is Screen.Player -> DarkMovieTheme {
+            PlayerScreen(
+                title = screen.title,
+                onBack = { backStack.removeAt(backStack.lastIndex) }
+            )
+        }
 
         is Screen.Settings -> SettingsScreen(
             onBack = { backStack.removeAt(backStack.lastIndex) }

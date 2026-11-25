@@ -6,9 +6,8 @@
 # right edge clamps: the menu shifts only enough to stay fully on screen.
 #
 # Assertions read the popup window's bounds from the uiautomator dump
-# (while a menu is open the dump is the popup window only, so the root
-# node bounds ARE the menu bounds; a full-screen root falls back to the
-# menu item's clickable ancestor). Press points are chosen off-center so
+# (while a menu is open the dump is the popup window only, so the
+# highest node's bounds ARE the menu bounds). Press points are chosen off-center so
 # the old centered placement fails these checks. Folded leg first, then
 # an unfolded leg (real posture on a foldable AVD, wm-size override on a
 # phone AVD — same pattern as folders-rename.sh).
@@ -55,8 +54,6 @@ for el in root.iter():
         pb = bounds(p)
         if pb and pb[2] - pb[0] >= 600 and 30 <= pb[3] - pb[1] <= 300:
             best = pb
-            break   # first wide ancestor is the row; wider containers
-                    # above it (headers, pager pages) start higher up
         p = parents.get(p)
     if best:
         print(*best); sys.exit(0)
@@ -64,10 +61,22 @@ sys.exit(1)"
 }
 
 PRESS_X=0; PRESS_Y=0
+# stable_row_bounds TEXT — row bounds unchanged across two dumps 1s
+# apart, so a press never aims at a row still settling after a pager
+# swipe or a menu dismissal.
+stable_row_bounds() { # TEXT
+    local prev="" cur="" i
+    for i in 1 2 3 4 5; do
+        cur=$(row_bounds "$1") || return 1
+        [ "$cur" = "$prev" ] && { echo "$cur"; return 0; }
+        prev="$cur"; sleep 1
+    done
+    echo "$cur"
+}
 # press_at TEXT DX DY — long-press at (row left + DX, row top + DY)
 press_at() { # TEXT DX DY
     local b x1 y1 x2 y2
-    b=$(row_bounds "$1") || fail "row not found: $1"
+    b=$(stable_row_bounds "$1") || fail "row not found: $1"
     read -r x1 y1 x2 y2 <<< "$b"
     PRESS_X=$((x1 + $2)); PRESS_Y=$((y1 + $3))
     adb_e shell input swipe "$PRESS_X" "$PRESS_Y" "$PRESS_X" "$PRESS_Y" 650
@@ -75,13 +84,18 @@ press_at() { # TEXT DX DY
 # press_at_right TEXT DY — long-press near the row's right edge
 press_at_right() { # TEXT DY
     local b x1 y1 x2 y2
-    b=$(row_bounds "$1") || fail "row not found: $1"
+    b=$(stable_row_bounds "$1") || fail "row not found: $1"
     read -r x1 y1 x2 y2 <<< "$b"
     PRESS_X=$((x2 - 20)); PRESS_Y=$((y1 + $2))
     adb_e shell input swipe "$PRESS_X" "$PRESS_Y" "$PRESS_X" "$PRESS_Y" 650
 }
 
-# menu_bounds ITEM_TEXT — "x1 y1 x2 y2" of the open menu (see header)
+# menu_bounds ITEM_TEXT — "x1 y1 x2 y2" of the open menu (see header).
+# While a menu is open the dump is the popup window only: the highest
+# node below <hierarchy> is the popup window's content root and its
+# bounds ARE the menu bounds. (An earlier version read the target
+# item's bounds instead, which is only right when the target is the
+# first item — the folder menu's "Delete folder" is the second.)
 menu_bounds() { # ITEM_TEXT
     e2e_dump | E2E_TARGET="$1" python3 -c "
 import os, re, sys
@@ -91,26 +105,27 @@ target = os.environ['E2E_TARGET']
 def bounds(el):
     m = re.match(r'\[(\d+),(\d+)\]\[(\d+),(\d+)\]', el.get('bounds') or '')
     return tuple(map(int, m.groups())) if m else None
-rb = bounds(root)
-# Popup window: root is the menu itself unless it spans the whole screen.
-if rb and rb[2] - rb[0] < 2000:
-    print(*rb); sys.exit(0)
 parents = {c: p for p in root.iter() for c in p}
 for el in root.iter():
     if el.get('text') != target:
         continue
+    chain = []
+    p = parents.get(el)
+    while p is not None and p is not root:
+        chain.append(p); p = parents.get(p)
+    if chain:
+        wb = bounds(chain[-1])
+        if wb and wb[2] - wb[0] < 2000 and wb[3] - wb[1] < 2000:
+            print(*wb); sys.exit(0)
     p = parents.get(el)
     while p is not None:
         if p.get('clickable') == 'true':
             pb = bounds(p)
-            # item bounds -> menu bounds: menu has 8dp vertical padding
-            # (~21px at the emulator density) and no horizontal padding.
-            print(pb[0], pb[1] - 21, pb[2], pb[3]); sys.exit(0)
+            print(pb[0], pb[1] - 22, pb[2], pb[3]); sys.exit(0)
         p = parents.get(p)
 sys.exit(1)"
 }
 
-# assert_menu_at_press ITEM_TEXT — menu top-left == press point (±TOL)
 assert_menu_at_press() { # ITEM_TEXT LABEL
     local b x1 y1 x2 y2
     b=$(menu_bounds "$1") || fail "menu bounds not found ($2)"
@@ -225,7 +240,7 @@ if ! e2e_wait_text "e2e-testsrc.mp4" 15; then
     e2e_wait_text "e2e-testsrc.mp4" 20
 fi
 # play once -> Recents entry (tap the row's center via its bounds)
-b=$(row_bounds "e2e-testsrc.mp4"); read -r x1 y1 x2 y2 <<< "$b"
+b=$(stable_row_bounds "e2e-testsrc.mp4"); read -r x1 y1 x2 y2 <<< "$b"
 adb_e shell input tap $(((x1 + x2) / 2)) $(((y1 + y2) / 2))
 sleep 4
 exit_player
@@ -235,7 +250,8 @@ check_tab() { # TAB ROW ITEM LABEL SHOT
     goto_tab "$1" || exit 1
     e2e_wait_text "$2" 20 || fail "row not on $1 tab: $2"
     press_at "$2" 100 18
-    e2e_wait_text "$3" 10 || fail "menu did not open on $1 tab"
+    e2e_wait_text "$3" 10
+    e2e_text_on_screen "$3" || fail "menu did not open on $1 tab"
     assert_menu_at_press "$3" "$4"
     e2e_screenshot "$5"
     dismiss_menu "$3"

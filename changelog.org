@@ -1,3 +1,24 @@
+* Long-press menus open at the touch point, like a right-click menu
+<2026-11-25 Wed>
+
+v118. Long-pressing an item used to open its menu centered horizontally
+on the row, wherever the finger actually landed. The menu now opens with
+its top-left corner at the press point, extending right and down from
+the finger, on every screen that has one: Recent and New rows, and file
+and folder rows in the Folders browser. If the press is near the right
+or bottom edge, the menu shifts only as much as needed to stay fully on
+screen. Contents, actions, dismissal, and normal taps are unchanged.
+
+All four menus share one mechanism in TouchMenu.kt: the row records the
+pointer-down position, and a single popup position provider places the
+menu at the anchor top-left plus that offset, clamped to the window.
+Unit tests cover the clamping math and the press capture. The new
+context-menu-position e2e scenario long-presses each row type at a known
+point, folded and unfolded, and asserts the opened menu's top-left
+corner sits at the press point, plus a right-edge press asserting the
+clamped menu stays fully on screen. The recents-menu scenario now
+asserts the same at-press placement instead of the old centered one.
+
 * Clip name field starts empty in the trim editor: no more pre-filled generated title
 <2026-11-24 Mon>
 

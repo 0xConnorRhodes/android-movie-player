@@ -210,8 +210,12 @@ root = re.search(r'<node [^>]*>', xml)
 b = re.search(r'bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]\"', root.group(0))
 x1, y1, x2, y2 = map(int, b.groups())
 px, py = int(os.environ['LP_X']), int(os.environ['LP_Y'])
-print(f'menu root: [{x1},{y1}][{x2},{y2}] press=({px},{py})')
-sys.exit(0 if abs(x1 - px) <= 36 and abs(y1 - py) <= 36 else 1)" || { echo "FAIL: menu not at press point"; exit 1; }
+# at the press point, clamped only enough to stay fully on screen:
+# the row-center press overflows on the right (menu is 605 wide), so
+# the expected left is the clamp, the expected top is the press y
+ex = min(px, 1080 - (x2 - x1))
+print(f'menu root: [{x1},{y1}][{x2},{y2}] press=({px},{py}) expected left={ex}')
+sys.exit(0 if abs(x1 - ex) <= 36 and abs(y1 - py) <= 36 else 1)" || { echo "FAIL: menu not at press point"; exit 1; }
 e2e_screenshot 02-sheet
 
 # --- 3. Remove from Recents drops the entry, keeps the file ---

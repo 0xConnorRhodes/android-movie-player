@@ -95,15 +95,21 @@ wait_wm_size() { # WxH
 display_count() { adb_e shell dumpsys SurfaceFlinger --display-id 2>/dev/null | grep -c ':' || true; }
 
 set_night() { # yes|no — flip the system theme and wait until it sticks
-    local want=$1 i mode
+    # Verify via dumpsys (exits 0, parsed in full by python): querying
+    # `cmd uimode night` piped through grep|head dies silently under
+    # pipefail when the service returns non-zero or SIGPIPE lands.
+    local want=$1 want_n=1 i mode=""
+    [ "$want" = yes ] && want_n=2
     adb_e shell cmd uimode night "$want" >/dev/null 2>&1 || true
     for i in $(seq 1 15); do
-        mode=$(adb_e shell cmd uimode night 2>/dev/null | grep -oE '[0-9]+' | head -1)
-        if [ "$want" = yes ] && [ "$mode" = 2 ]; then sleep 2; return 0; fi
-        if [ "$want" = no ] && [ "$mode" = 1 ]; then sleep 2; return 0; fi
+        mode=$(adb_e shell dumpsys uimode 2>/dev/null | python3 -c '
+import re, sys
+m = re.search(r"mNightMode=(\d+)", sys.stdin.read())
+print(m.group(1) if m else "")' || true)
+        if [ "$mode" = "$want_n" ]; then sleep 2; return 0; fi
         sleep 1
     done
-    fail "uimode night never became $want (mode=$mode)"
+    fail "uimode night never became $want (mNightMode=$mode)"
 }
 
 # assert_bg PNG X Y light|dark — the pixel at X,Y is list background:

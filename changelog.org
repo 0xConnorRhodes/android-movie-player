@@ -1,3 +1,41 @@
+* File browser follows the system theme: light in light mode, dark in dark mode
+<2026-11-25 Wed>
+
+v119. The browser used to render dark no matter what the phone was set
+to, because MovieTheme always built a darkColorScheme. It now builds a
+light scheme when the system is in light mode and the same dark scheme
+as before in dark mode. That covers the Recent, New, and Folders
+screens, the bottom navigation bar, the now-playing bar, the
+long-press menus, and the dialogs and sheets the browser presents,
+rename and delete confirmations and Settings included. They all
+already painted from MaterialTheme.colorScheme, so the scheme swap
+carries them. Two spots needed help: the pastel accent palette washes
+out as a light-mode primary, so the light scheme darkens the accent
+for primary roles and lightens it for containers, and the now-playing
+bar's play button now takes onPrimary instead of a hardcoded black
+(identical in dark mode, legible on the darkened light primary).
+System bar icon color follows the effective backdrop instead of a
+white pin: dark icons over the light browser, white icons over the
+dark browser.
+
+The video player does not change. PlayerScreen is wrapped in a forced
+dark theme (DarkMovieTheme), so playback and its controls render
+exactly as before in both system modes, and the bar icons stay white
+while it is up.
+
+Unit tests cover the scheme builder: light surfaces with dark text at
+contrast, the darkened light primary, and the dark scheme unchanged
+(raw accent, same surfaces). The new browser-theme e2e scenario flips
+the emulator with cmd uimode night and screenshots Folders, Recent
+(with the now-playing bar), and a long-press menu in each mode, folded
+and unfolded, on both the phone pool (wm-size posture) and the fold
+pool (real emu fold/unfold). It asserts the Folders background pixel
+luminance in each mode and runs the status bar legibility pixel check
+on every browser screenshot. Verified on the fold pool: light
+background luminance 250 with dark icons, dark 19 with white icons,
+player screenshot in light mode still black with white controls.
+folders-rename, context-menu-position, and recents-menu still pass.
+
 * Long-press menus open at the touch point, like a right-click menu
 <2026-11-25 Wed>
 

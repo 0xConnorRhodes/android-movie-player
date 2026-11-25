@@ -55,6 +55,8 @@ for el in root.iter():
         pb = bounds(p)
         if pb and pb[2] - pb[0] >= 600 and 30 <= pb[3] - pb[1] <= 300:
             best = pb
+            break   # first wide ancestor is the row; wider containers
+                    # above it (headers, pager pages) start higher up
         p = parents.get(p)
     if best:
         print(*best); sys.exit(0)

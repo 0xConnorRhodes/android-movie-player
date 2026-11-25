@@ -94,6 +94,18 @@ private const val MIN_CLIP_MS = 500L
 /** Narrowest timeline window (zoom limit) — 2s across the screen width. */
 private const val MIN_WINDOW_MS = 2_000L
 
+/**
+ * Default visible span at clip-editor open, in milliseconds: 229s across
+ * the full timeline width. Measured from Connor's preferred pinch zoom
+ * (2026-11-25: 24:25 to 28:14 visible). Expressed as a span, not a scale,
+ * so it holds at any timeline width (folded and unfolded).
+ */
+const val DEFAULT_CLIP_WINDOW_MS = 229_000L
+
+/** Initial timeline window duration: the default span, or the whole video when shorter. */
+fun initialClipWindowMs(durationMs: Long): Long =
+    minOf(DEFAULT_CLIP_WINDOW_MS, durationMs.coerceAtLeast(0L))
+
 private enum class StripMode { HANDLE_A, HANDLE_B, PAN, ZOOM }
 
 /**
@@ -208,10 +220,11 @@ fun TrimOverlay(
         return start.coerceIn(lo, hi) to d
     }
 
-    // Start zoomed to ~5x the selection width around the span.
+    // Start at the default visible span, centered on the selection.
     LaunchedEffect(Unit) {
-        val clip = (bMs - aMs).coerceAtLeast(1L)
-        val (s, d) = clampWindow(aMs - clip / 2, clip * 5)
+        val dur = initialClipWindowMs(durationMs)
+        val center = (aMs + bMs) / 2
+        val (s, d) = clampWindow(center - dur / 2, dur)
         winStart = s
         winDur = d
     }

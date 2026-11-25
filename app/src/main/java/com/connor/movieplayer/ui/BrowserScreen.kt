@@ -3,7 +3,6 @@ package com.connor.movieplayer.ui
 import android.net.Uri
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -357,12 +356,12 @@ private fun DirRow(
     onRename: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    var menuOpen by remember { mutableStateOf(false) }
+    val menuState = rememberLongPressMenuState()
     Box {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .combinedClickable(onClick = onClick, onLongClick = { menuOpen = true })
+                .longPressMenu(menuState, onClick)
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -391,8 +390,9 @@ private fun DirRow(
         }
 
         MediaRowMenu(
-            expanded = menuOpen,
-            onDismiss = { menuOpen = false },
+            expanded = menuState.expanded,
+            pressOffset = menuState.pressOffset,
+            onDismiss = { menuState.dismiss() },
             onRemove = null,
             onDelete = onDelete,
             onRename = onRename,
@@ -409,12 +409,12 @@ private fun FileRow(
     onRename: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    var menuOpen by remember { mutableStateOf(false) }
+    val menuState = rememberLongPressMenuState()
     Box {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .combinedClickable(onClick = onClick, onLongClick = { menuOpen = true })
+                .longPressMenu(menuState, onClick)
                 .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -452,8 +452,9 @@ private fun FileRow(
         }
 
         MediaRowMenu(
-            expanded = menuOpen,
-            onDismiss = { menuOpen = false },
+            expanded = menuState.expanded,
+            pressOffset = menuState.pressOffset,
+            onDismiss = { menuState.dismiss() },
             onRemove = null,
             onDelete = onDelete,
             onRename = onRename,

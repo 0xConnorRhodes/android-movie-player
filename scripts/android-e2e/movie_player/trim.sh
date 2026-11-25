@@ -9,7 +9,9 @@
 #   4. "From A" plays from the left anchor; playback auto-pauses at the
 #      right anchor B (position lands just under B, state PAUSED)
 #   5. dragging the A handle moves START (label changes)
-#   6. pinch on the filmstrip zooms the timeline window (boundary labels move)
+#   6. at open the timeline window spans 229s (±5s) on this 240s video:
+#      the window edge labels (first two m:ss texts) differ by 229s
+#   7. pinch on the filmstrip zooms in (span shrinks) and out (span grows)
 #   7. Save with the field left BLANK stream-copies the span using the
 #      generated fallback name (<video>_<A>_<B>.mp4) — field stays empty
 #   8. typing a title ("Sample Movie") and saving produces Sample Movie.mp4
@@ -115,6 +117,23 @@ for block in dump.split("package="):
     if m:
         print(m.group(1), m.group(2))
     break'
+}
+
+# window_span_seconds — visible span in seconds, from the timeline window
+# edge labels: the first two plain m:ss texts in the dump (START/END/length
+# use m:ss.t, so they do not match). Prints nothing if fewer than 2 found.
+window_span_seconds() {
+    e2e_dump | python3 -c '
+import re, sys
+xml = sys.stdin.read()
+labels = []
+for node in re.finditer(r"<node [^>]*>", xml):
+    tm = re.search(r"text=\"([^\"]*)\"", node.group(0))
+    if tm and re.fullmatch(r"[0-9]+:[0-9]{2}", tm.group(1)): labels.append(tm.group(1))
+if len(labels) >= 2:
+    def sec(t):
+        m, s = t.split(":"); return int(m) * 60 + int(s)
+    print(sec(labels[1]) - sec(labels[0]))'
 }
 
 set_metrics() { # W H CX CY from the ACTIVE display (posture-dependent)
@@ -239,6 +258,16 @@ leg() { # TAG
 
     open_trim_and_check_field "$tag"
 
+    # --- initial zoom: 229s visible span (±5s) on this 240s video ---
+    span0=$(window_span_seconds)
+    echo "  [$tag] initial visible span: ${span0:-?}s"
+    [ -n "$span0" ] || fail "[$tag] window edge labels not found at open"
+    python3 - "$span0" <<'EOF' || fail "[$tag] initial visible span ${span0}s not 229±5s"
+import sys
+s = int(sys.argv[1])
+assert 224 <= s <= 234, f"initial span {s}s not in [224,234]"
+EOF
+
     # --- ±30s shuttle seeks while in the overlay ---
     tap_exact "Forward 30 seconds" || fail "[$tag] Forward 30s button missing"
     sleep 1.5
@@ -309,6 +338,17 @@ for node in re.finditer(r"<node [^>]*>", xml):
 print(" ".join(labels[:2]))')
     [ -n "$win_before" ] && [ "$win_before" != "$win_after" ] \
         || fail "[$tag] window labels unchanged after pinch (before='$win_before' after='$win_after')"
+    span_in=$(window_span_seconds)
+    echo "  [$tag] visible span after pinch in: ${span_in:-?}s (was ${span0}s at open)"
+    [ -n "$span_in" ] && [ "$span_in" -lt "$span0" ] \
+        || fail "[$tag] pinch in did not shrink visible span (open=${span0}s after=${span_in})"
+    # pinch back out: span grows again
+    adb_e shell "$MT_SH pinch2 $((STRIP_CX-150)) $STRIP_Y $((STRIP_CX+150)) $STRIP_Y 0.5 600"
+    sleep 1.5
+    span_out=$(window_span_seconds)
+    echo "  [$tag] visible span after pinch out: ${span_out:-?}s"
+    [ -n "$span_out" ] && [ "$span_out" -gt "$span_in" ] \
+        || fail "[$tag] pinch out did not grow visible span (in=${span_in} out=${span_out})"
 
     # --- save with the field BLANK: fallback name <video>_<A>_<B>.mp4 ---
     clear_clips

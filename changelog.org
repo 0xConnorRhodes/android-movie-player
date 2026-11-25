@@ -1,3 +1,26 @@
+* Clip editor timeline opens at a 229 second visible span
+<2026-11-25 Wed>
+
+v120. Making a clip used to open the trim timeline zoomed to five times
+the 15 second selection, about 75 seconds across the screen, so a longer
+clip meant pinching out first every time. The timeline now opens showing
+229 seconds across its full width, the zoom Connor pinched to and
+measured (24:25 to 28:14 visible on his screenshot). The default is a
+visible span in seconds (DEFAULT_CLIP_WINDOW_MS / initialClipWindowMs in
+TrimOverlay.kt), not a scale factor, so the same span holds folded and
+unfolded. A video shorter than 229 seconds opens fitting the whole
+video. The window opens centered on the selection. Pinch zoom, drag to
+pan, tap to seek, and the zoom range limits are unchanged.
+
+Unit tests cover the span rule (229s default, long videos capped at it,
+short videos fit whole). The trim e2e scenario now reads the window edge
+labels at open and asserts a 229 second span (plus or minus 5) on the 240
+second test video, then asserts pinch in shrinks the span and pinch out
+grows it back. Verified on the fold pool: folded leg passed the span
+assert, unfolded measured 229s at open, 114s after pinch in, 228s after
+pinch out. On the phone pool the same leg measured 229s at open, 115s
+after pinch in, 228s after pinch out.
+
 * File browser follows the system theme: light in light mode, dark in dark mode
 <2026-11-25 Wed>
 

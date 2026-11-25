@@ -8,7 +8,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -42,7 +41,6 @@ import androidx.compose.material.icons.filled.VideoFile
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
@@ -71,11 +69,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.documentfile.provider.DocumentFile
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -439,12 +435,12 @@ private fun NewRow(
     onClick: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    var menu by remember { mutableStateOf(false) }
+    val menuState = rememberLongPressMenuState()
     Box {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .combinedClickable(onClick = onClick, onLongClick = { menu = true })
+                .longPressMenu(menuState, onClick)
                 .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -492,8 +488,9 @@ private fun NewRow(
         }
 
         MediaRowMenu(
-            expanded = menu,
-            onDismiss = { menu = false },
+            expanded = menuState.expanded,
+            pressOffset = menuState.pressOffset,
+            onDismiss = { menuState.dismiss() },
             onRemove = null,
             onDelete = onDelete,
         )
@@ -509,12 +506,12 @@ private fun RecentRow(
     onDelete: () -> Unit,
 ) {
     val ms = entry.positionMs
-    var menu by remember { mutableStateOf(false) }
+    val menuState = rememberLongPressMenuState()
     Box {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .combinedClickable(onClick = onClick, onLongClick = { menu = true })
+                .longPressMenu(menuState, onClick)
                 .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -552,8 +549,9 @@ private fun RecentRow(
         }
 
         MediaRowMenu(
-            expanded = menu,
-            onDismiss = { menu = false },
+            expanded = menuState.expanded,
+            pressOffset = menuState.pressOffset,
+            onDismiss = { menuState.dismiss() },
             onRemove = onRemove,
             onDelete = onDelete,
         )
@@ -561,33 +559,26 @@ private fun RecentRow(
 }
 
 /**
- * Long-press context menu, anchored to the row so the options appear right
- * where the finger pressed (a bottom sheet forced a trip across the screen
- * for rows near the top). DropdownMenu can only offset from its anchor's
- * left edge and its natural width is unknown until layout, so a fixed menu
- * width is what makes horizontal centering possible (rows are full-width,
- * so the anchor's left edge is the screen edge).
- *
- * Same fold-out pattern as the Notes app's per-row menu (Rename / Move);
- * shared by the Recent + New rows and the Folders-tab rows. [onRename] is
- * null where renaming does not apply.
+ * Long-press context menu shared by the Recent + New rows and the
+ * Folders-tab rows. Opens at the long-press point via [TouchDropdownMenu]
+ * (top-left corner at the finger, clamped to stay on screen). [onRename]
+ * is null where renaming does not apply.
  */
 @Composable
 internal fun MediaRowMenu(
     expanded: Boolean,
+    pressOffset: androidx.compose.ui.geometry.Offset,
     onDismiss: () -> Unit,
     onRemove: (() -> Unit)?,
     onDelete: () -> Unit,
     onRename: (() -> Unit)? = null,
     deleteLabel: String = "Delete file",
 ) {
-    val menuW = 220.dp
-    val screenW = LocalConfiguration.current.screenWidthDp.dp
-    DropdownMenu(
+    TouchDropdownMenu(
         expanded = expanded,
-        onDismissRequest = onDismiss,
-        modifier = Modifier.width(menuW),
-        offset = DpOffset((screenW - menuW) / 2, 0.dp),
+        pressOffset = pressOffset,
+        onDismiss = onDismiss,
+        modifier = Modifier.width(220.dp),
     ) {
         if (onRename != null) {
             DropdownMenuItem(

@@ -1,24 +1,46 @@
 package com.connor.movieplayer.ui.theme
 
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import com.connor.movieplayer.App
 
+/**
+ * App theme. The browser (and everything reached from it) follows the
+ * system: light scheme in light mode, dark scheme in dark mode. The
+ * video player is the one exception. It wraps itself in
+ * [DarkMovieTheme] and stays dark in both modes.
+ */
 @Composable
 fun MovieTheme(content: @Composable () -> Unit) {
+    MovieTheme(darkTheme = isSystemInDarkTheme(), content = content)
+}
+
+/** Forces the dark scheme regardless of the system theme. Player only. */
+@Composable
+fun DarkMovieTheme(content: @Composable () -> Unit) {
+    MovieTheme(darkTheme = true, content = content)
+}
+
+@Composable
+private fun MovieTheme(darkTheme: Boolean, content: @Composable () -> Unit) {
     val accent = App.get().settings.accentState.value
     MaterialTheme(
-        colorScheme = accentScheme(accent),
+        colorScheme = accentScheme(accent, darkTheme),
         content = content
     )
 }
 
-/** Builds a dark Material3 color scheme driven by a single [accent] color. */
-private fun accentScheme(accent: Color): ColorScheme = darkColorScheme(
+/** Builds a Material3 color scheme driven by a single [accent] color. */
+internal fun accentScheme(accent: Color, darkTheme: Boolean): ColorScheme =
+    if (darkTheme) darkAccentScheme(accent) else lightAccentScheme(accent)
+
+private fun darkAccentScheme(accent: Color): ColorScheme = darkColorScheme(
     primary = accent,
     onPrimary = contentOn(accent),
     primaryContainer = lerp(accent, Color.Black, 0.45f),
@@ -32,6 +54,29 @@ private fun accentScheme(accent: Color): ColorScheme = darkColorScheme(
     tertiaryContainer = lerp(accent, Color.Black, 0.45f),
     onTertiaryContainer = lerp(accent, Color.White, 0.85f),
 )
+
+private fun lightAccentScheme(accent: Color): ColorScheme {
+    // The accent palette is pastel, chosen against a dark background.
+    // Used raw as primary on a light background it washes out, so the
+    // light scheme darkens it for primary roles and lightens it for
+    // containers. Surface, background and their on-colors come from the
+    // lightColorScheme defaults.
+    val primary = lerp(accent, Color.Black, 0.42f)
+    return lightColorScheme(
+        primary = primary,
+        onPrimary = contentOn(primary),
+        primaryContainer = lerp(accent, Color.White, 0.45f),
+        onPrimaryContainer = lerp(accent, Color.Black, 0.55f),
+        secondary = primary,
+        onSecondary = contentOn(primary),
+        secondaryContainer = lerp(accent, Color.White, 0.45f),
+        onSecondaryContainer = lerp(accent, Color.Black, 0.55f),
+        tertiary = primary,
+        onTertiary = contentOn(primary),
+        tertiaryContainer = lerp(accent, Color.White, 0.45f),
+        onTertiaryContainer = lerp(accent, Color.Black, 0.55f),
+    )
+}
 
 /** Black or white, whichever contrasts better with [color]. */
 internal fun contentOn(color: Color): Color =

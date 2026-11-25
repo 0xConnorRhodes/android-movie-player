@@ -203,7 +203,7 @@ e2e_wait_text "Remove from Recents" 10
 e2e_assert_text "Delete file"
 # while the menu is the dumped window, its root bounds are the menu's:
 # top-left must sit at the press point (LP_X/LP_Y), not centered
-LP_X=$LP_X LP_Y=$LP_Y e2e_dump | python3 -c "
+e2e_dump | LP_X=$LP_X LP_Y=$LP_Y python3 -c "
 import os, re, sys
 xml = sys.stdin.read()
 root = re.search(r'<node [^>]*>', xml)

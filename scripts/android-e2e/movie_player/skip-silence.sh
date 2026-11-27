@@ -307,25 +307,31 @@ press_play
 sleep 1.5
 is_playing || { echo "FAIL: not playing before toggle"; exit 1; }
 P1=$(pos_sec || true); [ -n "$P1" ] || { echo "FAIL: no position before toggle"; exit 1; }
-tap_skip_expect() { # EXPECTED_DESC — tap, then verify the state
-    # actually flipped; a tap can land while the OSD is reflowing and
-    # miss the toggleable, so re-tap (bounded) until the desc matches.
-    # Polls use single dumps (skip_desc's own retries would burn ~15s
-    # per poll while playback runs on).
-    local want="$1" i d n xml
-    tap_skip || return 1
-    for i in $(seq 1 10); do
-        xml=$(e2e_dump || true)
-        d=$(printf '%s' "$xml" | grep -oE 'content-desc="Skip silence (on|off)"' | head -1 | sed -E 's/.*"(Skip silence (on|off))"/\1/')
-        [ "$d" = "$want" ] && return 0
-        if [ -z "$d" ]; then
-            # OSD auto-hid (or the dump failed): toggle its visibility
-            # and look again; the next poll corrects an accidental hide.
+cur_skip_desc() { # one dump -> "Skip silence on|off" or empty
+    local xml
+    xml=$(e2e_dump || true)
+    printf '%s' "$xml" | grep -oE 'content-desc="Skip silence (on|off)"' | head -1 | sed -E 's/.*"(Skip silence (on|off))"/\1/'
+}
+tap_skip_expect() { # EXPECTED_DESC — tap the toggle (by its CURRENT
+    # desc, through the lib's e2e_tap_desc) and verify the state
+    # actually flipped; re-tap bounded times if a tap missed.
+    local want="$1" attempt i cur d
+    for attempt in 1 2 3; do
+        cur=""
+        for i in 1 2 3 4 5 6; do
+            cur=$(cur_skip_desc)
+            [ -n "$cur" ] && break
             adb_e shell input tap $(($(scr_w) / 2)) $(($(scr_h) * 48 / 100))
-        elif [ "$i" = 5 ]; then
-            tap_skip || true   # visible but not flipped: the tap missed
-        fi
-        sleep 1
+            sleep 1
+        done
+        [ -n "$cur" ] || { echo "toggle never visible"; return 1; }
+        [ "$cur" = "$want" ] && return 0
+        e2e_tap_desc "$cur" || true
+        for i in 1 2 3 4 5 6; do
+            d=$(cur_skip_desc)
+            [ "$d" = "$want" ] && return 0
+            sleep 1
+        done
     done
     echo "toggle state never became '$want' (last: $d)"
     return 1

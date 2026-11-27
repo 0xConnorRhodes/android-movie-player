@@ -232,6 +232,14 @@ for i in 1 2 3 4 5; do
     sleep 3
     e2e_dump | grep -q '0:22' && break
 done
+# Pause FAST: the asset is only 22s and a slow settle lets it play to
+# the end, where the transport state stops behaving like mid-playback.
+for i in $(seq 1 15); do
+    if dump_state && [ "$OSD" = 1 ] && [ "$PLAY" = "Pause" ] && [ -n "$PB" ]; then
+        adb_e shell input tap $PB; break
+    fi
+    sleep 0.7
+done
 settle_paused || { echo "FAIL: could not reach paused+OSD state"; exit 1; }
 # The 22s asset autoplays while settle works, so it can sit at the end
 # already: rewind to 0 before every leg below reasons about position.

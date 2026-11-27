@@ -380,16 +380,28 @@ seek_to_silence() { # paused seeks to ~120s, verified via the OSD
     # so: rewind to ~0 (verified), then step forward from 0, where
     # 4x30 lands exactly on 120.
     local i p
+    # The OSD auto-hides even when paused, and a dump of the hidden
+    # OSD is a skeleton tree with no control nodes: re-show before
+    # each seek tap (same dump-then-center-tap pattern as pos_sec).
+    tap_seek() { # DESC
+        local t c
+        for t in 1 2 3; do
+            c=$(node_exact "$1") && { adb_e shell input tap $c; return 0; }
+            adb_e shell input tap $(($(scr_w) / 2)) $(($(scr_h) * 48 / 100))
+            sleep 1
+        done
+        return 1
+    }
     for i in $(seq 1 14); do
         p=$(pos_sec || true); [ -n "$p" ] || p=999
         [ "$p" -le 5 ] && break
-        tap_exact "Back 30s" || true; sleep 0.7
+        tap_seek "Back 30s" || true; sleep 0.7
     done
     if [ "$p" -gt 5 ]; then
         echo "seek_to_silence: rewind stuck at ${p}s"
         { e2e_dump || true; } > "$E2E_OUT/seek-fail-dump.xml"
-        grep -oE 'text="[0-9]+:[0-9]{2}"' "$E2E_OUT/seek-fail-dump.xml" | head -5
-        grep -oE 'content-desc="(Back|Forward) 30s"[^>]*bounds="[^"]*"' "$E2E_OUT/seek-fail-dump.xml" | head -4
+        grep -oE 'text="[0-9]+:[0-9]{2}"' "$E2E_OUT/seek-fail-dump.xml" | head -5 || true
+        grep -oE 'content-desc="(Back|Forward) 30s"[^>]*bounds="[^"]*"' "$E2E_OUT/seek-fail-dump.xml" | head -4 || true
         e2e_screenshot seek-fail || true
         return 1
     fi
@@ -397,7 +409,7 @@ seek_to_silence() { # paused seeks to ~120s, verified via the OSD
         p=$(pos_sec || true); [ -n "$p" ] || p=0
         [ "$p" -ge 115 ] && [ "$p" -le 125 ] && { echo "seek_to_silence: at ${p}s"; return 0; }
         [ "$p" -gt 125 ] && { echo "seek_to_silence: overshot to ${p}s"; return 1; }
-        tap_exact "Forward 30s" || true; sleep 0.7
+        tap_seek "Forward 30s" || true; sleep 0.7
     done
     echo "seek_to_silence: could not land in 115..125 (at ${p:-?}s)"
     return 1

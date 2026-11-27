@@ -170,7 +170,7 @@ press_play() { dump_state && [ -n "$PB" ] && adb_e shell input tap $PB; }
 wait_pos_ge() { # TARGET_SEC TIMEOUT_SEC
     local target="$1" timeout="$2" i p
     for i in $(seq 1 "$timeout"); do
-        p=$(pos_sec) && [ -n "$p" ] && [ "$p" -ge "$target" ] && { echo "$p"; return 0; }
+        p=$(pos_sec || true) && [ -n "$p" ] && [ "$p" -ge "$target" ] && { echo "$p"; return 0; }
         sleep 1
     done
     return 1
@@ -225,7 +225,7 @@ done
 settle_paused || { echo "FAIL: could not reach paused+OSD state"; exit 1; }
 # The 22s asset autoplays while settle works, so it can sit at the end
 # already: rewind to 0 before every leg below reasons about position.
-tap_exact "Back 30s"; sleep 0.5
+tap_exact "Back 30s" || true; sleep 0.5
 
 # --- toggle present, in the bottom toolbar row, default ON ---------------
 # ONE dump for presence + row band: a second dump can race the OSD
@@ -270,14 +270,14 @@ e2e_screenshot 01-skip-silence-on
 press_play
 sleep 1.5
 is_playing || { echo "FAIL: not playing before toggle"; exit 1; }
-P1=$(pos_sec); [ -n "$P1" ] || { echo "FAIL: no position before toggle"; exit 1; }
+P1=$(pos_sec || true); [ -n "$P1" ] || { echo "FAIL: no position before toggle"; exit 1; }
 tap_skip || { echo "FAIL: toggle vanished mid-playback"; exit 1; }
 sleep 1
 [ "$(pref_skip)" = "false" ] \
     || { echo "FAIL: persisted skipSilence not false after tap (got $(pref_skip))"; exit 1; }
 settle_paused || true   # re-show OSD if needed, ends paused is fine too
 is_playing || dump_state || true
-P2=$(pos_sec); [ -n "$P2" ] || { echo "FAIL: no position after toggle"; exit 1; }
+P2=$(pos_sec || true); [ -n "$P2" ] || { echo "FAIL: no position after toggle"; exit 1; }
 echo "continuity: pos $P1 -> $P2 across toggle"
 [ "$P2" -ge "$P1" ] && [ $((P2 - P1)) -le 12 ] \
     || { echo "FAIL: position jumped across toggle ($P1 -> $P2): playback restarted"; exit 1; }
@@ -290,11 +290,11 @@ e2e_screenshot 02-skip-silence-off
 # --- OFF leg: plays through the silence in real time ---------------------
 # asset: tone 0-5s, silence 5-17s, tone 17-22s. From ~3s, 6s of wall time
 # must land inside the silence (~9s), nowhere near its end.
-tap_exact "Back 30s"; sleep 0.5
+tap_exact "Back 30s" || true; sleep 0.5
 press_play
 wait_pos_ge 3 20 >/dev/null || { echo "FAIL: OFF leg never reached 3s"; exit 1; }
 sleep 6
-POFF=$(pos_sec); [ -n "$POFF" ] || { echo "FAIL: OFF leg position unreadable"; exit 1; }
+POFF=$(pos_sec || true); [ -n "$POFF" ] || { echo "FAIL: OFF leg position unreadable"; exit 1; }
 echo "OFF leg: position after 6s from ~3s = ${POFF}s"
 [ "$POFF" -ge 6 ] && [ "$POFF" -le 14 ] \
     || { echo "FAIL: OFF leg should play through silence (~9s), got ${POFF}s"; exit 1; }
@@ -305,11 +305,11 @@ tap_skip || { echo "FAIL: toggle missing for ON leg"; exit 1; }
 sleep 0.5
 [ "$(pref_skip)" = "true" ] || { echo "FAIL: persisted skipSilence not true (got $(pref_skip))"; exit 1; }
 [ "$(skip_desc)" = "Skip silence on" ] || { echo "FAIL: state not on for ON leg"; exit 1; }
-tap_exact "Back 30s"; sleep 0.5
+tap_exact "Back 30s" || true; sleep 0.5
 press_play
 wait_pos_ge 3 20 >/dev/null || { echo "FAIL: ON leg never reached 3s"; exit 1; }
 sleep 6
-PON=$(pos_sec) || PON=""
+PON=$(pos_sec || true) || PON=""
 echo "ON leg: position after 6s from ~3s = ${PON:-ended}s (playing: $(is_playing && echo yes || echo no))"
 if [ -z "$PON" ] || [ "$PON" -lt 16 ]; then
     # ended is also proof: with skipping, only ~7s of audible content

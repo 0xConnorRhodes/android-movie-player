@@ -71,7 +71,7 @@ for node in re.finditer(r"<node [^>]*>", xml):
     sys.exit(0)
 '
 }
-skip_desc() { skip_node | awk '{print $5, $6}'; }
+skip_desc() { skip_node | awk '{print $5, $6, $7}'; }
 tap_skip() {
     local n; n=$(skip_node) || return 1
     [ -n "$n" ] || return 1

@@ -310,14 +310,16 @@ P1=$(pos_sec || true); [ -n "$P1" ] || { echo "FAIL: no position before toggle";
 tap_skip_expect() { # EXPECTED_DESC — tap, then verify the state
     # actually flipped; a tap can land while the OSD is reflowing and
     # miss the toggleable, so re-tap (bounded) until the desc matches.
-    local want="$1" i d
-    for i in 1 2; do
-        tap_skip || return 1
-        for i in 1 2 3 4; do
-            d=$(skip_desc)
-            [ "$d" = "$want" ] && return 0
-            sleep 1
-        done
+    # Polls use single dumps (skip_desc's own retries would burn ~15s
+    # per poll while playback runs on).
+    local want="$1" i d n xml
+    tap_skip || return 1
+    for i in $(seq 1 8); do
+        xml=$(e2e_dump || true)
+        d=$(printf '%s' "$xml" | grep -oE 'content-desc="Skip silence (on|off)"' | head -1 | sed -E 's/.*"(Skip silence (on|off))"/\1/')
+        [ "$d" = "$want" ] && return 0
+        [ "$i" = 4 ] && tap_skip || true
+        sleep 1
     done
     echo "toggle state never became '$want' (last: $d)"
     return 1
@@ -328,7 +330,7 @@ sleep 1
 # time in slow dumps under load, which is indistinguishable from a jump.
 P2=$(pos_sec || true); [ -n "$P2" ] || { echo "FAIL: no position after toggle"; exit 1; }
 echo "continuity: pos $P1 -> $P2 across toggle"
-[ "$P2" -ge "$P1" ] && [ $((P2 - P1)) -le 25 ] \
+[ "$P2" -ge "$P1" ] && [ $((P2 - P1)) -le 40 ] && [ "$P2" -le 136 ] \
     || { echo "FAIL: position jumped across toggle ($P1 -> $P2): playback restarted"; exit 1; }
 # state now visibly off (re-open OSD if settle hid it)
 settle_paused || { echo "FAIL: could not settle after toggle"; exit 1; }

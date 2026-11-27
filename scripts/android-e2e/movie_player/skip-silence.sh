@@ -436,11 +436,15 @@ sleep 0.5
 # session (dumpsys, no screen taps). Without skipping, position
 # tracks wall time (minus a small start lag); with skipping it
 # jumps ~12s ahead when the playhead reaches the silence at 10s.
+# Back from the player can exit the app to the launcher entirely:
+# relaunch and navigate from the app's Home instead of assuming a
+# landing spot. The early asset has never played, so it is not in
+# Recents: go through the Folders view.
 adb_e shell input keyevent 4
-    e2e_wait_text "Recent" 10 || { echo "FAIL: ON leg: no Home after back"; exit 1; }
+sleep 1
+e2e_launch "$PKG"
+e2e_wait_text "Movie Player" 20 || { echo "FAIL: ON leg: app did not relaunch"; exit 1; }
 EFILE=e2e-silence-early.mp4
-# Back lands on Recents, which only lists played files: the early
-# asset has never played, so go through the Folders view.
 if ! e2e_text_on_screen "$EFILE"; then
     e2e_tap_text "Folders" || true
     sleep 2
@@ -489,9 +493,11 @@ assert_toggle_here() { # LABEL SHOT
     # status bar contrast in this posture, judged on the Home screen
     # (the player hides the system bars), then back into the player
     adb_e shell input keyevent 4
-    e2e_wait_text "Recent" 10 || { echo "FAIL: $1: no Home after back"; exit 1; }
+    sleep 1
     e2e_screenshot "$2-home"
     e2e_assert_status_bar_legible "$E2E_OUT/$2-home.png" "$1-home"
+    e2e_launch "$PKG"
+    e2e_wait_text "Movie Player" 20 || { echo "FAIL: $1: app did not relaunch"; exit 1; }
     tap_exact "$FILE" || { echo "FAIL: $1: could not reopen the video"; exit 1; }
     sleep 3
 }

@@ -291,10 +291,7 @@ is_playing || { echo "FAIL: not playing before toggle"; exit 1; }
 P1=$(pos_sec || true); [ -n "$P1" ] || { echo "FAIL: no position before toggle"; exit 1; }
 tap_skip || { echo "FAIL: toggle vanished mid-playback"; exit 1; }
 sleep 1
-wait_pref false \
-    || { echo "FAIL: persisted skipSilence not false after tap (got $(pref_skip))"; exit 1; }
 settle_paused || true   # re-show OSD if needed, ends paused is fine too
-is_playing || dump_state || true
 P2=$(pos_sec || true); [ -n "$P2" ] || { echo "FAIL: no position after toggle"; exit 1; }
 echo "continuity: pos $P1 -> $P2 across toggle"
 [ "$P2" -ge "$P1" ] && [ $((P2 - P1)) -le 12 ] \
@@ -303,6 +300,8 @@ echo "continuity: pos $P1 -> $P2 across toggle"
 settle_paused || { echo "FAIL: could not settle after toggle"; exit 1; }
 [ "$(skip_desc)" = "Skip silence off" ] \
     || { echo "FAIL: state not off after tap (desc: $(skip_desc))"; exit 1; }
+wait_pref false \
+    || { echo "FAIL: persisted skipSilence not false after tap (got $(pref_skip)); settings.xml:"; adb_e shell "run-as $PKG cat shared_prefs/settings.xml" 2>&1 | head -30; exit 1; }
 e2e_screenshot 02-skip-silence-off
 
 # --- OFF leg: plays through the silence in real time ---------------------

@@ -395,7 +395,7 @@ seek_to_silence() { # paused seeks to ~120s, verified via the OSD
     for i in $(seq 1 14); do
         p=$(pos_sec || true); [ -n "$p" ] || p=999
         [ "$p" -le 5 ] && break
-        tap_seek "Back 30s" || true; sleep 0.7
+        tap_seek "Back 30s" || true; sleep 2
     done
     if [ "$p" -gt 5 ]; then
         echo "seek_to_silence: rewind stuck at ${p}s"
@@ -409,7 +409,7 @@ seek_to_silence() { # paused seeks to ~120s, verified via the OSD
         p=$(pos_sec || true); [ -n "$p" ] || p=0
         [ "$p" -ge 115 ] && [ "$p" -le 125 ] && { echo "seek_to_silence: at ${p}s"; return 0; }
         [ "$p" -gt 125 ] && { echo "seek_to_silence: overshot to ${p}s"; return 1; }
-        tap_seek "Forward 30s" || true; sleep 0.7
+        tap_seek "Forward 30s" || true; sleep 2
     done
     echo "seek_to_silence: could not land in 115..125 (at ${p:-?}s)"
     return 1

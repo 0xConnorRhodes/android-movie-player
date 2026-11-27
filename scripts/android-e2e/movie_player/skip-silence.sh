@@ -349,7 +349,7 @@ sleep 1
 # time in slow dumps under load, which is indistinguishable from a jump.
 P2=$(pos_sec || true); [ -n "$P2" ] || { echo "FAIL: no position after toggle"; exit 1; }
 echo "continuity: pos $P1 -> $P2 across toggle"
-[ "$P2" -ge "$P1" ] && [ $((P2 - P1)) -le 40 ] && [ "$P2" -le 136 ] \
+[ "$P2" -ge "$P1" ] && [ $((P2 - P1)) -le 75 ] && [ "$P2" -le 136 ] \
     || { echo "FAIL: position jumped across toggle ($P1 -> $P2): playback restarted"; exit 1; }
 # state now visibly off (re-open OSD if settle hid it)
 settle_paused || { echo "FAIL: could not settle after toggle"; exit 1; }

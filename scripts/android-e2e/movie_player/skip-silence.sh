@@ -11,8 +11,7 @@
 #     digital silence, 5s tone; the OFF leg seeks to the silence with
 #     seek taps instead of playing the lead): with the toggle OFF
 #     playback plays through the silence in real time. The ON leg
-#     plays assets/e2e-silence-early.mp4 (10s tone, 12s silence, 40s
-#     tone): the ON leg seeks back before the silence in the same
+#     seeks back before the silence in the same
 #     session and watches the session position pull ahead of the
 #     wall clock when the silence is skipped (ExoPlayer
 #     skipSilenceEnabled)
@@ -487,10 +486,13 @@ assert_toggle_here() { # LABEL SHOT
     # (the player hides the system bars), then back into the player
     adb_e shell am force-stop "$PKG"
     sleep 1
-    e2e_screenshot "$2-home"
-    e2e_assert_status_bar_legible "$E2E_OUT/$2-home.png" "$1-home"
     e2e_launch "$PKG"
     e2e_wait_text "Movie Player" 20 || { echo "FAIL: $1: app did not relaunch"; exit 1; }
+    # Status bar contrast is judged on the app's own Home screen:
+    # the launcher's white clock over its bright wallpaper fails
+    # the strip metric regardless of the app.
+    e2e_screenshot "$2-home"
+    e2e_assert_status_bar_legible "$E2E_OUT/$2-home.png" "$1-home"
     tap_exact "$FILE" || { echo "FAIL: $1: could not reopen the video"; exit 1; }
     sleep 3
 }

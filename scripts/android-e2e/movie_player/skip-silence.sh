@@ -450,7 +450,12 @@ for i in 1 2 3 4 5; do
     sleep 3
     e2e_dump | grep -q '1:02' && break
 done
-e2e_dump | grep -q '1:02' || { echo "FAIL: ON leg: early asset did not open"; exit 1; }
+if ! e2e_dump | grep -q '1:02'; then
+    echo "FAIL: ON leg: early asset did not open; visible texts:"
+    e2e_dump | grep -oE 'text="[^"]+"' | sort -u | head -40 || true
+    e2e_screenshot on-leg-open-fail || true
+    exit 1
+fi
 is_playing || press_play
 adb_e logcat -c >/dev/null 2>&1 || true
 ON_START=$SECONDS

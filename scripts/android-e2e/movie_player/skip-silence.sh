@@ -314,11 +314,17 @@ tap_skip_expect() { # EXPECTED_DESC — tap, then verify the state
     # per poll while playback runs on).
     local want="$1" i d n xml
     tap_skip || return 1
-    for i in $(seq 1 8); do
+    for i in $(seq 1 10); do
         xml=$(e2e_dump || true)
         d=$(printf '%s' "$xml" | grep -oE 'content-desc="Skip silence (on|off)"' | head -1 | sed -E 's/.*"(Skip silence (on|off))"/\1/')
         [ "$d" = "$want" ] && return 0
-        [ "$i" = 4 ] && tap_skip || true
+        if [ -z "$d" ]; then
+            # OSD auto-hid (or the dump failed): toggle its visibility
+            # and look again; the next poll corrects an accidental hide.
+            adb_e shell input tap $(($(scr_w) / 2)) $(($(scr_h) * 48 / 100))
+        elif [ "$i" = 5 ]; then
+            tap_skip || true   # visible but not flipped: the tap missed
+        fi
         sleep 1
     done
     echo "toggle state never became '$want' (last: $d)"

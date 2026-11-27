@@ -146,7 +146,10 @@ tap_until_pref() { # EXPECTED_BOOL — tap the toggle and verify via the
         fi
         if [ -n "$n" ]; then
             c=$(echo "$n" | cut -d' ' -f1,2)
-            adb_e shell input tap $c
+            echo "tap_until_pref round $i: node [$n] tap $c"
+            # A short swipe at one point registers as a press more
+            # reliably than input tap on a loaded emulator.
+            adb_e shell input swipe $c $c 100
         fi
         wait_pref_n "$want" 5 && return 0
     done

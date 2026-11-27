@@ -388,9 +388,13 @@ for i in $(seq 1 15); do
 done
 settle_paused || { echo "FAIL: ON leg: could not settle on reopen"; exit 1; }
 seek_to_silence
+adb_e logcat -c >/dev/null 2>&1 || true
 press_play
 sleep 6
 PON=$(pos_sec || true) || PON=""
+adb_e logcat -d 2>/dev/null | grep -iE 'exoplayer|audiotrack|audioTrack|CCodec|movieplayer|AndroidRuntime' | tail -60 > "$E2E_OUT/on-leg-logcat.txt" || true
+adb_e shell dumpsys media_session 2>/dev/null | head -40 > "$E2E_OUT/on-leg-session.txt" || true
+e2e_screenshot on-leg-end || true
 PON2=""; is_playing || PON2=$(pos_sec || true)
 echo "ON leg: position after 6s from ~120s = ${PON:-ended}s (playing: $(is_playing && echo yes || echo no), second read: ${PON2:-same})"
 if [ -z "$PON" ] || [ "$PON" -lt 134 ]; then

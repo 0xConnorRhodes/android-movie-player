@@ -72,7 +72,15 @@ for node in re.finditer(r"<node [^>]*>", xml):
     sys.exit(0)
 '
 }
-skip_desc() { skip_node | awk '{print $5, $6, $7}'; }
+skip_desc() { # retry: a single dump can come back empty under load
+    local d i
+    for i in 1 2 3 4; do
+        d=$(skip_node | awk '{print $5, $6, $7}')
+        [ -n "$d" ] && { printf '%s' "$d"; return 0; }
+        sleep 1
+    done
+    printf '%s' "$d"
+}
 tap_skip() {
     # The OSD auto-hides ~3s into playback: if the toggle is not in the
     # dump, show the controls with a center tap and retry.

@@ -1,0 +1,315 @@
+#!/usr/bin/env bash
+# movie_player skip-silence — the player OSD's Skip silence toggle (bottom
+# toolbar, pill style like speed/preamp):
+#   * present in the bottom toolbar, in a row with the other controls
+#   * defaults ON (matching the podcasts app) on a fresh prefs file, and
+#     its on/off state is visibly distinct (desc flips on <-> off)
+#   * tapping it flips the persisted `skipSilence` boolean in
+#     shared_prefs/settings.xml, live, while playback continues on the
+#     same item without restarting (position keeps advancing, no reset)
+#   * functional check on assets/e2e-silence.mp4 (5s tone, 12s digital
+#     silence, 5s tone): with the toggle OFF playback plays through the
+#     silence in real time; with it ON the playhead crosses the silent
+#     segment far faster than real time (ExoPlayer skipSilenceEnabled)
+#   * folded + unfolded legs (real fold AVD via emu fold/unfold when the
+#     AVD has posture support, wm-size override otherwise), with status
+#     bar contrast asserted on the screenshots.
+. "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
+
+PKG="${E2E_PKG:?}"
+FILE=e2e-silence.mp4
+
+adb_e shell cmd connectivity airplane-mode enable >/dev/null 2>&1 || true
+adb_e shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS >/dev/null 2>&1 || true
+adb_e shell wm size reset >/dev/null 2>&1 || true
+adb_e shell wm density reset >/dev/null 2>&1 || true
+
+scr_w() { adb_e shell wm size | grep -oE '[0-9]+x[0-9]+' | head -1 | cut -dx -f1; }
+scr_h() { adb_e shell wm size | grep -oE '[0-9]+x[0-9]+' | head -1 | cut -dx -f2; }
+
+node_exact() { # EXACT_TEXT_OR_DESC — prints "x y"
+    e2e_dump | E2E_TARGET="$1" python3 -c '
+import os, re, sys
+xml = sys.stdin.read(); target = os.environ["E2E_TARGET"]
+for node in re.finditer(r"<node [^>]*>", xml):
+    tag = node.group(0)
+    tm = re.search(r"text=\"([^\"]*)\"", tag); dm = re.search(r"content-desc=\"([^\"]*)\"", tag)
+    if target not in (tm and tm.group(1), dm and dm.group(1)): continue
+    bm = re.search(r"bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]\"", tag)
+    if not bm: continue
+    x1,y1,x2,y2 = map(int, bm.groups()); print((x1+x2)//2,(y1+y2)//2); sys.exit(0)
+sys.exit(1)'
+}
+tap_exact() { local c; c=$(node_exact "$1") && adb_e shell input tap $c; }
+
+scroll_and_tap() { # TEXT MAX_SWIPES
+    local text="$1" max="$2" i
+    for i in $(seq 1 "$max"); do
+        if e2e_text_on_screen "$text"; then tap_exact "$text"; return 0; fi
+        adb_e shell input swipe 540 1800 540 600 400
+        sleep 1
+    done
+    e2e_text_on_screen "$text" && { tap_exact "$text"; return 0; }
+    return 1
+}
+
+# skip_node — prints "x y y1 y2 desc checked" for the Skip silence toggle
+# (content-desc is "Skip silence on" / "Skip silence off"), empty if absent.
+skip_node() {
+    e2e_dump | python3 -c '
+import re, sys
+xml = sys.stdin.read()
+for node in re.finditer(r"<node [^>]*>", xml):
+    tag = node.group(0)
+    dm = re.search(r"content-desc=\"(Skip silence[^\"]*)\"", tag)
+    if not dm: continue
+    bm = re.search(r"bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]\"", tag)
+    if not bm: continue
+    cm = re.search(r"checked=\"(\w+)\"", tag)
+    x1,y1,x2,y2 = map(int, bm.groups())
+    print((x1+x2)//2, (y1+y2)//2, y1, y2, dm.group(1), cm.group(1) if cm else "?")
+    sys.exit(0)
+'
+}
+skip_desc() { skip_node | awk '{print $5, $6}'; }
+tap_skip() {
+    local n; n=$(skip_node) || return 1
+    [ -n "$n" ] || return 1
+    adb_e shell input tap $(echo "$n" | cut -d' ' -f1,2)
+}
+
+pref_skip() { # -> true / false / absent
+    local v
+    v=$(adb_e shell "run-as $PKG cat shared_prefs/settings.xml" 2>/dev/null \
+        | grep -oE 'name="skipSilence" value="(true|false)"' | grep -oE '(true|false)$')
+    echo "${v:-absent}"
+}
+
+is_playing() {
+    local st
+    st=$(adb_e shell dumpsys media_session | grep -oE "state=(PLAYING|PAUSED)\([0-9]+\)" | head -1 | tr -d "\r")
+    [ "$st" = "state=PLAYING(3)" ]
+}
+
+# pos_sec — playback position in seconds from the OSD time text. Shows the
+# OSD first if it auto-hid (a center tap toggles it; retry until a time
+# text lands). Prints empty on failure.
+pos_sec() {
+    local i t m s xml
+    for i in 1 2 3 4; do
+        xml=$(e2e_dump) || { sleep 1; continue; }
+        t=$(printf '%s' "$xml" | grep -oE 'text="[0-9]+:[0-9]{2}"' | head -1 | cut -d'"' -f2)
+        case "$t" in
+            [0-9]*:[0-9][0-9]) m=$((10#${t%%:*})); s=$((10#${t##*:})); echo $((m * 60 + s)); return 0 ;;
+        esac
+        adb_e shell input tap $(($(scr_w) / 2)) $(($(scr_h) * 48 / 100))
+        sleep 1
+    done
+    return 1
+}
+
+# dump_state / settle_paused — same shapes as gesture-settings.sh: leave
+# the player PAUSED with the OSD visible, deciding from ONE dump per try.
+dump_state() {
+    local xml
+    xml=$(e2e_dump) || { OSD=0; PLAY=""; PB=""; return 1; }
+    if echo "$xml" | grep -qF "Back 30s"; then OSD=1; else OSD=0; fi
+    PLAY=$(echo "$xml" | grep -oE 'content-desc="(Play|Pause)"' | head -1 | cut -d'"' -f2)
+    PB=$(echo "$xml" | python3 -c '
+import re, sys
+xml = sys.stdin.read()
+for node in re.finditer(r"<node [^>]*>", xml):
+    tag = node.group(0)
+    dm = re.search(r"content-desc=\"([^\"]*)\"", tag)
+    if not dm or dm.group(1) not in ("Play", "Pause"): continue
+    bm = re.search(r"bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]\"", tag)
+    if not bm: continue
+    x1,y1,x2,y2 = map(int, bm.groups()); print((x1+x2)//2,(y1+y2)//2); sys.exit(0)
+sys.exit(1)')
+    return 0
+}
+settle_paused() {
+    local i
+    tap_exact "Got it" 2>/dev/null || true
+    for i in 1 2 3 4 5 6; do
+        dump_state || continue
+        if [ "$OSD" = "1" ] && [ "$PLAY" = "Play" ]; then return 0; fi
+        if [ "$OSD" = "0" ]; then
+            adb_e shell input tap $(($(scr_w) / 2)) $(($(scr_h) * 48 / 100))
+            sleep 1
+            continue
+        fi
+        if [ "$PLAY" = "Pause" ] && [ -n "$PB" ]; then
+            adb_e shell input tap $PB
+            sleep 0.5
+        fi
+    done
+    return 1
+}
+press_play() { dump_state && [ -n "$PB" ] && adb_e shell input tap $PB; }
+
+wait_pos_ge() { # TARGET_SEC TIMEOUT_SEC
+    local target="$1" timeout="$2" i p
+    for i in $(seq 1 "$timeout"); do
+        p=$(pos_sec) && [ -n "$p" ] && [ "$p" -ge "$target" ] && { echo "$p"; return 0; }
+        sleep 1
+    done
+    return 1
+}
+
+# --- seed the silence asset + folder grant -------------------------------
+VID=/sdcard/sync/vids/$FILE
+ASSET="$(dirname "${BASH_SOURCE[0]}")/assets/$FILE"
+adb_e shell mkdir -p /sdcard/sync/vids
+adb_e push "$ASSET" "$VID" >/dev/null
+
+adb_e shell am force-stop "$PKG"
+adb_e shell "run-as $PKG rm shared_prefs/settings.xml" >/dev/null 2>&1 || true
+# positions are per-file and survive: start this file from 0
+adb_e shell "run-as $PKG rm shared_prefs/movie_positions.xml" >/dev/null 2>&1 || true
+e2e_launch "$PKG"
+e2e_wait_text "Movie Player" 30
+
+if ! e2e_text_on_screen "$FILE"; then
+    e2e_tap_text "Folders"
+    sleep 2
+    if ! e2e_text_on_screen "$FILE"; then
+        e2e_wait_text "Add folder" 15
+        tap_exact "Add folder"
+        sleep 2
+        e2e_wait_text "USE THIS FOLDER" 20
+        if ! e2e_text_on_screen "$FILE"; then
+            sleep 2
+            scroll_and_tap "sync" 5
+            sleep 1.5
+            scroll_and_tap "vids" 5
+            sleep 1.5
+        fi
+        tap_exact "USE THIS FOLDER"
+        e2e_wait_text "ALLOW" 10 || true
+        tap_exact "ALLOW" 2>/dev/null || true
+        e2e_wait_text "$FILE" 20
+    fi
+fi
+tap_exact "$FILE"
+sleep 3
+settle_paused || { echo "FAIL: could not reach paused+OSD state"; exit 1; }
+
+# --- toggle present, in the bottom toolbar row, default ON ---------------
+N=$(skip_node)
+[ -n "$N" ] || { echo "FAIL: Skip silence toggle not found in player"; exit 1; }
+echo "toggle node: $N"
+Y1=$(echo "$N" | cut -d' ' -f3)
+H=$(scr_h)
+[ "$Y1" -gt $((H * 55 / 100)) ] || { echo "FAIL: toggle not in bottom toolbar (y1=$Y1 h=$H)"; exit 1; }
+# same vertical band as another bottom-row control (Lock or Back 30s)
+e2e_dump | python3 -c '
+import re, sys
+xml = sys.stdin.read()
+bands = {}
+for node in re.finditer(r"<node [^>]*>", xml):
+    tag = node.group(0)
+    dm = re.search(r"content-desc=\"([^\"]*)\"", tag)
+    if not dm: continue
+    name = dm.group(1)
+    if not (name.startswith("Skip silence") or name in ("Lock", "Back 30s")): continue
+    bm = re.search(r"bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]\"", tag)
+    if bm: bands[name] = (int(bm.group(2)), int(bm.group(4)))
+skip = next((v for k, v in bands.items() if k.startswith("Skip silence")), None)
+others = [v for k, v in bands.items() if not k.startswith("Skip silence")]
+if skip is None or not others: sys.exit("missing bands: %s" % bands)
+if not any(skip[0] < o[1] and o[0] < skip[1] for o in others):
+    sys.exit("toggle shares no row band: skip=%s others=%s" % (skip, others))
+print("row band ok: skip=%s others=%s" % (skip, others))
+' || { echo "FAIL: toggle shares a row with no other control"; exit 1; }
+[ "$(skip_desc)" = "Skip silence on" ] \
+    || { echo "FAIL: default state is not on (desc: $(skip_desc))"; exit 1; }
+e2e_screenshot 01-skip-silence-on
+e2e_assert_status_bar_legible "$E2E_OUT/01-skip-silence-on.png" skip-on
+
+# --- tap flips the persisted setting, playback continues -----------------
+press_play
+sleep 1.5
+is_playing || { echo "FAIL: not playing before toggle"; exit 1; }
+P1=$(pos_sec); [ -n "$P1" ] || { echo "FAIL: no position before toggle"; exit 1; }
+tap_skip || { echo "FAIL: toggle vanished mid-playback"; exit 1; }
+sleep 1
+[ "$(pref_skip)" = "false" ] \
+    || { echo "FAIL: persisted skipSilence not false after tap (got $(pref_skip))"; exit 1; }
+settle_paused || true   # re-show OSD if needed, ends paused is fine too
+is_playing || dump_state || true
+P2=$(pos_sec); [ -n "$P2" ] || { echo "FAIL: no position after toggle"; exit 1; }
+echo "continuity: pos $P1 -> $P2 across toggle"
+[ "$P2" -ge "$P1" ] && [ $((P2 - P1)) -le 12 ] \
+    || { echo "FAIL: position jumped across toggle ($P1 -> $P2): playback restarted"; exit 1; }
+# state now visibly off (re-open OSD if settle hid it)
+settle_paused || { echo "FAIL: could not settle after toggle"; exit 1; }
+[ "$(skip_desc)" = "Skip silence off" ] \
+    || { echo "FAIL: state not off after tap (desc: $(skip_desc))"; exit 1; }
+e2e_screenshot 02-skip-silence-off
+e2e_assert_status_bar_legible "$E2E_OUT/02-skip-silence-off.png" skip-off
+
+# --- OFF leg: plays through the silence in real time ---------------------
+# asset: tone 0-5s, silence 5-17s, tone 17-22s. From ~3s, 6s of wall time
+# must land inside the silence (~9s), nowhere near its end.
+tap_exact "Back 30s"; sleep 0.5
+press_play
+wait_pos_ge 3 20 >/dev/null || { echo "FAIL: OFF leg never reached 3s"; exit 1; }
+sleep 6
+POFF=$(pos_sec); [ -n "$POFF" ] || { echo "FAIL: OFF leg position unreadable"; exit 1; }
+echo "OFF leg: position after 6s from ~3s = ${POFF}s"
+[ "$POFF" -ge 6 ] && [ "$POFF" -le 14 ] \
+    || { echo "FAIL: OFF leg should play through silence (~9s), got ${POFF}s"; exit 1; }
+settle_paused || { echo "FAIL: settle after OFF leg"; exit 1; }
+
+# --- ON leg: the silent segment is skipped -------------------------------
+tap_skip || { echo "FAIL: toggle missing for ON leg"; exit 1; }
+sleep 0.5
+[ "$(pref_skip)" = "true" ] || { echo "FAIL: persisted skipSilence not true (got $(pref_skip))"; exit 1; }
+[ "$(skip_desc)" = "Skip silence on" ] || { echo "FAIL: state not on for ON leg"; exit 1; }
+tap_exact "Back 30s"; sleep 0.5
+press_play
+wait_pos_ge 3 20 >/dev/null || { echo "FAIL: ON leg never reached 3s"; exit 1; }
+sleep 6
+PON=$(pos_sec) || PON=""
+echo "ON leg: position after 6s from ~3s = ${PON:-ended}s (playing: $(is_playing && echo yes || echo no))"
+if [ -z "$PON" ] || [ "$PON" -lt 16 ]; then
+    # ended is also proof: with skipping, only ~7s of audible content
+    # remains after 3s, so the item can finish inside the window
+    if ! is_playing && [ -n "$PON" ] && [ "$PON" -ge 20 ]; then
+        echo "ON leg: item ended inside the window (skipped)"
+    else
+        echo "FAIL: ON leg did not skip the silence (pos=${PON:-?})"; exit 1
+    fi
+fi
+settle_paused || true
+
+# --- folded / unfolded ----------------------------------------------------
+assert_toggle_here() { # LABEL SHOT
+    settle_paused || { echo "FAIL: $1: no paused+OSD state"; exit 1; }
+    [ -n "$(skip_node)" ] || { echo "FAIL: $1: toggle missing"; exit 1; }
+    [ "$(skip_desc)" = "Skip silence on" ] || { echo "FAIL: $1: state lost (desc: $(skip_desc))"; exit 1; }
+    e2e_screenshot "$2"
+    e2e_assert_status_bar_legible "$E2E_OUT/$2.png" "$1"
+    echo "$1: toggle present, state on"
+}
+STATE=$(adb_e shell cmd device_state print-state 2>/dev/null | tr -dc '0-9')
+if [ -n "$STATE" ]; then
+    # real fold AVD: cycle fold -> unfold twice, checking after transitions
+    for cycle in 1 2; do
+        adb_e emu fold; sleep 3
+        assert_toggle_here "folded-$cycle" "03-folded-$cycle"
+        adb_e emu unfold; sleep 3
+        assert_toggle_here "unfolded-$cycle" "04-unfolded-$cycle"
+    done
+else
+    # phone AVD: unfolded-size override leg, then back to folded size
+    adb_e shell wm size 2076x2152; adb_e shell wm density 480; sleep 3
+    assert_toggle_here "unfolded-override" "03-unfolded"
+    adb_e shell wm size reset; adb_e shell wm density reset; sleep 3
+    assert_toggle_here "folded-size" "04-folded"
+fi
+adb_e shell wm size reset >/dev/null 2>&1 || true
+adb_e shell wm density reset >/dev/null 2>&1 || true
+
+echo "skip-silence: all assertions passed"

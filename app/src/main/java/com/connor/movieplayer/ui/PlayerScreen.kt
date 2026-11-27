@@ -29,6 +29,7 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -65,6 +66,8 @@ import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Replay30
 import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.Hearing
+import androidx.compose.material.icons.filled.HearingDisabled
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -106,6 +109,9 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -195,6 +201,10 @@ fun PlayerScreen(
     // Bumped on every interaction with the on-screen controls so the auto-hide
     // timer restarts — each tap on a control refreshes the 3s countdown.
     var controlsActivity by remember { mutableIntStateOf(0) }
+
+    // Skip silence (ExoPlayer skipSilenceEnabled via PlaybackService),
+    // persisted in SettingsStore like the podcasts app's setting.
+    val skipSilence by App.get().settings.skipSilence.collectAsState()
 
     var showHistory by remember { mutableStateOf(false) }
     var historyList by remember { mutableStateOf<List<Long>>(emptyList()) }
@@ -2398,6 +2408,45 @@ fun PlayerScreen(
                         )
                     }
                 }
+                // Skip silence toggle, in the pill style of the speed and
+                // preamp controls next to it. On: primary background, the
+                // Hearing icon. Off: the faint pill background, white
+                // HearingDisabled icon. Placed like the full-screen
+                // toggle: with the transport group on narrow screens,
+                // with the chrome group on wide ones.
+                val skipSilenceToggle: @Composable () -> Unit = {
+                    val on = skipSilence
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(
+                                if (on) MaterialTheme.colorScheme.primary
+                                else Color(0x33FFFFFF)
+                            )
+                            .semantics {
+                                contentDescription =
+                                    if (on) "Skip silence on" else "Skip silence off"
+                            }
+                            .toggleable(value = on, role = Role.Switch) {
+                                controlsActivity++
+                                App.get().settings.setSkipSilence(it)
+                            }
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            if (on) Icons.Filled.Hearing else Icons.Filled.HearingDisabled,
+                            contentDescription = null,
+                            tint = if (on) MaterialTheme.colorScheme.onPrimary else Color.White,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            "Skip silence",
+                            color = if (on) MaterialTheme.colorScheme.onPrimary else Color.White,
+                            modifier = Modifier.padding(start = 4.dp)
+                        )
+                    }
+                }
                 // Targets a ~30dp visual gap between the drawn track and the
                 // button glyphs: 14dp of slack below the track inside the
                 // 32dp seek hit box + 12dp icon inset + this padding.
@@ -2416,6 +2465,7 @@ fun PlayerScreen(
                         ) {
                             transportGroup()
                             fullScreenToggle()
+                            skipSilenceToggle()
                         }
                     }
 
@@ -2476,6 +2526,7 @@ fun PlayerScreen(
                         }
                         if (osdSingleRow) {
                             fullScreenToggle()
+                            skipSilenceToggle()
                         }
                         Row(
                             modifier = Modifier

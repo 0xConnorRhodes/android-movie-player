@@ -165,7 +165,7 @@ settle_paused() {
     done
     return 1
 }
-press_play() { dump_state && [ -n "$PB" ] && adb_e shell input tap $PB; }
+press_play() { dump_state && [ -n "$PB" ] && adb_e shell input tap $PB || true; }
 
 wait_pos_ge() { # TARGET_SEC TIMEOUT_SEC
     local target="$1" timeout="$2" i p

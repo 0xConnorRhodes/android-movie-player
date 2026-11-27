@@ -436,11 +436,12 @@ sleep 0.5
 # session (dumpsys, no screen taps). Without skipping, position
 # tracks wall time (minus a small start lag); with skipping it
 # jumps ~12s ahead when the playhead reaches the silence at 10s.
-# Back from the player can exit the app to the launcher entirely:
-# relaunch and navigate from the app's Home instead of assuming a
-# landing spot. The early asset has never played, so it is not in
-# Recents: go through the Folders view.
-adb_e shell input keyevent 4
+# Back from the player lands unpredictably (app Home, launcher, or
+# the player task brought forward again on relaunch). Force-stop
+# and cold-start for a deterministic landing on the app's Home.
+# The early asset has never played, so it is not in Recents: go
+# through the Folders view.
+adb_e shell am force-stop "$PKG"
 sleep 1
 e2e_launch "$PKG"
 e2e_wait_text "Movie Player" 20 || { echo "FAIL: ON leg: app did not relaunch"; exit 1; }
@@ -492,7 +493,7 @@ assert_toggle_here() { # LABEL SHOT
     echo "$1: toggle present, state on"
     # status bar contrast in this posture, judged on the Home screen
     # (the player hides the system bars), then back into the player
-    adb_e shell input keyevent 4
+    adb_e shell am force-stop "$PKG"
     sleep 1
     e2e_screenshot "$2-home"
     e2e_assert_status_bar_legible "$E2E_OUT/$2-home.png" "$1-home"

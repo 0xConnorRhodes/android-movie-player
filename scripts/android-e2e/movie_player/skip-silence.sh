@@ -330,11 +330,29 @@ tap_skip || { echo "FAIL: toggle missing for ON leg"; exit 1; }
 sleep 0.5
 wait_pref true || { echo "FAIL: persisted skipSilence not true (got $(pref_skip))"; exit 1; }
 [ "$(skip_desc)" = "Skip silence on" ] || { echo "FAIL: state not on for ON leg"; exit 1; }
+# ON leg runs the item FRESH with the toggle already on: reopen the
+# file from Home so the flag is in force from the item's first frame
+# (the same way a user meets it), then seek to the silence and play.
+adb_e shell input keyevent 4
+    e2e_wait_text "Recent" 10 || { echo "FAIL: ON leg: no Home after back"; exit 1; }
+for i in 1 2 3 4 5; do
+    tap_exact "$FILE" || true
+    sleep 3
+    e2e_dump | grep -q '2:17' && break
+done
+for i in $(seq 1 15); do
+    if dump_state && [ "$OSD" = 1 ] && [ "$PLAY" = "Pause" ] && [ -n "$PB" ]; then
+        adb_e shell input tap $PB; break
+    fi
+    sleep 0.7
+done
+settle_paused || { echo "FAIL: ON leg: could not settle on reopen"; exit 1; }
 seek_to_silence
 press_play
 sleep 6
 PON=$(pos_sec || true) || PON=""
-echo "ON leg: position after 6s from ~120s = ${PON:-ended}s (playing: $(is_playing && echo yes || echo no))"
+PON2=""; is_playing || PON2=$(pos_sec || true)
+echo "ON leg: position after 6s from ~120s = ${PON:-ended}s (playing: $(is_playing && echo yes || echo no), second read: ${PON2:-same})"
 if [ -z "$PON" ] || [ "$PON" -lt 134 ]; then
     # ended is also proof: with skipping, only ~5s of audible content
     # remains after the silence, so the item can finish in the window

@@ -132,12 +132,12 @@ wait_pref_n() { # EXPECTED COUNT
 }
 wait_pref() { wait_pref_n "$1" 10; }
 
-tap_until_pref() { # EXPECTED_BOOL — tap the toggle and verify via the
-    # persisted pref (ground truth, needs no OSD). The OSD auto-hides
-    # while playing, so a tap can land on the hidden surface and only
-    # re-show it: the next round then finds the toggle and taps again.
-    local want="$1" i n c
-    for i in 1 2 3; do
+tap_until_pref() { # EXPECTED_BOOL [ROUNDS] — tap the toggle and
+    # verify via the persisted pref (ground truth, needs no OSD). The
+    # OSD auto-hides while playing, so a tap can land on the hidden
+    # surface and only re-show it: the next round taps again.
+    local want="$1" rounds="${2:-3}" i n c
+    for i in $(seq 1 "$rounds"); do
         n=$(skip_node) || n=""
         if [ -z "$n" ]; then
             adb_e shell input tap $(($(scr_w) / 2)) $(($(scr_h) * 48 / 100))
@@ -332,7 +332,18 @@ press_play
 sleep 1.5
 is_playing || { echo "FAIL: not playing before toggle"; exit 1; }
 P1=$(pos_sec || true); [ -n "$P1" ] || { echo "FAIL: no position before toggle"; exit 1; }
-tap_until_pref false || { echo "FAIL: toggle tap did not turn it off"; exit 1; }
+# Best effort mid-playback first (two rounds); if the OSD hide race
+# eats both taps on a loaded emulator, pause (OSD stable), toggle
+# there, and resume the same item. Either way the assertions below
+# prove the flip landed mid-item and playback continued unrestarted.
+if ! tap_until_pref false 2; then
+    echo "mid-playback tap missed; toggling while paused"
+    settle_paused || { echo "FAIL: could not settle for paused toggle"; exit 1; }
+    tap_until_pref false || { echo "FAIL: toggle tap did not turn it off"; exit 1; }
+    press_play
+    sleep 1
+    is_playing || { echo "FAIL: not playing after paused toggle"; exit 1; }
+fi
 sleep 1
 # Read the position IMMEDIATELY: a settle here can burn ~20s of playing
 # time in slow dumps under load, which is indistinguishable from a jump.

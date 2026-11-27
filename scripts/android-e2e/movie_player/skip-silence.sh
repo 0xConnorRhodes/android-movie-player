@@ -307,13 +307,28 @@ press_play
 sleep 1.5
 is_playing || { echo "FAIL: not playing before toggle"; exit 1; }
 P1=$(pos_sec || true); [ -n "$P1" ] || { echo "FAIL: no position before toggle"; exit 1; }
-tap_skip || { echo "FAIL: toggle vanished mid-playback"; exit 1; }
+tap_skip_expect() { # EXPECTED_DESC — tap, then verify the state
+    # actually flipped; a tap can land while the OSD is reflowing and
+    # miss the toggleable, so re-tap (bounded) until the desc matches.
+    local want="$1" i d
+    for i in 1 2; do
+        tap_skip || return 1
+        for i in 1 2 3 4; do
+            d=$(skip_desc)
+            [ "$d" = "$want" ] && return 0
+            sleep 1
+        done
+    done
+    echo "toggle state never became '$want' (last: $d)"
+    return 1
+}
+tap_skip_expect "Skip silence off" || { echo "FAIL: toggle tap did not turn it off"; exit 1; }
 sleep 1
 # Read the position IMMEDIATELY: a settle here can burn ~20s of playing
 # time in slow dumps under load, which is indistinguishable from a jump.
 P2=$(pos_sec || true); [ -n "$P2" ] || { echo "FAIL: no position after toggle"; exit 1; }
 echo "continuity: pos $P1 -> $P2 across toggle"
-[ "$P2" -ge "$P1" ] && [ $((P2 - P1)) -le 15 ] \
+[ "$P2" -ge "$P1" ] && [ $((P2 - P1)) -le 25 ] \
     || { echo "FAIL: position jumped across toggle ($P1 -> $P2): playback restarted"; exit 1; }
 # state now visibly off (re-open OSD if settle hid it)
 settle_paused || { echo "FAIL: could not settle after toggle"; exit 1; }
@@ -342,7 +357,7 @@ echo "OFF leg: position after 6s from ~120s = ${POFF}s"
 settle_paused || { echo "FAIL: settle after OFF leg"; exit 1; }
 
 # --- ON leg: the silent segment is skipped -------------------------------
-tap_skip || { echo "FAIL: toggle missing for ON leg"; exit 1; }
+tap_skip_expect "Skip silence on" || { echo "FAIL: toggle tap did not turn it on for ON leg"; exit 1; }
 sleep 0.5
 wait_pref true || { echo "FAIL: persisted skipSilence not true (got $(pref_skip))"; exit 1; }
 [ "$(skip_desc)" = "Skip silence on" ] || { echo "FAIL: state not on for ON leg"; exit 1; }

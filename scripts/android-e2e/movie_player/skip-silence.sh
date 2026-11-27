@@ -439,8 +439,14 @@ sleep 0.5
 adb_e shell input keyevent 4
     e2e_wait_text "Recent" 10 || { echo "FAIL: ON leg: no Home after back"; exit 1; }
 EFILE=e2e-silence-early.mp4
+# Back lands on Recents, which only lists played files: the early
+# asset has never played, so go through the Folders view.
+if ! e2e_text_on_screen "$EFILE"; then
+    e2e_tap_text "Folders" || true
+    sleep 2
+fi
 for i in 1 2 3 4 5; do
-    tap_exact "$EFILE" || true
+    tap_exact "$EFILE" || scroll_and_tap "$EFILE" 2 || true
     sleep 3
     e2e_dump | grep -q '1:02' && break
 done

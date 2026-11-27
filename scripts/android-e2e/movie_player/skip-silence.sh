@@ -215,32 +215,38 @@ settle_paused || { echo "FAIL: could not reach paused+OSD state"; exit 1; }
 tap_exact "Back 30s"; sleep 0.5
 
 # --- toggle present, in the bottom toolbar row, default ON ---------------
-N=$(skip_node)
-[ -n "$N" ] || { echo "FAIL: Skip silence toggle not found in player"; exit 1; }
-echo "toggle node: $N"
-Y1=$(echo "$N" | cut -d' ' -f3)
-H=$(scr_h)
-[ "$Y1" -gt $((H * 55 / 100)) ] || { echo "FAIL: toggle not in bottom toolbar (y1=$Y1 h=$H)"; exit 1; }
-# same vertical band as another bottom-row control (Lock or Back 30s)
-e2e_dump | python3 -c '
+# ONE dump for presence + row band: a second dump can race the OSD
+# auto-hide and read a different (emptier) tree.
+N=$(e2e_dump | python3 -c '
 import re, sys
 xml = sys.stdin.read()
 bands = {}
+skip = None
 for node in re.finditer(r"<node [^>]*>", xml):
     tag = node.group(0)
     dm = re.search(r"content-desc=\"([^\"]*)\"", tag)
     if not dm: continue
     name = dm.group(1)
-    if not (name.startswith("Skip silence") or name in ("Lock", "Back 30s")): continue
     bm = re.search(r"bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]\"", tag)
-    if bm: bands[name] = (int(bm.group(2)), int(bm.group(4)))
-skip = next((v for k, v in bands.items() if k.startswith("Skip silence")), None)
+    if not bm: continue
+    x1,y1,x2,y2 = map(int, bm.groups())
+    if name.startswith("Skip silence"):
+        skip = ((x1+x2)//2, (y1+y2)//2, y1, y2, name)
+        bands[name] = (y1, y2)
+    elif name in ("Lock", "Back 30s", "Forward 30s"):
+        bands[name] = (y1, y2)
+if skip is None: sys.exit("toggle not found")
 others = [v for k, v in bands.items() if not k.startswith("Skip silence")]
-if skip is None or not others: sys.exit("missing bands: %s" % bands)
-if not any(skip[0] < o[1] and o[0] < skip[1] for o in others):
+if not others: sys.exit("no other controls in dump: %s" % bands)
+if not any(skip[2] < o[1] and o[0] < skip[3] for o in others):
     sys.exit("toggle shares no row band: skip=%s others=%s" % (skip, others))
-print("row band ok: skip=%s others=%s" % (skip, others))
-' || { echo "FAIL: toggle shares a row with no other control"; exit 1; }
+print(skip[0], skip[1], skip[2], skip[3], skip[4])
+print("row band ok: skip=%s others=%s" % (bands[skip[4]], others), file=sys.stderr)
+') || { echo "FAIL: toggle missing or shares a row with no other control"; exit 1; }
+echo "toggle node: $N"
+Y1=$(echo "$N" | cut -d' ' -f3)
+H=$(scr_h)
+[ "$Y1" -gt $((H * 55 / 100)) ] || { echo "FAIL: toggle not in bottom toolbar (y1=$Y1 h=$H)"; exit 1; }
 [ "$(skip_desc)" = "Skip silence on" ] \
     || { echo "FAIL: default state is not on (desc: $(skip_desc))"; exit 1; }
 e2e_screenshot 01-skip-silence-on

@@ -200,6 +200,9 @@ fi
 tap_exact "$FILE"
 sleep 3
 settle_paused || { echo "FAIL: could not reach paused+OSD state"; exit 1; }
+# The 22s asset autoplays while settle works, so it can sit at the end
+# already: rewind to 0 before every leg below reasons about position.
+tap_exact "Back 30s"; sleep 0.5
 
 # --- toggle present, in the bottom toolbar row, default ON ---------------
 N=$(skip_node)

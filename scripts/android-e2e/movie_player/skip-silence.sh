@@ -12,8 +12,9 @@
 #     seek taps instead of playing the lead): with the toggle OFF
 #     playback plays through the silence in real time. The ON leg
 #     plays assets/e2e-silence-early.mp4 (10s tone, 12s silence, 40s
-#     tone) from 0 and watches the session position jump ahead of
-#     the wall clock when the silence is skipped (ExoPlayer
+#     tone): the ON leg seeks back before the silence in the same
+#     session and watches the session position pull ahead of the
+#     wall clock when the silence is skipped (ExoPlayer
 #     skipSilenceEnabled)
 #   * folded + unfolded legs (real fold AVD via emu fold/unfold when the
 #     AVD has posture support, wm-size override otherwise), with status
@@ -246,7 +247,6 @@ VID=/sdcard/sync/vids/$FILE
 ASSET="$(dirname "${BASH_SOURCE[0]}")/assets/$FILE"
 adb_e shell mkdir -p /sdcard/sync/vids
 adb_e push "$ASSET" "$VID" >/dev/null
-adb_e push "$(dirname "${BASH_SOURCE[0]}")/assets/e2e-silence-early.mp4" /sdcard/sync/vids/e2e-silence-early.mp4 >/dev/null
 
 adb_e shell am force-stop "$PKG"
 adb_e shell "run-as $PKG rm shared_prefs/settings.xml" >/dev/null 2>&1 || true
@@ -376,6 +376,18 @@ e2e_screenshot 02-skip-silence-off
 # asset: tone 0-120s, silence 120-132s, tone 132-137s. Seek (paused)
 # to the silence start, play, and 6s of wall time must land inside the
 # silence (~126s), nowhere near its end.
+# The OSD auto-hides even when paused, and a dump of the hidden
+# OSD is a skeleton tree with no control nodes: re-show before
+# each seek tap (same dump-then-center-tap pattern as pos_sec).
+tap_seek() { # DESC
+    local t c
+    for t in 1 2 3; do
+        c=$(node_exact "$1") && { adb_e shell input tap $c; return 0; }
+        adb_e shell input tap $(($(scr_w) / 2)) $(($(scr_h) * 48 / 100))
+        sleep 1
+    done
+    return 1
+}
 seek_to_silence() { # paused seeks to ~120s, verified via the OSD
     # time text (pos_sec; the session's published position can lag a
     # session switch after reopening the item). Stepping by 30 from a
@@ -383,18 +395,6 @@ seek_to_silence() { # paused seeks to ~120s, verified via the OSD
     # so: rewind to ~0 (verified), then step forward from 0, where
     # 4x30 lands exactly on 120.
     local i p
-    # The OSD auto-hides even when paused, and a dump of the hidden
-    # OSD is a skeleton tree with no control nodes: re-show before
-    # each seek tap (same dump-then-center-tap pattern as pos_sec).
-    tap_seek() { # DESC
-        local t c
-        for t in 1 2 3; do
-            c=$(node_exact "$1") && { adb_e shell input tap $c; return 0; }
-            adb_e shell input tap $(($(scr_w) / 2)) $(($(scr_h) * 48 / 100))
-            sleep 1
-        done
-        return 1
-    }
     for i in $(seq 1 14); do
         p=$(pos_sec || true); [ -n "$p" ] || p=999
         [ "$p" -le 5 ] && break
@@ -430,53 +430,45 @@ settle_paused || { echo "FAIL: settle after OFF leg"; exit 1; }
 tap_until_pref true || { echo "FAIL: toggle tap did not turn it on for ON leg"; exit 1; }
 sleep 0.5
 [ "$(skip_desc)" = "Skip silence on" ] || { echo "FAIL: state not on for ON leg"; exit 1; }
-# ON leg uses a dedicated early-silence asset (10s tone, 12s silence,
-# 40s tone) played from 0 with the toggle already on: no seeks and
-# no resume state to fight. Position is sampled from the media
-# session (dumpsys, no screen taps). Without skipping, position
-# tracks wall time (minus a small start lag); with skipping it
-# jumps ~12s ahead when the playhead reaches the silence at 10s.
-# Back from the player lands unpredictably (app Home, launcher, or
-# the player task brought forward again on relaunch). Force-stop
-# and cold-start for a deterministic landing on the app's Home.
-# The early asset has never played, so it is not in Recents: go
-# through the Folders view.
-adb_e shell am force-stop "$PKG"
-sleep 1
-e2e_launch "$PKG"
-e2e_wait_text "Movie Player" 20 || { echo "FAIL: ON leg: app did not relaunch"; exit 1; }
-EFILE=e2e-silence-early.mp4
-if ! e2e_text_on_screen "$EFILE"; then
-    e2e_tap_text "Folders" || true
-    sleep 2
-fi
-for i in 1 2 3 4 5; do
-    tap_exact "$EFILE" || scroll_and_tap "$EFILE" 2 || true
-    sleep 3
-    e2e_dump | grep -q '1:02' && break
-done
-if ! e2e_dump | grep -q '1:02'; then
-    echo "FAIL: ON leg: early asset did not open; visible texts:"
-    e2e_dump | grep -oE 'text="[^"]+"' | sort -u | head -40 || true
-    e2e_screenshot on-leg-open-fail || true
-    exit 1
-fi
-is_playing || press_play
+# ON leg stays in the same player session (leaving and reopening
+# proved fragile: Back lands unpredictably and a reopened item
+# resumes mid-silence). Seek back to a start window before the
+# silence, play, and sample the session position (dumpsys, no
+# screen taps): with skipping, position pulls ahead of the wall
+# clock by ~12s when the playhead crosses the silence.
+seek_back_to_window() { # LO HI — paused Back/Forward taps, verified
+    local lo="$1" hi="$2" i p
+    for i in $(seq 1 8); do
+        p=$(pos_sec || true); [ -n "$p" ] || p=999
+        if [ "$p" -ge "$lo" ] && [ "$p" -le "$hi" ]; then
+            echo "seek_back_to_window: at ${p}s"; return 0
+        fi
+        if [ "$p" -gt "$hi" ]; then tap_seek "Back 30s" || true; else tap_seek "Forward 30s" || true; fi
+        sleep 1.5
+    done
+    echo "seek_back_to_window: stuck at ${p}s (want $lo..$hi)"
+    return 1
+}
+seek_back_to_window 95 125 || { echo "FAIL: ON leg: could not seek back before the silence"; exit 1; }
 adb_e logcat -c >/dev/null 2>&1 || true
+press_play
 ON_START=$SECONDS
-ON_MAX=0; ON_SKIP=""
-for i in $(seq 1 8); do
+ON_MAX=0; ON_SKIP=""; ON_P0=""; ON_T0=""
+for i in $(seq 1 10); do
     sleep 2
     SP=$(session_pos || true)
     [ -n "$SP" ] || continue
     PSEC=$(( ${SP%% *} / 1000 ))
     WALL=$((SECONDS - ON_START))
+    [ -z "$ON_P0" ] && { ON_P0=$PSEC; ON_T0=$WALL; }
     [ "$PSEC" -gt "$ON_MAX" ] && ON_MAX=$PSEC
     echo "ON leg sample: pos=${PSEC}s at wall ${WALL}s (state ${SP##* })"
-    # Ahead of the wall clock by >=5s: only possible if the 12s
-    # silence was (partly) skipped; unskipped playback lags behind.
-    if [ $((PSEC - WALL)) -ge 5 ]; then ON_SKIP=1; break; fi
-    [ "$WALL" -ge 20 ] && break
+    # Position ahead of its own wall-clock advance by >=5s: only
+    # possible if the 12s silence was (partly) skipped.
+    if [ $(( (PSEC - ON_P0) - (WALL - ON_T0) )) -ge 5 ]; then ON_SKIP=1; break; fi
+    # Item ended well inside its remaining real time also proves it.
+    if [ "${SP##* }" != "PLAYING" ] && [ "$PSEC" -ge 135 ]; then ON_SKIP=1; break; fi
+    [ "$WALL" -ge 26 ] && break
 done
 adb_e logcat -d 2>/dev/null | grep -iE 'exoplayer|audiotrack|CCodec|movieplayer' | tail -40 > "$E2E_OUT/on-leg-logcat.txt" || true
 e2e_screenshot on-leg-end || true

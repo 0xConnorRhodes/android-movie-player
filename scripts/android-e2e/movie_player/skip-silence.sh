@@ -8,11 +8,13 @@
 #     shared_prefs/settings.xml, live, while playback continues on the
 #     same item without restarting (position keeps advancing, no reset)
 #   * functional check on assets/e2e-silence.mp4 (120s tone, 12s
-#     digital silence, 5s tone; the legs seek to the silence with
-#     Forward 30s taps instead of playing the lead, so slow emulator
-#     settles cannot run the asset out): with the toggle OFF playback plays through the
-#     silence in real time; with it ON the playhead crosses the silent
-#     segment far faster than real time (ExoPlayer skipSilenceEnabled)
+#     digital silence, 5s tone; the OFF leg seeks to the silence with
+#     seek taps instead of playing the lead): with the toggle OFF
+#     playback plays through the silence in real time. The ON leg
+#     plays assets/e2e-silence-early.mp4 (10s tone, 12s silence, 40s
+#     tone) from 0 and watches the session position jump ahead of
+#     the wall clock when the silence is skipped (ExoPlayer
+#     skipSilenceEnabled)
 #   * folded + unfolded legs (real fold AVD via emu fold/unfold when the
 #     AVD has posture support, wm-size override otherwise), with status
 #     bar contrast asserted on Home screenshots in each posture (the
@@ -244,6 +246,7 @@ VID=/sdcard/sync/vids/$FILE
 ASSET="$(dirname "${BASH_SOURCE[0]}")/assets/$FILE"
 adb_e shell mkdir -p /sdcard/sync/vids
 adb_e push "$ASSET" "$VID" >/dev/null
+adb_e push "$(dirname "${BASH_SOURCE[0]}")/assets/e2e-silence-early.mp4" /sdcard/sync/vids/e2e-silence-early.mp4 >/dev/null
 
 adb_e shell am force-stop "$PKG"
 adb_e shell "run-as $PKG rm shared_prefs/settings.xml" >/dev/null 2>&1 || true
@@ -427,56 +430,40 @@ settle_paused || { echo "FAIL: settle after OFF leg"; exit 1; }
 tap_until_pref true || { echo "FAIL: toggle tap did not turn it on for ON leg"; exit 1; }
 sleep 0.5
 [ "$(skip_desc)" = "Skip silence on" ] || { echo "FAIL: state not on for ON leg"; exit 1; }
-# ON leg runs the item FRESH with the toggle already on: reopen the
-# file from Home so the flag is in force from the item's first frame
-# (the same way a user meets it), then seek to the silence and play.
+# ON leg uses a dedicated early-silence asset (10s tone, 12s silence,
+# 40s tone) played from 0 with the toggle already on: no seeks and
+# no resume state to fight. Position is sampled from the media
+# session (dumpsys, no screen taps). Without skipping, position
+# tracks wall time (minus a small start lag); with skipping it
+# jumps ~12s ahead when the playhead reaches the silence at 10s.
 adb_e shell input keyevent 4
     e2e_wait_text "Recent" 10 || { echo "FAIL: ON leg: no Home after back"; exit 1; }
+EFILE=e2e-silence-early.mp4
 for i in 1 2 3 4 5; do
-    tap_exact "$FILE" || true
+    tap_exact "$EFILE" || true
     sleep 3
-    e2e_dump | grep -q '2:17' && break
+    e2e_dump | grep -q '1:02' && break
 done
-for i in $(seq 1 15); do
-    if dump_state && [ "$OSD" = 1 ] && [ "$PLAY" = "Pause" ] && [ -n "$PB" ]; then
-        adb_e shell input tap $PB; break
-    fi
-    sleep 0.7
-done
-settle_paused || { echo "FAIL: ON leg: could not settle on reopen"; exit 1; }
-seek_to_silence
-# ON leg measurement uses the media session's own published position
-# (dumpsys, no screen taps): OSD position reads need a center tap to
-# re-show the OSD, and that tap lands on the transport row. The
-# session publishes fresh positions while playing (seen in logcat:
-# 128083 -> 132226 in 1.5s of wall time when the skip engaged).
+e2e_dump | grep -q '1:02' || { echo "FAIL: ON leg: early asset did not open"; exit 1; }
+is_playing || press_play
 adb_e logcat -c >/dev/null 2>&1 || true
-press_play
 ON_START=$SECONDS
-ON_MAX=0; ON_FIRST=""; ON_LAST=""; ON_SKIP=""
-for i in $(seq 1 6); do
+ON_MAX=0; ON_SKIP=""
+for i in $(seq 1 8); do
     sleep 2
     SP=$(session_pos || true)
     [ -n "$SP" ] || continue
-    PMS=${SP%% *}
-    PSEC=$((PMS / 1000))
-    [ -z "$ON_FIRST" ] && ON_FIRST="$PSEC $((SECONDS - ON_START))"
-    ON_LAST="$PSEC $((SECONDS - ON_START))"
+    PSEC=$(( ${SP%% *} / 1000 ))
+    WALL=$((SECONDS - ON_START))
     [ "$PSEC" -gt "$ON_MAX" ] && ON_MAX=$PSEC
-    echo "ON leg sample: pos=${PSEC}s at wall $((SECONDS - ON_START))s (state ${SP##* })"
-    # 133s is 1s past the silence end; reaching it within 9s of wall
-    # time from a 120s start is impossible without skipping (13s+).
-    if [ "$PSEC" -ge 133 ] && [ $((SECONDS - ON_START)) -le 9 ]; then ON_SKIP=1; break; fi
+    echo "ON leg sample: pos=${PSEC}s at wall ${WALL}s (state ${SP##* })"
+    # Ahead of the wall clock by >=5s: only possible if the 12s
+    # silence was (partly) skipped; unskipped playback lags behind.
+    if [ $((PSEC - WALL)) -ge 5 ]; then ON_SKIP=1; break; fi
+    [ "$WALL" -ge 20 ] && break
 done
 adb_e logcat -d 2>/dev/null | grep -iE 'exoplayer|audiotrack|CCodec|movieplayer' | tail -40 > "$E2E_OUT/on-leg-logcat.txt" || true
 e2e_screenshot on-leg-end || true
-if [ -z "$ON_SKIP" ] && [ -n "$ON_FIRST" ] && [ -n "$ON_LAST" ]; then
-    # rate signature: position advanced at least 3s more than wall time
-    F_POS=${ON_FIRST%% *}; F_T=${ON_FIRST##* }
-    L_POS=${ON_LAST%% *}; L_T=${ON_LAST##* }
-    if [ $(( (L_POS - F_POS) - (L_T - F_T) )) -ge 3 ]; then ON_SKIP=1; fi
-    echo "ON leg rate: pos $F_POS->$L_POS over wall $F_T->$L_T"
-fi
 [ -n "$ON_SKIP" ] || { echo "FAIL: ON leg did not skip the silence (max pos=${ON_MAX}s)"; exit 1; }
 echo "ON leg: silence skipped (max pos=${ON_MAX}s)"
 settle_paused || true

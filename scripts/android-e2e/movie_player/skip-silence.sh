@@ -260,8 +260,10 @@ echo "toggle node: $N"
 Y1=$(echo "$N" | cut -d' ' -f3)
 H=$(scr_h)
 [ "$Y1" -gt $((H * 55 / 100)) ] || { echo "FAIL: toggle not in bottom toolbar (y1=$Y1 h=$H)"; exit 1; }
-[ "$(skip_desc)" = "Skip silence on" ] \
-    || { echo "FAIL: default state is not on (desc: $(skip_desc))"; exit 1; }
+# State from the SAME dump as the presence check ($N): by the time a
+# fresh dump lands, the OSD may have auto-hidden again.
+[ "$(echo "$N" | cut -d' ' -f5-7)" = "Skip silence on" ] \
+    || { echo "FAIL: default state is not on (node: $N)"; exit 1; }
 e2e_screenshot 01-skip-silence-on
 
 # --- tap flips the persisted setting, playback continues -----------------

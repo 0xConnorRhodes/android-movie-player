@@ -13,7 +13,8 @@
 #     segment far faster than real time (ExoPlayer skipSilenceEnabled)
 #   * folded + unfolded legs (real fold AVD via emu fold/unfold when the
 #     AVD has posture support, wm-size override otherwise), with status
-#     bar contrast asserted on the screenshots.
+#     bar contrast asserted on Home screenshots in each posture (the
+#     player is immersive: it hides the system bars by design).
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 
 PKG="${E2E_PKG:?}"
@@ -169,6 +170,11 @@ adb_e shell "run-as $PKG rm shared_prefs/settings.xml" >/dev/null 2>&1 || true
 adb_e shell "run-as $PKG rm shared_prefs/movie_positions.xml" >/dev/null 2>&1 || true
 e2e_launch "$PKG"
 e2e_wait_text "Movie Player" 30
+# Status bar contrast is asserted on the Home screen: the player itself
+# is immersive full screen (system bars hidden by design), so a player
+# screenshot has no status bar icons to judge.
+e2e_screenshot 00-home
+e2e_assert_status_bar_legible "$E2E_OUT/00-home.png" home
 
 if ! e2e_text_on_screen "$FILE"; then
     e2e_tap_text "Folders"
@@ -225,7 +231,6 @@ print("row band ok: skip=%s others=%s" % (skip, others))
 [ "$(skip_desc)" = "Skip silence on" ] \
     || { echo "FAIL: default state is not on (desc: $(skip_desc))"; exit 1; }
 e2e_screenshot 01-skip-silence-on
-e2e_assert_status_bar_legible "$E2E_OUT/01-skip-silence-on.png" skip-on
 
 # --- tap flips the persisted setting, playback continues -----------------
 press_play
@@ -247,7 +252,6 @@ settle_paused || { echo "FAIL: could not settle after toggle"; exit 1; }
 [ "$(skip_desc)" = "Skip silence off" ] \
     || { echo "FAIL: state not off after tap (desc: $(skip_desc))"; exit 1; }
 e2e_screenshot 02-skip-silence-off
-e2e_assert_status_bar_legible "$E2E_OUT/02-skip-silence-off.png" skip-off
 
 # --- OFF leg: plays through the silence in real time ---------------------
 # asset: tone 0-5s, silence 5-17s, tone 17-22s. From ~3s, 6s of wall time
@@ -290,8 +294,15 @@ assert_toggle_here() { # LABEL SHOT
     [ -n "$(skip_node)" ] || { echo "FAIL: $1: toggle missing"; exit 1; }
     [ "$(skip_desc)" = "Skip silence on" ] || { echo "FAIL: $1: state lost (desc: $(skip_desc))"; exit 1; }
     e2e_screenshot "$2"
-    e2e_assert_status_bar_legible "$E2E_OUT/$2.png" "$1"
     echo "$1: toggle present, state on"
+    # status bar contrast in this posture, judged on the Home screen
+    # (the player hides the system bars), then back into the player
+    adb_e shell input keyevent 4
+    e2e_wait_text "Recent" 10 || { echo "FAIL: $1: no Home after back"; exit 1; }
+    e2e_screenshot "$2-home"
+    e2e_assert_status_bar_legible "$E2E_OUT/$2-home.png" "$1-home"
+    tap_exact "$FILE" || { echo "FAIL: $1: could not reopen the video"; exit 1; }
+    sleep 3
 }
 STATE=$(adb_e shell cmd device_state print-state 2>/dev/null | tr -dc '0-9')
 if [ -n "$STATE" ]; then

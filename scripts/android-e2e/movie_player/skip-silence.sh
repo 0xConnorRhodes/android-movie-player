@@ -385,7 +385,14 @@ seek_to_silence() { # paused seeks to ~120s, verified via the OSD
         [ "$p" -le 5 ] && break
         tap_exact "Back 30s" || true; sleep 0.7
     done
-    [ "$p" -le 5 ] || { echo "seek_to_silence: rewind stuck at ${p}s"; return 1; }
+    if [ "$p" -gt 5 ]; then
+        echo "seek_to_silence: rewind stuck at ${p}s"
+        { e2e_dump || true; } > "$E2E_OUT/seek-fail-dump.xml"
+        grep -oE 'text="[0-9]+:[0-9]{2}"' "$E2E_OUT/seek-fail-dump.xml" | head -5
+        grep -oE 'content-desc="(Back|Forward) 30s"[^>]*bounds="[^"]*"' "$E2E_OUT/seek-fail-dump.xml" | head -4
+        e2e_screenshot seek-fail || true
+        return 1
+    fi
     for i in $(seq 1 8); do
         p=$(pos_sec || true); [ -n "$p" ] || p=0
         [ "$p" -ge 115 ] && [ "$p" -le 125 ] && { echo "seek_to_silence: at ${p}s"; return 0; }

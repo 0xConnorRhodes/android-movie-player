@@ -122,13 +122,35 @@ pref_skip() { # -> true / false / absent
     echo "${v:-absent}"
 }
 
-wait_pref() { # EXPECTED — SharedPreferences apply() flushes to disk
-    # async, so poll for the value instead of reading once.
+wait_pref_n() { # EXPECTED COUNT
     local i
-    for i in $(seq 1 10); do
+    for i in $(seq 1 "$2"); do
         [ "$(pref_skip)" = "$1" ] && return 0
         sleep 1
     done
+    return 1
+}
+wait_pref() { wait_pref_n "$1" 10; }
+
+tap_until_pref() { # EXPECTED_BOOL — tap the toggle and verify via the
+    # persisted pref (ground truth, needs no OSD). The OSD auto-hides
+    # while playing, so a tap can land on the hidden surface and only
+    # re-show it: the next round then finds the toggle and taps again.
+    local want="$1" i n c
+    for i in 1 2 3; do
+        n=$(skip_node) || n=""
+        if [ -z "$n" ]; then
+            adb_e shell input tap $(($(scr_w) / 2)) $(($(scr_h) * 48 / 100))
+            sleep 1
+            n=$(skip_node) || n=""
+        fi
+        if [ -n "$n" ]; then
+            c=$(echo "$n" | cut -d' ' -f1,2)
+            adb_e shell input tap $c
+        fi
+        wait_pref_n "$want" 5 && return 0
+    done
+    echo "pref never became $want (got $(pref_skip))"
     return 1
 }
 
@@ -307,36 +329,7 @@ press_play
 sleep 1.5
 is_playing || { echo "FAIL: not playing before toggle"; exit 1; }
 P1=$(pos_sec || true); [ -n "$P1" ] || { echo "FAIL: no position before toggle"; exit 1; }
-cur_skip_desc() { # one dump -> "Skip silence on|off" or empty
-    local xml
-    xml=$(e2e_dump || true)
-    printf '%s' "$xml" | grep -oE 'content-desc="Skip silence (on|off)"' | head -1 | sed -E 's/.*"(Skip silence (on|off))"/\1/'
-}
-tap_skip_expect() { # EXPECTED_DESC — tap the toggle (by its CURRENT
-    # desc, through the lib's e2e_tap_desc) and verify the state
-    # actually flipped; re-tap bounded times if a tap missed.
-    local want="$1" attempt i cur d
-    for attempt in 1 2 3; do
-        cur=""
-        for i in 1 2 3 4 5 6; do
-            cur=$(cur_skip_desc)
-            [ -n "$cur" ] && break
-            adb_e shell input tap $(($(scr_w) / 2)) $(($(scr_h) * 48 / 100))
-            sleep 1
-        done
-        [ -n "$cur" ] || { echo "toggle never visible"; return 1; }
-        [ "$cur" = "$want" ] && return 0
-        e2e_tap_desc "$cur" || true
-        for i in 1 2 3 4 5 6; do
-            d=$(cur_skip_desc)
-            [ "$d" = "$want" ] && return 0
-            sleep 1
-        done
-    done
-    echo "toggle state never became '$want' (last: $d)"
-    return 1
-}
-tap_skip_expect "Skip silence off" || { echo "FAIL: toggle tap did not turn it off"; exit 1; }
+tap_until_pref false || { echo "FAIL: toggle tap did not turn it off"; exit 1; }
 sleep 1
 # Read the position IMMEDIATELY: a settle here can burn ~20s of playing
 # time in slow dumps under load, which is indistinguishable from a jump.
@@ -371,9 +364,8 @@ echo "OFF leg: position after 6s from ~120s = ${POFF}s"
 settle_paused || { echo "FAIL: settle after OFF leg"; exit 1; }
 
 # --- ON leg: the silent segment is skipped -------------------------------
-tap_skip_expect "Skip silence on" || { echo "FAIL: toggle tap did not turn it on for ON leg"; exit 1; }
+tap_until_pref true || { echo "FAIL: toggle tap did not turn it on for ON leg"; exit 1; }
 sleep 0.5
-wait_pref true || { echo "FAIL: persisted skipSilence not true (got $(pref_skip))"; exit 1; }
 [ "$(skip_desc)" = "Skip silence on" ] || { echo "FAIL: state not on for ON leg"; exit 1; }
 # ON leg runs the item FRESH with the toggle already on: reopen the
 # file from Home so the flag is in force from the item's first frame

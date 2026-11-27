@@ -163,6 +163,16 @@ is_playing() {
     [ "$st" = "state=PLAYING(3)" ]
 }
 
+session_pos() { # -> "<pos_ms> <state>" for the movieplayer session
+    adb_e shell dumpsys media_session 2>/dev/null | python3 -c '
+import re, sys
+txt = sys.stdin.read()
+i = txt.find("Media button session is com.connor.movieplayer")
+seg = txt[i:i+3000] if i >= 0 else txt
+m = re.search(r"state=PlaybackState \{state=(\w+).*?position=(\d+)", seg, re.S)
+print(f"{m.group(2)} {m.group(1)}" if m else "")'
+}
+
 # pos_sec — playback position in seconds from the OSD time text. Shows the
 # OSD first if it auto-hid (a center tap toggles it; retry until a time
 # text lands). Prints empty on failure.
@@ -363,10 +373,19 @@ e2e_screenshot 02-skip-silence-off
 # asset: tone 0-120s, silence 120-132s, tone 132-137s. Seek (paused)
 # to the silence start, play, and 6s of wall time must land inside the
 # silence (~126s), nowhere near its end.
-seek_to_silence() { # paused seeks: 5x Back 30s -> 0, 4x Forward 30s -> 120
-    local i
+seek_to_silence() { # paused seeks to ~120s, verified via the session
+    # position (individual seek taps can be eaten under load): rewind
+    # to 0 first, then step forward and correct until inside 115..125.
+    local i p sp
     for i in 1 2 3 4 5; do tap_exact "Back 30s" || true; sleep 0.3; done
-    for i in 1 2 3 4; do tap_exact "Forward 30s" || true; sleep 0.3; done
+    for i in $(seq 1 6); do
+        sp=$(session_pos || true); p=${sp%% *}; [ -n "$p" ] || p=0; p=$((p / 1000))
+        [ "$p" -ge 115 ] && [ "$p" -le 125 ] && { echo "seek_to_silence: at ${p}s"; return 0; }
+        if [ "$p" -lt 115 ]; then tap_exact "Forward 30s" || true; else tap_exact "Back 30s" || true; fi
+        sleep 0.5
+    done
+    echo "seek_to_silence: could not land in 115..125 (at ${p:-?}s)"
+    return 1
 }
 seek_to_silence
 press_play
@@ -404,15 +423,6 @@ seek_to_silence
 # re-show the OSD, and that tap lands on the transport row. The
 # session publishes fresh positions while playing (seen in logcat:
 # 128083 -> 132226 in 1.5s of wall time when the skip engaged).
-session_pos() { # -> "<pos_ms> <state>" for the movieplayer session
-    adb_e shell dumpsys media_session 2>/dev/null | python3 -c '
-import re, sys
-txt = sys.stdin.read()
-i = txt.find("Media button session is com.connor.movieplayer")
-seg = txt[i:i+3000] if i >= 0 else txt
-m = re.search(r"state=PlaybackState \{state=(\w+).*?position=(\d+)", seg, re.S)
-print(f"{m.group(2)} {m.group(1)}" if m else "")'
-}
 adb_e logcat -c >/dev/null 2>&1 || true
 press_play
 ON_START=$SECONDS

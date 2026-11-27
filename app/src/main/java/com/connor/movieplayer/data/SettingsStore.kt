@@ -11,6 +11,8 @@ import com.connor.movieplayer.GestureDefaults
 import com.connor.movieplayer.PlayerAction
 import com.connor.movieplayer.PlayerGesture
 import com.connor.movieplayer.net.PlaybackApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 
 class SettingsStore(context: Context) {
     private val prefs = context.applicationContext
@@ -27,6 +29,21 @@ class SettingsStore(context: Context) {
     fun setDefaultGainDb(gain: Float) {
         prefs.edit { putFloat(KEY_DEFAULT_GAIN, gain.coerceIn(-25f, 25f)) }
         defaultGainDbState.value = gain.coerceIn(-25f, 25f)
+    }
+
+    // --- Skip silence ---
+
+    /** Skip silence during playback (ExoPlayer skipSilenceEnabled), same
+     *  setting as the podcasts app, default included. A StateFlow, not a
+     *  Compose state like the settings above: PlaybackService collects it
+     *  to apply changes to the live player, which a snapshot state cannot
+     *  feed. */
+    private val _skipSilence = MutableStateFlow(prefs.getBoolean(KEY_SKIP_SILENCE, true))
+    val skipSilence: StateFlow<Boolean> = _skipSilence
+
+    fun setSkipSilence(skip: Boolean) {
+        _skipSilence.value = skip
+        prefs.edit { putBoolean(KEY_SKIP_SILENCE, skip) }
     }
 
     fun setAccent(color: Color) {
@@ -122,6 +139,7 @@ class SettingsStore(context: Context) {
         private const val KEY_DEVICE = "device_name"
         private const val KEY_API_BASE = "api_base"
         private const val KEY_CLIPS_TREE = "clips_tree"
+        private const val KEY_SKIP_SILENCE = "skipSilence"
 
         val DefaultAccent: Color = Color(0xFFD0BCFF)
         val AccentPalette: List<Color> = listOf(

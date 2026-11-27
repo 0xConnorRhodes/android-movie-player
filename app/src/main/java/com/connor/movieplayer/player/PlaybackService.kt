@@ -80,6 +80,15 @@ class PlaybackService : MediaSessionService() {
         scope.launch {
             Preamp.gainDb.collect { applyGain() }
         }
+        // Silence skipping: ExoPlayer's built-in processor, toggled live
+        // (same pattern as the podcasts app). Set on the raw ExoPlayer:
+        // the session player is a NoSeekBarPlayer wrapper around it.
+        exo.skipSilenceEnabled = App.get().settings.skipSilence.value
+        scope.launch {
+            App.get().settings.skipSilence.collect {
+                exo.skipSilenceEnabled = it
+            }
+        }
     }
 
     private fun attach(sessionId: Int) {

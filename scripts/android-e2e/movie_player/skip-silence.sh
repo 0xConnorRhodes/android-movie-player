@@ -85,16 +85,32 @@ skip_desc() { # retry: a single dump can come back empty under load
 }
 tap_skip() {
     # The OSD auto-hides ~3s into playback: if the toggle is not in the
-    # dump, show the controls with a center tap and retry.
-    local n i
-    for i in 1 2 3 4; do
-        n=$(skip_node) || n=""
+    # dump, show the controls with a center tap and retry. An EMPTY dump
+    # is a dump failure, not a hidden OSD: retry without tapping (a tap
+    # would hide a visible OSD again).
+    local n i xml
+    for i in 1 2 3 4 5 6; do
+        xml=$(e2e_dump || true)
+        if [ -z "$xml" ]; then sleep 1.5; continue; fi
+        n=$(printf '%s' "$xml" | python3 -c '
+import re, sys
+xml = sys.stdin.read()
+for node in re.finditer(r"<node [^>]*>", xml):
+    tag = node.group(0)
+    dm = re.search(r"content-desc=\"(Skip silence[^\"]*)\"", tag)
+    if not dm: continue
+    bm = re.search(r"bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]\"", tag)
+    if bm:
+        x1,y1,x2,y2 = map(int, bm.groups())
+        print((x1+x2)//2, (y1+y2)//2)
+        break
+')
         if [ -n "$n" ]; then
-            adb_e shell input tap $(echo "$n" | cut -d' ' -f1,2)
+            adb_e shell input tap $n
             return 0
         fi
         adb_e shell input tap $(($(scr_w) / 2)) $(($(scr_h) * 48 / 100))
-        sleep 1
+        sleep 1.5
     done
     return 1
 }

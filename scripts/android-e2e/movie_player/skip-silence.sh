@@ -7,8 +7,9 @@
 #   * tapping it flips the persisted `skipSilence` boolean in
 #     shared_prefs/settings.xml, live, while playback continues on the
 #     same item without restarting (position keeps advancing, no reset)
-#   * functional check on assets/e2e-silence.mp4 (5s tone, 12s digital
-#     silence, 5s tone): with the toggle OFF playback plays through the
+#   * functional check on assets/e2e-silence.mp4 (20s tone, 12s digital
+#     silence, 5s tone; the long lead tone gives slow emulator settles
+#     room before the silence): with the toggle OFF playback plays through the
 #     silence in real time; with it ON the playhead crosses the silent
 #     segment far faster than real time (ExoPlayer skipSilenceEnabled)
 #   * folded + unfolded legs (real fold AVD via emu fold/unfold when the
@@ -100,7 +101,7 @@ tap_skip() {
 pref_skip() { # -> true / false / absent
     local v
     v=$(adb_e shell "run-as $PKG cat shared_prefs/settings.xml" 2>/dev/null \
-        | grep -oE 'name="skipSilence" value="(true|false)"' | grep -oE '(true|false)$')
+        | sed -E 's/.*name="skipSilence" value="(true|false)".*/\1/' | grep -E '^(true|false)$')
     echo "${v:-absent}"
 }
 
@@ -230,9 +231,9 @@ fi
 for i in 1 2 3 4 5; do
     tap_exact "$FILE" || true
     sleep 3
-    e2e_dump | grep -q '0:22' && break
+    e2e_dump | grep -q '0:37' && break
 done
-# Pause FAST: the asset is only 22s and a slow settle lets it play to
+# Pause FAST: the asset is only 37s and a slow settle lets it play to
 # the end, where the transport state stops behaving like mid-playback.
 for i in $(seq 1 15); do
     if dump_state && [ "$OSD" = 1 ] && [ "$PLAY" = "Pause" ] && [ -n "$PB" ]; then
@@ -241,7 +242,7 @@ for i in $(seq 1 15); do
     sleep 0.7
 done
 settle_paused || { echo "FAIL: could not reach paused+OSD state"; exit 1; }
-# The 22s asset autoplays while settle works, so it can sit at the end
+# The 37s asset autoplays while settle works, so it can sit at the end
 # already: rewind to 0 before every leg below reasons about position.
 tap_exact "Back 30s" || true; sleep 0.5
 
@@ -305,16 +306,16 @@ wait_pref false \
 e2e_screenshot 02-skip-silence-off
 
 # --- OFF leg: plays through the silence in real time ---------------------
-# asset: tone 0-5s, silence 5-17s, tone 17-22s. From ~3s, 6s of wall time
-# must land inside the silence (~9s), nowhere near its end.
-tap_exact "Back 30s" || true; sleep 0.5
+# asset: tone 0-20s, silence 20-32s, tone 32-37s. From ~18s, 6s of
+# wall time must land inside the silence (~24s), nowhere near its end.
+tap_exact "Back 30s" || true; sleep 0.3; tap_exact "Back 30s" || true; sleep 0.5
 press_play
-wait_pos_ge 3 20 >/dev/null || { echo "FAIL: OFF leg never reached 3s"; exit 1; }
+wait_pos_ge 18 25 >/dev/null || { echo "FAIL: OFF leg never reached 18s"; exit 1; }
 sleep 6
 POFF=$(pos_sec || true); [ -n "$POFF" ] || { echo "FAIL: OFF leg position unreadable"; exit 1; }
-echo "OFF leg: position after 6s from ~3s = ${POFF}s"
-[ "$POFF" -ge 6 ] && [ "$POFF" -le 14 ] \
-    || { echo "FAIL: OFF leg should play through silence (~9s), got ${POFF}s"; exit 1; }
+echo "OFF leg: position after 6s from ~18s = ${POFF}s"
+[ "$POFF" -ge 21 ] && [ "$POFF" -le 31 ] \
+    || { echo "FAIL: OFF leg should play through silence (~24s), got ${POFF}s"; exit 1; }
 settle_paused || { echo "FAIL: settle after OFF leg"; exit 1; }
 
 # --- ON leg: the silent segment is skipped -------------------------------
@@ -322,16 +323,16 @@ tap_skip || { echo "FAIL: toggle missing for ON leg"; exit 1; }
 sleep 0.5
 wait_pref true || { echo "FAIL: persisted skipSilence not true (got $(pref_skip))"; exit 1; }
 [ "$(skip_desc)" = "Skip silence on" ] || { echo "FAIL: state not on for ON leg"; exit 1; }
-tap_exact "Back 30s" || true; sleep 0.5
+tap_exact "Back 30s" || true; sleep 0.3; tap_exact "Back 30s" || true; sleep 0.5
 press_play
-wait_pos_ge 3 20 >/dev/null || { echo "FAIL: ON leg never reached 3s"; exit 1; }
+wait_pos_ge 18 25 >/dev/null || { echo "FAIL: ON leg never reached 18s"; exit 1; }
 sleep 6
 PON=$(pos_sec || true) || PON=""
-echo "ON leg: position after 6s from ~3s = ${PON:-ended}s (playing: $(is_playing && echo yes || echo no))"
-if [ -z "$PON" ] || [ "$PON" -lt 16 ]; then
+echo "ON leg: position after 6s from ~18s = ${PON:-ended}s (playing: $(is_playing && echo yes || echo no))"
+if [ -z "$PON" ] || [ "$PON" -lt 34 ]; then
     # ended is also proof: with skipping, only ~7s of audible content
-    # remains after 3s, so the item can finish inside the window
-    if ! is_playing && [ -n "$PON" ] && [ "$PON" -ge 20 ]; then
+    # remains after 18s, so the item can finish inside the window
+    if ! is_playing && [ -n "$PON" ] && [ "$PON" -ge 35 ]; then
         echo "ON leg: item ended inside the window (skipped)"
     else
         echo "FAIL: ON leg did not skip the silence (pos=${PON:-?})"; exit 1

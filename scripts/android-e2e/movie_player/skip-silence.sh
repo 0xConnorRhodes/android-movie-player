@@ -388,24 +388,49 @@ for i in $(seq 1 15); do
 done
 settle_paused || { echo "FAIL: ON leg: could not settle on reopen"; exit 1; }
 seek_to_silence
+# ON leg measurement uses the media session's own published position
+# (dumpsys, no screen taps): OSD position reads need a center tap to
+# re-show the OSD, and that tap lands on the transport row. The
+# session publishes fresh positions while playing (seen in logcat:
+# 128083 -> 132226 in 1.5s of wall time when the skip engaged).
+session_pos() { # -> "<pos_ms> <state>" for the movieplayer session
+    adb_e shell dumpsys media_session 2>/dev/null | python3 -c '
+import re, sys
+txt = sys.stdin.read()
+i = txt.find("Media button session is com.connor.movieplayer")
+seg = txt[i:i+3000] if i >= 0 else txt
+m = re.search(r"state=PlaybackState \{state=(\w+).*?position=(\d+)", seg, re.S)
+print(f"{m.group(2)} {m.group(1)}" if m else "")'
+}
 adb_e logcat -c >/dev/null 2>&1 || true
 press_play
-sleep 6
-PON=$(pos_sec || true) || PON=""
-adb_e logcat -d 2>/dev/null | grep -iE 'exoplayer|audiotrack|audioTrack|CCodec|movieplayer|AndroidRuntime' | tail -60 > "$E2E_OUT/on-leg-logcat.txt" || true
-adb_e shell dumpsys media_session 2>/dev/null | head -40 > "$E2E_OUT/on-leg-session.txt" || true
+ON_START=$SECONDS
+ON_MAX=0; ON_FIRST=""; ON_LAST=""; ON_SKIP=""
+for i in $(seq 1 6); do
+    sleep 2
+    SP=$(session_pos || true)
+    [ -n "$SP" ] || continue
+    PMS=${SP%% *}
+    PSEC=$((PMS / 1000))
+    [ -z "$ON_FIRST" ] && ON_FIRST="$PSEC $((SECONDS - ON_START))"
+    ON_LAST="$PSEC $((SECONDS - ON_START))"
+    [ "$PSEC" -gt "$ON_MAX" ] && ON_MAX=$PSEC
+    echo "ON leg sample: pos=${PSEC}s at wall $((SECONDS - ON_START))s (state ${SP##* })"
+    # 133s is 1s past the silence end; reaching it within 9s of wall
+    # time from a 120s start is impossible without skipping (13s+).
+    if [ "$PSEC" -ge 133 ] && [ $((SECONDS - ON_START)) -le 9 ]; then ON_SKIP=1; break; fi
+done
+adb_e logcat -d 2>/dev/null | grep -iE 'exoplayer|audiotrack|CCodec|movieplayer' | tail -40 > "$E2E_OUT/on-leg-logcat.txt" || true
 e2e_screenshot on-leg-end || true
-PON2=""; is_playing || PON2=$(pos_sec || true)
-echo "ON leg: position after 6s from ~120s = ${PON:-ended}s (playing: $(is_playing && echo yes || echo no), second read: ${PON2:-same})"
-if [ -z "$PON" ] || [ "$PON" -lt 134 ]; then
-    # ended is also proof: with skipping, only ~5s of audible content
-    # remains after the silence, so the item can finish in the window
-    if ! is_playing && [ -n "$PON" ] && [ "$PON" -ge 135 ]; then
-        echo "ON leg: item ended inside the window (skipped)"
-    else
-        echo "FAIL: ON leg did not skip the silence (pos=${PON:-?})"; exit 1
-    fi
+if [ -z "$ON_SKIP" ] && [ -n "$ON_FIRST" ] && [ -n "$ON_LAST" ]; then
+    # rate signature: position advanced at least 3s more than wall time
+    F_POS=${ON_FIRST%% *}; F_T=${ON_FIRST##* }
+    L_POS=${ON_LAST%% *}; L_T=${ON_LAST##* }
+    if [ $(( (L_POS - F_POS) - (L_T - F_T) )) -ge 3 ]; then ON_SKIP=1; fi
+    echo "ON leg rate: pos $F_POS->$L_POS over wall $F_T->$L_T"
 fi
+[ -n "$ON_SKIP" ] || { echo "FAIL: ON leg did not skip the silence (max pos=${ON_MAX}s)"; exit 1; }
+echo "ON leg: silence skipped (max pos=${ON_MAX}s)"
 settle_paused || true
 
 # --- folded / unfolded ----------------------------------------------------

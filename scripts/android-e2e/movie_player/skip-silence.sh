@@ -374,15 +374,21 @@ e2e_screenshot 02-skip-silence-off
 # to the silence start, play, and 6s of wall time must land inside the
 # silence (~126s), nowhere near its end.
 seek_to_silence() { # paused seeks to ~120s, verified via the session
-    # position (individual seek taps can be eaten under load): rewind
-    # to 0 first, then step forward and correct until inside 115..125.
+    # position. Stepping by 30 from a resumed position can oscillate
+    # around the window (101 <-> 131), so: rewind to ~0 (verified),
+    # then step forward from 0, where 4x30 lands exactly on 120.
     local i p sp
-    for i in 1 2 3 4 5; do tap_exact "Back 30s" || true; sleep 0.3; done
+    for i in $(seq 1 8); do
+        sp=$(session_pos || true); p=${sp%% *}; [ -n "$p" ] || p=999; p=$((p / 1000))
+        [ "$p" -le 5 ] && break
+        tap_exact "Back 30s" || true; sleep 1
+    done
+    [ "$p" -le 5 ] || { echo "seek_to_silence: rewind stuck at ${p}s"; return 1; }
     for i in $(seq 1 6); do
         sp=$(session_pos || true); p=${sp%% *}; [ -n "$p" ] || p=0; p=$((p / 1000))
         [ "$p" -ge 115 ] && [ "$p" -le 125 ] && { echo "seek_to_silence: at ${p}s"; return 0; }
-        if [ "$p" -lt 115 ]; then tap_exact "Forward 30s" || true; else tap_exact "Back 30s" || true; fi
-        sleep 0.5
+        [ "$p" -gt 125 ] && { echo "seek_to_silence: overshot to ${p}s"; return 1; }
+        tap_exact "Forward 30s" || true; sleep 1
     done
     echo "seek_to_silence: could not land in 115..125 (at ${p:-?}s)"
     return 1

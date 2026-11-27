@@ -373,19 +373,21 @@ e2e_screenshot 02-skip-silence-off
 # asset: tone 0-120s, silence 120-132s, tone 132-137s. Seek (paused)
 # to the silence start, play, and 6s of wall time must land inside the
 # silence (~126s), nowhere near its end.
-seek_to_silence() { # paused seeks to ~120s, verified via the session
-    # position. Stepping by 30 from a resumed position can oscillate
-    # around the window (101 <-> 131), so: rewind to ~0 (verified),
-    # then step forward from 0, where 4x30 lands exactly on 120.
-    local i p sp
+seek_to_silence() { # paused seeks to ~120s, verified via the OSD
+    # time text (pos_sec; the session's published position can lag a
+    # session switch after reopening the item). Stepping by 30 from a
+    # resumed position can oscillate around the window (101 <-> 131),
+    # so: rewind to ~0 (verified), then step forward from 0, where
+    # 4x30 lands exactly on 120.
+    local i p
     for i in $(seq 1 14); do
-        sp=$(session_pos || true); p=${sp%% *}; [ -n "$p" ] || p=999; p=$((p / 1000))
+        p=$(pos_sec || true); [ -n "$p" ] || p=999
         [ "$p" -le 5 ] && break
         tap_exact "Back 30s" || true; sleep 0.7
     done
     [ "$p" -le 5 ] || { echo "seek_to_silence: rewind stuck at ${p}s"; return 1; }
     for i in $(seq 1 8); do
-        sp=$(session_pos || true); p=${sp%% *}; [ -n "$p" ] || p=0; p=$((p / 1000))
+        p=$(pos_sec || true); [ -n "$p" ] || p=0
         [ "$p" -ge 115 ] && [ "$p" -le 125 ] && { echo "seek_to_silence: at ${p}s"; return 0; }
         [ "$p" -gt 125 ] && { echo "seek_to_silence: overshot to ${p}s"; return 1; }
         tap_exact "Forward 30s" || true; sleep 0.7

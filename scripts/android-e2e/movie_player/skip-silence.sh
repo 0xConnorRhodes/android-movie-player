@@ -74,9 +74,19 @@ for node in re.finditer(r"<node [^>]*>", xml):
 }
 skip_desc() { skip_node | awk '{print $5, $6, $7}'; }
 tap_skip() {
-    local n; n=$(skip_node) || return 1
-    [ -n "$n" ] || return 1
-    adb_e shell input tap $(echo "$n" | cut -d' ' -f1,2)
+    # The OSD auto-hides ~3s into playback: if the toggle is not in the
+    # dump, show the controls with a center tap and retry.
+    local n i
+    for i in 1 2 3 4; do
+        n=$(skip_node) || n=""
+        if [ -n "$n" ]; then
+            adb_e shell input tap $(echo "$n" | cut -d' ' -f1,2)
+            return 0
+        fi
+        adb_e shell input tap $(($(scr_w) / 2)) $(($(scr_h) * 48 / 100))
+        sleep 1
+    done
+    return 1
 }
 
 pref_skip() { # -> true / false / absent

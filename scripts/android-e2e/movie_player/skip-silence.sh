@@ -104,6 +104,16 @@ pref_skip() { # -> true / false / absent
     echo "${v:-absent}"
 }
 
+wait_pref() { # EXPECTED — SharedPreferences apply() flushes to disk
+    # async, so poll for the value instead of reading once.
+    local i
+    for i in $(seq 1 10); do
+        [ "$(pref_skip)" = "$1" ] && return 0
+        sleep 1
+    done
+    return 1
+}
+
 is_playing() {
     local st
     st=$(adb_e shell dumpsys media_session | grep -oE "state=(PLAYING|PAUSED)\([0-9]+\)" | head -1 | tr -d "\r")
@@ -273,7 +283,7 @@ is_playing || { echo "FAIL: not playing before toggle"; exit 1; }
 P1=$(pos_sec || true); [ -n "$P1" ] || { echo "FAIL: no position before toggle"; exit 1; }
 tap_skip || { echo "FAIL: toggle vanished mid-playback"; exit 1; }
 sleep 1
-[ "$(pref_skip)" = "false" ] \
+wait_pref false \
     || { echo "FAIL: persisted skipSilence not false after tap (got $(pref_skip))"; exit 1; }
 settle_paused || true   # re-show OSD if needed, ends paused is fine too
 is_playing || dump_state || true
@@ -303,7 +313,7 @@ settle_paused || { echo "FAIL: settle after OFF leg"; exit 1; }
 # --- ON leg: the silent segment is skipped -------------------------------
 tap_skip || { echo "FAIL: toggle missing for ON leg"; exit 1; }
 sleep 0.5
-[ "$(pref_skip)" = "true" ] || { echo "FAIL: persisted skipSilence not true (got $(pref_skip))"; exit 1; }
+wait_pref true || { echo "FAIL: persisted skipSilence not true (got $(pref_skip))"; exit 1; }
 [ "$(skip_desc)" = "Skip silence on" ] || { echo "FAIL: state not on for ON leg"; exit 1; }
 tap_exact "Back 30s" || true; sleep 0.5
 press_play

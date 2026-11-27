@@ -142,7 +142,7 @@ sys.exit(1)')
 settle_paused() {
     local i
     tap_exact "Got it" 2>/dev/null || true
-    for i in 1 2 3 4 5 6; do
+    for i in 1 2 3 4 5 6 7 8 9 10; do
         dump_state || continue
         if [ "$OSD" = "1" ] && [ "$PLAY" = "Play" ]; then return 0; fi
         if [ "$OSD" = "0" ]; then
@@ -207,8 +207,13 @@ if ! e2e_text_on_screen "$FILE"; then
         e2e_wait_text "$FILE" 20
     fi
 fi
-tap_exact "$FILE"
-sleep 3
+# Open the player, retrying the tap: a tap aimed before the list settled
+# is silently dropped, and settle then taps around the Home screen.
+for i in 1 2 3 4 5; do
+    tap_exact "$FILE" || true
+    sleep 3
+    e2e_dump | grep -q '0:22' && break
+done
 settle_paused || { echo "FAIL: could not reach paused+OSD state"; exit 1; }
 # The 22s asset autoplays while settle works, so it can sit at the end
 # already: rewind to 0 before every leg below reasons about position.

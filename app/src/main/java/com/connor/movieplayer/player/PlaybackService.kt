@@ -7,7 +7,10 @@ import android.media.audiofx.LoudnessEnhancer
 import android.os.Build
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.connor.movieplayer.App
@@ -26,7 +29,26 @@ class PlaybackService : MediaSessionService() {
 
     override fun onCreate() {
         super.onCreate()
-        val exo = ExoPlayer.Builder(this)
+        // Skip silence tuning: a custom audio sink whose processor
+        // chain holds a SilenceSkippingAudioProcessor built from the
+        // user's tuning (SkipSilenceTuning.kt), instead of the fixed
+        // processor behind ExoPlayer's built-in skipSilenceEnabled.
+        val silenceChain = TunableSilenceSkippingChain(
+            App.get().settings.skipSilenceTuning.value,
+            App.get().settings.skipSilence.value,
+        )
+        val renderersFactory = object : DefaultRenderersFactory(this) {
+            override fun buildAudioSink(
+                context: android.content.Context,
+                enableFloatOutput: Boolean,
+                enableAudioTrackPlaybackParams: Boolean,
+            ): AudioSink = DefaultAudioSink.Builder(context)
+                .setAudioProcessorChain(silenceChain)
+                .setEnableFloatOutput(enableFloatOutput)
+                .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                .build()
+        }
+        val exo = ExoPlayer.Builder(this, renderersFactory)
             .setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(C.USAGE_MEDIA)
@@ -80,13 +102,30 @@ class PlaybackService : MediaSessionService() {
         scope.launch {
             Preamp.gainDb.collect { applyGain() }
         }
-        // Silence skipping: ExoPlayer's built-in processor, toggled live
-        // (same pattern as the podcasts app). Set on the raw ExoPlayer:
-        // the session player is a NoSeekBarPlayer wrapper around it.
+        // Silence skipping, toggled live (same pattern as the podcasts
+        // app). Set on the raw ExoPlayer: the session player is a
+        // NoSeekBarPlayer wrapper around it. The flag reaches our chain
+        // (applySkipSilenceEnabled), which enables the tuned processor.
         exo.skipSilenceEnabled = App.get().settings.skipSilence.value
         scope.launch {
             App.get().settings.skipSilence.collect {
                 exo.skipSilenceEnabled = it
+            }
+        }
+        // Tuning changes live: swap the processor in the chain, then
+        // toggle the flag off and on so the sink rebuilds its pipeline
+        // with the new processor instance and the new parameters take
+        // over on the playing item. The first emission is the value
+        // the chain was built with, so it needs no retune.
+        scope.launch {
+            var first = true
+            App.get().settings.skipSilenceTuning.collect { tuning ->
+                if (first) { first = false; return@collect }
+                silenceChain.retune(tuning)
+                if (exo.skipSilenceEnabled) {
+                    exo.skipSilenceEnabled = false
+                    exo.skipSilenceEnabled = true
+                }
             }
         }
     }

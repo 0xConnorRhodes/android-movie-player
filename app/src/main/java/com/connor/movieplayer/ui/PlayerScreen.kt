@@ -23,13 +23,14 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -112,6 +113,8 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -146,6 +149,7 @@ import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.roundToInt
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun PlayerScreen(
     title: String,
@@ -205,6 +209,7 @@ fun PlayerScreen(
     // Skip silence (ExoPlayer skipSilenceEnabled via PlaybackService),
     // persisted in SettingsStore like the podcasts app's setting.
     val skipSilence by App.get().settings.skipSilence.collectAsState()
+    var showSkipTuning by remember { mutableStateOf(false) }
 
     var showHistory by remember { mutableStateOf(false) }
     var historyList by remember { mutableStateOf<List<Long>>(emptyList()) }
@@ -2408,12 +2413,14 @@ fun PlayerScreen(
                         )
                     }
                 }
-                // Skip silence toggle, in the pill style of the speed and
-                // preamp controls next to it. On: primary background, the
-                // Hearing icon. Off: the faint pill background, white
-                // HearingDisabled icon. Placed like the full-screen
-                // toggle: with the transport group on narrow screens,
-                // with the chrome group on wide ones.
+                // Skip silence toggle, icon only (Option A): a pill in
+                // the style of the speed and preamp controls, with no
+                // text label. On: primary background, the Hearing icon.
+                // Off: the faint pill background, white HearingDisabled
+                // icon. A tap toggles the feature; a long press opens
+                // the tuning sheet. Placed like the full-screen toggle:
+                // with the transport group on narrow screens, with the
+                // chrome group on wide ones.
                 val skipSilenceToggle: @Composable () -> Unit = {
                     val on = skipSilence
                     Row(
@@ -2426,11 +2433,17 @@ fun PlayerScreen(
                             .semantics {
                                 contentDescription =
                                     if (on) "Skip silence on" else "Skip silence off"
+                                toggleableState = ToggleableState(on)
                             }
-                            .toggleable(value = on, role = Role.Switch) {
-                                controlsActivity++
-                                App.get().settings.setSkipSilence(it)
-                            }
+                            .combinedClickable(role = Role.Switch,
+                                onClick = {
+                                    controlsActivity++
+                                    App.get().settings.setSkipSilence(!on)
+                                },
+                                onLongClick = {
+                                    controlsActivity++
+                                    showSkipTuning = true
+                                })
                             .padding(horizontal = 12.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -2439,11 +2452,6 @@ fun PlayerScreen(
                             contentDescription = null,
                             tint = if (on) MaterialTheme.colorScheme.onPrimary else Color.White,
                             modifier = Modifier.size(18.dp)
-                        )
-                        Text(
-                            "Skip silence",
-                            color = if (on) MaterialTheme.colorScheme.onPrimary else Color.White,
-                            modifier = Modifier.padding(start = 4.dp)
                         )
                     }
                 }
@@ -2675,6 +2683,10 @@ fun PlayerScreen(
                     modifier = Modifier.size(24.dp)
                 )
             }
+        }
+
+        if (showSkipTuning) {
+            SkipSilenceTuningSheet(onDismiss = { showSkipTuning = false })
         }
 
         if (showTrim && c != null && duration > 0 && uri != null) {

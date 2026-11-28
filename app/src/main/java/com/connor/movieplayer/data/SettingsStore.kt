@@ -11,6 +11,7 @@ import com.connor.movieplayer.GestureDefaults
 import com.connor.movieplayer.PlayerAction
 import com.connor.movieplayer.PlayerGesture
 import com.connor.movieplayer.net.PlaybackApi
+import com.connor.movieplayer.player.SkipSilenceTuning
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
@@ -44,6 +45,34 @@ class SettingsStore(context: Context) {
     fun setSkipSilence(skip: Boolean) {
         _skipSilence.value = skip
         prefs.edit { putBoolean(KEY_SKIP_SILENCE, skip) }
+    }
+
+    // Tuning for the skip above (see player/SkipSilenceTuning.kt for
+    // the mapping onto SilenceSkippingAudioProcessor). StateFlows like
+    // skipSilence so PlaybackService applies changes live. Defaults are
+    // the Balanced preset.
+    private val _skipSilenceTuning = MutableStateFlow(
+        SkipSilenceTuning(
+            keptSeconds = prefs.getFloat(
+                KEY_SKIP_SILENCE_KEPT,
+                SkipSilenceTuning.DEFAULT.keptSeconds,
+            ),
+            shortestSeconds = prefs.getFloat(
+                KEY_SKIP_SILENCE_SHORTEST,
+                SkipSilenceTuning.DEFAULT.shortestSeconds,
+            ),
+        ).coerced()
+    )
+    val skipSilenceTuning: StateFlow<SkipSilenceTuning> =
+        _skipSilenceTuning
+
+    fun setSkipSilenceTuning(tuning: SkipSilenceTuning) {
+        val t = tuning.coerced()
+        _skipSilenceTuning.value = t
+        prefs.edit {
+            putFloat(KEY_SKIP_SILENCE_KEPT, t.keptSeconds)
+            putFloat(KEY_SKIP_SILENCE_SHORTEST, t.shortestSeconds)
+        }
     }
 
     fun setAccent(color: Color) {
@@ -140,6 +169,8 @@ class SettingsStore(context: Context) {
         private const val KEY_API_BASE = "api_base"
         private const val KEY_CLIPS_TREE = "clips_tree"
         private const val KEY_SKIP_SILENCE = "skipSilence"
+        private const val KEY_SKIP_SILENCE_KEPT = "skipSilenceKeptSeconds"
+        private const val KEY_SKIP_SILENCE_SHORTEST = "skipSilenceShortestSeconds"
 
         val DefaultAccent: Color = Color(0xFFD0BCFF)
         val AccentPalette: List<Color> = listOf(

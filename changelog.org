@@ -1,3 +1,80 @@
+* Skip silence tuning: icon-only toggle, long-press sheet, real parameters
+<2026-11-28 Sat>
+
+v122. Follow-up to the v121 Skip silence toggle, design Option A
+from the skip-silence tuning mockups, with the shortest-pause
+floor at 0.1 seconds. The toolbar toggle is now icon only (the
+Skip silence text label is gone; hearing icon when on,
+hearing-disabled when off, same pill styling as v121) in both the
+narrow transport row and the wide chrome row. A tap still toggles
+the feature. A long press opens a tuning sheet: a bottom sheet
+sized to fit its content, not scrollable, with the feature switch
+and its on/off state, three preset chips (Gentle, Balanced,
+Aggressive), and two sliders, one for the silence kept around
+each cut (0 to 2 seconds) and one for the shortest pause worth
+skipping (0.1 to 3 seconds), with a readout of the current values
+in words. Moving a slider off a preset shows a Custom chip
+instead of claiming a preset. Changes apply live and persist in
+the settings store next to the v121 key (skipSilenceKeptSeconds
+and skipSilenceShortestSeconds floats; the default tuning is
+Balanced).
+
+v121 used ExoPlayer's built-in skipSilenceEnabled with its fixed
+parameters. Tuning is now real: PlaybackService builds a custom
+DefaultAudioSink through a DefaultRenderersFactory override,
+with a custom AudioProcessorChain holding Media3's
+SilenceSkippingAudioProcessor next to the Sonic processor.
+Mapping from the settings to the processor (in
+SkipSilenceTuning.kt): the shortest-pause slider is the
+processor's minimum silence duration; the kept slider is its
+maximum silence to keep, with the retention ratio set to 1.0 so
+the kept amount is the absolute cap rather than a fraction of
+each pause; the silence threshold and minimum volume keep the
+processor defaults (1024 and 10 percent). The processor's
+parameters are constructor-fixed, so retuning swaps a new
+processor into the chain and toggles skipSilenceEnabled off and
+on so the sink rebuilds its pipeline with the new values, without
+restarting the item. Presets: Gentle keeps 1.5s and needs a 2.0s
+pause, Balanced keeps 0.4s and needs 0.6s, Aggressive keeps 0.05s
+and sits on the 0.1s floor. Balanced is in the same range as the
+v121 built-in behavior (which kept 20 percent of each pause and
+started skipping at 0.1s). Note: the preset values and slider
+ceilings are the values implemented here; the mockup Space's spec
+section was not in the repo when this was built.
+
+Verification. SkipSilenceTuningTest covers the mapping,
+coercion to the slider ranges (including the 0.1s floor), preset
+matching and the Balanced default. SkipSilenceProcessorTest
+feeds tone, 12s of digital silence, tone through the processors
+the presets build and measures the surviving silence exactly:
+Gentle kept 1.5s and Aggressive kept 0.05s of the 12s. The full
+unit suite passes. The skip-silence e2e scenario was extended:
+it asserts the toggle has no text label, long-presses it to open
+the sheet, checks the preset chips and both sliders, taps
+Aggressive and verifies both persisted floats, drags the
+shortest-pause slider and verifies the Custom chip and the
+changed persisted value, then force-stops and relaunches the app
+and verifies the tuning survived the restart in both the
+persisted floats and the sheet readout. On the silence asset it
+compares Gentle and Aggressive by extrapolated session position
+6 seconds after play starts just before the silence (two runs
+per preset, summed; single samples on the emulator carry a few
+hundred milliseconds of noise because the media session
+republishes position only every 3 seconds): Aggressive sat
+further into the asset than Gentle, and both had skipped most of
+the silence. The pre-existing legs (toggle flip continuity, off
+plays through, on skips, fold cycles, status bar legibility)
+still pass, and the scenario passes end to end. Screenshots of
+the open sheet were read in both postures: folded (portrait
+phone size) and unfolded (2076x2152 override); the sheet content
+fits fully with no scrolling in both, and the icon-only toggle
+shows correctly in the narrow and wide rows. The osd-seek
+scenario currently fails intermittently on both this branch and
+unmodified main under heavy emulator host load (could not reach
+paused and OSD), so it is not a regression from this change;
+speed-adjust-matrix cannot run on the pooled emulator at all
+(it needs a wav-audio boot), also pre-existing.
+
 * Skip silence toggle in the player toolbar
 <2026-11-27 Fri>
 

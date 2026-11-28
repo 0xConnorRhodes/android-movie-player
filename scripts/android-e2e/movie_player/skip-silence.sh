@@ -581,24 +581,11 @@ settle_paused || { echo "FAIL: settle after restart sheet"; exit 1; }
 echo "tuning persisted across restart: $(pref_tuning)"
 
 # --- aggressive skips more of the silence than gentle --------------------
-seek_to_120_paused() { # deterministic: from 0, 30s steps land on 120
-    local sp pos try tap
-    settle_paused || return 1
-    for try in 1 2; do
-        rewind_to_start || return 1
-        for tap in 1 2 3 4 5; do
-            sp=$(session_pos || true); pos=${sp%% *}
-            [ -n "$pos" ] && [ "$pos" -ge 115000 ] && break
-            tap_fwd30; sleep 1.5
-        done
-        sp=$(session_pos || true); pos=${sp%% *}
-        if [ -n "$pos" ] && [ "$pos" -ge 115000 ] && [ "$pos" -le 125000 ]; then
-            echo "seek_to_120_paused: at $((pos / 1000))s" >&2
-            return 0
-        fi
-        echo "seek_to_120_paused: attempt $try landed at ${pos}ms, retrying" >&2
-    done
-    return 1
+seek_to_120_paused() { # seek_to_silence with one retry (its rewind can
+    # read a stale position right after an app restart)
+    seek_to_silence >&2 && return 0
+    settle_paused || true
+    seek_to_silence >&2
 }
 measure_cross_s() { # -> wall seconds (float) from silence start to past its end
     local start now sp pos i

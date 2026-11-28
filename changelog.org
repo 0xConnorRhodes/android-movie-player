@@ -1,3 +1,32 @@
+* Skip silence toggle in the player toolbar
+<2026-11-27 Fri>
+
+v121. The player now has a Skip silence toggle in the bottom
+toolbar, matching the Podcasts app. It is a pill in the playback
+controls row (the transport row on narrow screens, the single
+chrome row when unfolded wide), with a hearing icon and a Skip
+silence label. On, the pill is filled with the theme primary
+color; off, it is translucent with the hearing-disabled icon. The
+setting is persisted (skipSilence in the settings store, a
+StateFlow so the playback service can follow it live) and
+defaults to on, same as Podcasts. PlaybackService sets
+ExoPlayer's skipSilenceEnabled at setup and collects the setting,
+so toggling mid-playback takes effect on the playing item without
+restarting playback or the app.
+
+The new skip-silence e2e scenario checks the toggle is present in
+the bottom toolbar and reflects the persisted setting, that
+tapping it flips the persisted setting and the player's flag while
+playback continues on the same item without a position reset, and
+that actual skipping happens: on a synthesized asset (120 seconds
+of tone, 12 seconds of digital silence, 5 seconds of tone) the
+toggle off plays through the silence in real time, and the toggle
+on crosses it far faster than real time (session position jumped
+119s to 132s in 2 seconds of wall time). Folded and unfolded legs
+run two fold cycles with the toggle present and on and the status
+bar legible on the app Home screen in each posture. The scenario
+passes on the phone pool and on the fold device class.
+
 * Clip editor timeline opens at a 229 second visible span
 <2026-11-25 Wed>
 

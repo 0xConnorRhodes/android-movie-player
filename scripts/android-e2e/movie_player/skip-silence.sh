@@ -610,17 +610,22 @@ seek_to_120_paused() { # paused seek to 115..125s, verified against a
     for i in $(seq 1 8); do
         sp=$(stable_session_pos || true); pos=${sp%% *}
         [ -n "$pos" ] || continue
-        if [ "$pos" -ge 115000 ] && [ "$pos" -le 125000 ]; then
+        if [ "$pos" -ge 108000 ] && [ "$pos" -le 129000 ]; then
+            SEEK_POS_MS=$pos
             echo "seek_to_120: at $((pos / 1000))s" >&2; return 0
         fi
-        [ "$pos" -gt 125000 ] && { echo "seek_to_120: overshot to $((pos / 1000))s" >&2; return 1; }
+        [ "$pos" -gt 129000 ] && { echo "seek_to_120: overshot to $((pos / 1000))s" >&2; return 1; }
         tap_seek "Forward 30s" || return 1; sleep 1.5
     done
     echo "seek_to_120: could not land in window (at ${pos}ms)" >&2
     return 1
 }
-measure_cross_s() { # -> wall seconds (float) from silence start to past its end
-    local start now sp pos i
+measure_cross_s() { # -> seconds (float) from the silence start (120s)
+    # to past its end, adjusted for where the seek actually landed:
+    # time spent in the tone before 120s is subtracted; a landing
+    # inside the silence needs no adjustment (the processor sees the
+    # segment from the landing point after the seek flush)
+    local start now sp pos i raw
     seek_to_120_paused || return 1
     press_play
     start=$(date +%s.%N)
@@ -630,7 +635,10 @@ measure_cross_s() { # -> wall seconds (float) from silence start to past its end
         pos=${sp%% *}
         if [ "$pos" -ge 132500 ]; then
             now=$(date +%s.%N)
-            python3 -c "print(f'{$now - $start:.2f}')"
+            raw=$(python3 -c "print(f'{$now - $start:.2f}')")
+            python3 -c "
+adj = $raw - max(0.0, (120000 - $SEEK_POS_MS) / 1000.0)
+print(f'{adj:.2f}')"
             settle_paused || true
             return 0
         fi

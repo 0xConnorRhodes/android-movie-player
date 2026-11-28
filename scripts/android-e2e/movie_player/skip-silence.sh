@@ -583,7 +583,7 @@ echo "tuning persisted across restart: $(pref_tuning)"
 # --- aggressive skips more of the silence than gentle --------------------
 measure_cross_s() { # -> wall seconds (float) from silence start to past its end
     local start now sp pos i
-    seek_to_silence || return 1
+    seek_to_silence >&2 || return 1
     press_play
     start=$(date +%s.%N)
     for i in $(seq 1 60); do
@@ -601,14 +601,19 @@ measure_cross_s() { # -> wall seconds (float) from silence start to past its end
     return 1
 }
 # Aggressive is already selected (0.05s kept).
-AGG=$(measure_cross_s) || { echo "FAIL: aggressive leg never crossed the silence"; exit 1; }
+AGG=$(measure_cross_s | tail -1) || { echo "FAIL: aggressive leg never crossed the silence"; exit 1; }
 echo "aggressive: crossed the 12s silence ${AGG}s after its start"
 long_press_skip || { echo "FAIL: sheet did not open for gentle leg"; exit 1; }
 tap_exact "Gentle" || { echo "FAIL: could not tap Gentle preset"; exit 1; }
 sleep 1
+[ "$(pref_tuning)" = "1.5 2.0" ] \
+    || { echo "FAIL: gentle preset not persisted (got $(pref_tuning))"; exit 1; }
+echo "gentle preset persisted: $(pref_tuning)"
 dismiss_sheet || { echo "FAIL: sheet did not dismiss for gentle leg"; exit 1; }
 settle_paused || { echo "FAIL: settle before gentle leg"; exit 1; }
-GEN=$(measure_cross_s) || { echo "FAIL: gentle leg never crossed the silence"; exit 1; }
+[ "$(skip_desc)" = "Skip silence on" ] \
+    || { echo "FAIL: skip not on before gentle leg (desc: $(skip_desc))"; exit 1; }
+GEN=$(measure_cross_s | tail -1) || { echo "FAIL: gentle leg never crossed the silence"; exit 1; }
 echo "gentle: crossed the 12s silence ${GEN}s after its start"
 python3 -c "
 import sys

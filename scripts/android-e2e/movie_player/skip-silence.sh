@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # movie_player skip-silence — the player OSD's Skip silence toggle (bottom
-# toolbar, pill style like speed/preamp):
+# toolbar, icon-only pill since the tuning follow-up; long press opens
+# the tuning sheet):
 #   * present in the bottom toolbar, in a row with the other controls
 #   * defaults ON (matching the podcasts app) on a fresh prefs file, and
 #     its on/off state is visibly distinct (desc flips on <-> off)
@@ -338,6 +339,12 @@ H=$(scr_h)
 [ "$(echo "$N" | cut -d' ' -f5-7)" = "Skip silence on" ] \
     || { echo "FAIL: default state is not on (node: $N)"; exit 1; }
 e2e_screenshot 01-skip-silence-on
+# Icon only: no node may carry the old "Skip silence" text label (the
+# content-desc "Skip silence on/off" is not a text attribute).
+if e2e_dump | grep -q 'text="Skip silence"'; then
+    echo "FAIL: toggle still has a text label"; exit 1
+fi
+echo "toggle is icon-only (no text label)"
 
 # --- tap flips the persisted setting, playback continues -----------------
 press_play
@@ -473,6 +480,148 @@ adb_e logcat -d 2>/dev/null | grep -iE 'exoplayer|audiotrack|CCodec|movieplayer'
 e2e_screenshot on-leg-end || true
 [ -n "$ON_SKIP" ] || { echo "FAIL: ON leg did not skip the silence (max pos=${ON_MAX}s)"; exit 1; }
 echo "ON leg: silence skipped (max pos=${ON_MAX}s)"
+settle_paused || true
+
+
+# --- tuning sheet: long press, presets, persistence, gentle vs aggressive
+pref_tuning() { # -> "<kept> <shortest>" floats or "absent"
+    adb_e shell "run-as $PKG cat shared_prefs/settings.xml" 2>/dev/null \
+        | python3 -c '
+import re, sys
+xml = sys.stdin.read()
+k = re.search(r"name=\"skipSilenceKeptSeconds\" value=\"([0-9.]+)\"", xml)
+s = re.search(r"name=\"skipSilenceShortestSeconds\" value=\"([0-9.]+)\"", xml)
+print(f"{k.group(1)} {s.group(1)}" if k and s else "absent")'
+}
+long_press_skip() {
+    local n c i
+    for i in 1 2 3 4; do
+        n=$(skip_node) || n=""
+        if [ -n "$n" ]; then
+            c=$(echo "$n" | cut -d' ' -f1,2)
+            adb_e shell input swipe $c $c 900
+            sleep 1.5
+            e2e_text_on_screen "Shortest pause worth skipping" && return 0
+        fi
+        adb_e shell input tap $(($(scr_w) / 2)) $(($(scr_h) * 48 / 100))
+        sleep 1
+    done
+    return 1
+}
+dismiss_sheet() {
+    adb_e shell input keyevent 4
+    sleep 1.5
+    if e2e_text_on_screen "Shortest pause worth skipping"; then
+        # scrim tap (top of the screen, above the sheet)
+        adb_e shell input tap $(($(scr_w) / 2)) $(( $(scr_h) * 15 / 100 ))
+        sleep 1.5
+    fi
+    ! e2e_text_on_screen "Shortest pause worth skipping"
+}
+slider_drag_to_fraction() { # CONTENT_DESC FRACTION
+    local bounds x1 y1 x2 y2 y tx
+    bounds=$(e2e_dump | E2E_TARGET="$1" python3 -c '
+import os, re, sys
+xml = sys.stdin.read(); target = os.environ["E2E_TARGET"]
+for node in re.finditer(r"<node [^>]*>", xml):
+    tag = node.group(0)
+    dm = re.search(r"content-desc=\"([^\"]*)\"", tag)
+    if not dm or dm.group(1) != target: continue
+    bm = re.search(r"bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]\"", tag)
+    if bm: print(*bm.groups()); sys.exit(0)
+sys.exit(1)') || return 1
+    read -r x1 y1 x2 y2 <<< "$bounds"
+    y=$(( (y1 + y2) / 2 ))
+    tx=$(python3 -c "print(int($x1 + ($x2 - $x1) * $2))")
+    adb_e shell input swipe $(( (x1 + x2) / 2 )) $y $tx $y 500
+    sleep 1
+}
+
+settle_paused || { echo "FAIL: settle before tuning legs"; exit 1; }
+long_press_skip || { echo "FAIL: long press did not open the tuning sheet"; exit 1; }
+e2e_text_on_screen "Silence kept" || { echo "FAIL: sheet missing Silence kept slider"; exit 1; }
+e2e_text_on_screen "Gentle" && e2e_text_on_screen "Balanced" && e2e_text_on_screen "Aggressive" \
+    || { echo "FAIL: sheet missing preset chips"; exit 1; }
+e2e_screenshot 05-tuning-sheet
+# Preset tap sets and persists both values (Aggressive: 0.05 / 0.10).
+tap_exact "Aggressive" || { echo "FAIL: could not tap Aggressive preset"; exit 1; }
+sleep 1
+[ "$(pref_tuning)" = "0.05 0.1" ] || [ "$(pref_tuning)" = "0.05 0.10" ] \
+    || { echo "FAIL: aggressive preset not persisted (got $(pref_tuning))"; exit 1; }
+echo "aggressive preset persisted: $(pref_tuning)"
+# Dragging the shortest-pause slider off the preset shows Custom and
+# changes the persisted value.
+slider_drag_to_fraction "Shortest pause slider" 0.5 \
+    || { echo "FAIL: shortest pause slider not found"; exit 1; }
+[ "$(pref_tuning)" != "0.05 0.1" ] && [ "$(pref_tuning)" != "absent" ] \
+    || { echo "FAIL: slider drag did not change persisted tuning (got $(pref_tuning))"; exit 1; }
+e2e_text_on_screen "Custom" || { echo "FAIL: sheet does not show Custom after slider move"; exit 1; }
+echo "slider drag persisted custom tuning: $(pref_tuning)"
+# Back to Aggressive for the restart + functional legs.
+tap_exact "Aggressive" || { echo "FAIL: could not re-tap Aggressive"; exit 1; }
+sleep 1
+dismiss_sheet || { echo "FAIL: tuning sheet did not dismiss"; exit 1; }
+settle_paused || { echo "FAIL: settle after tuning sheet"; exit 1; }
+
+# --- changed tuning persists across an app restart -----------------------
+adb_e shell am force-stop "$PKG"
+sleep 1
+e2e_launch "$PKG"
+e2e_wait_text "Movie Player" 20
+tap_exact "$FILE" || { echo "FAIL: could not reopen video after restart"; exit 1; }
+sleep 3
+settle_paused || { echo "FAIL: settle after restart"; exit 1; }
+[ "$(pref_tuning)" = "0.05 0.1" ] || [ "$(pref_tuning)" = "0.05 0.10" ] \
+    || { echo "FAIL: tuning did not survive restart (got $(pref_tuning))"; exit 1; }
+long_press_skip || { echo "FAIL: sheet did not reopen after restart"; exit 1; }
+e2e_text_on_screen "0.10s" || { echo "FAIL: sheet readout does not show persisted 0.10s after restart"; exit 1; }
+e2e_screenshot 06-tuning-sheet-after-restart
+dismiss_sheet || { echo "FAIL: sheet did not dismiss after restart"; exit 1; }
+settle_paused || { echo "FAIL: settle after restart sheet"; exit 1; }
+echo "tuning persisted across restart: $(pref_tuning)"
+
+# --- aggressive skips more of the silence than gentle --------------------
+measure_cross_s() { # -> wall seconds (float) from silence start to past its end
+    local start now sp pos i
+    seek_to_silence || return 1
+    press_play
+    start=$(date +%s.%N)
+    for i in $(seq 1 60); do
+        sp=$(session_pos || true)
+        [ -n "$sp" ] || { sleep 0.2; continue; }
+        pos=${sp%% *}
+        if [ "$pos" -ge 132500 ]; then
+            now=$(date +%s.%N)
+            python3 -c "print(f'{$now - $start:.2f}')"
+            settle_paused || true
+            return 0
+        fi
+        sleep 0.2
+    done
+    return 1
+}
+# Aggressive is already selected (0.05s kept).
+AGG=$(measure_cross_s) || { echo "FAIL: aggressive leg never crossed the silence"; exit 1; }
+echo "aggressive: crossed the 12s silence ${AGG}s after its start"
+long_press_skip || { echo "FAIL: sheet did not open for gentle leg"; exit 1; }
+tap_exact "Gentle" || { echo "FAIL: could not tap Gentle preset"; exit 1; }
+sleep 1
+dismiss_sheet || { echo "FAIL: sheet did not dismiss for gentle leg"; exit 1; }
+settle_paused || { echo "FAIL: settle before gentle leg"; exit 1; }
+GEN=$(measure_cross_s) || { echo "FAIL: gentle leg never crossed the silence"; exit 1; }
+echo "gentle: crossed the 12s silence ${GEN}s after its start"
+python3 -c "
+import sys
+gen, agg = float('$GEN'), float('$AGG')
+print(f'gentle {gen}s vs aggressive {agg}s: gentle kept {gen - agg:.2f}s more')
+sys.exit(0 if gen - agg >= 0.5 else 1)" \
+    || { echo "FAIL: aggressive did not skip more than gentle (gentle ${GEN}s, aggressive ${AGG}s)"; exit 1; }
+# Leave the tuning on Aggressive (the more useful default state for
+# the folded legs below, which only assert the toggle itself).
+long_press_skip || { echo "FAIL: sheet did not open to restore aggressive"; exit 1; }
+tap_exact "Aggressive" || true
+sleep 1
+dismiss_sheet || true
 settle_paused || true
 
 # --- folded / unfolded ----------------------------------------------------

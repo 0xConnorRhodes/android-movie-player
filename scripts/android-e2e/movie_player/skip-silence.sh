@@ -596,10 +596,22 @@ stable_session_pos() { # session position read twice until it stops
     done
     echo "$a"
 }
-seek_to_120_paused() { # paused seek to 115..125s, verified against a
-    # stable media session position
+restart_item_fresh() { # force-stop, drop the saved position, reopen
+    # at 0: after the restart leg the item resumes near the end and
+    # runs into the STOPPED state, where seek stepping misbehaves
+    adb_e shell am force-stop "$PKG"
+    adb_e shell "run-as $PKG rm -f shared_prefs/movie_positions.xml" || true
+    sleep 1
+    e2e_launch "$PKG"
+    e2e_wait_text "Movie Player" 20
+    tap_exact "$FILE" || return 1
+    sleep 3
+    settle_paused
+}
+seek_to_120_paused() { # fresh item, then paused seek into the window
+    # before the silence, verified against a stable session position
     local sp pos i
-    settle_paused || return 1
+    restart_item_fresh || return 1
     for i in $(seq 1 14); do
         sp=$(stable_session_pos || true); pos=${sp%% *}
         [ -n "$pos" ] && [ "$pos" -le 6000 ] && break

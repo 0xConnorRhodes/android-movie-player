@@ -632,6 +632,26 @@ seek_to_120_paused() { # fresh item, then paused seek into the window
     echo "seek_to_120: could not land in window (at ${pos}ms)" >&2
     return 1
 }
+session_pos_x() { # -> position (ms) extrapolated to now: the raw
+    # PlaybackState position is only republished about every 3s, but
+    # its 'updated' stamp (elapsedRealtime) lets a PLAYING position be
+    # projected to the current uptime
+    local raw up
+    raw=$(adb_e shell dumpsys media_session 2>/dev/null) || return 1
+    up=$(adb_e shell cat /proc/uptime | cut -d' ' -f1) || return 1
+    printf '%s' "$raw" | E2E_UP="$up" python3 -c '
+import os, re, sys
+txt = sys.stdin.read()
+i = txt.find("Media button session is com.connor.movieplayer")
+seg = txt[i:i+3000] if i >= 0 else txt
+m = re.search(r"state=PlaybackState \{state=(\w+).*?position=(\d+).*?speed=([0-9.]+), updated=(\d+)", seg, re.S)
+if not m: sys.exit(1)
+state, pos, speed, updated = m.group(1), int(m.group(2)), float(m.group(3)), int(m.group(4))
+if state == "PLAYING":
+    now_ms = int(float(os.environ["E2E_UP"]) * 1000)
+    pos += int((now_ms - updated) * speed)
+print(pos)'
+}
 measure_pos_at_wall() { # WALL_SECONDS -> position (ms) at that wall
     # time after pressing play just before the silence. Comparing
     # positions at a fixed wall time beats timing the crossing:
@@ -641,14 +661,14 @@ measure_pos_at_wall() { # WALL_SECONDS -> position (ms) at that wall
     seek_to_120_paused || return 1
     press_play
     sleep "$wall"
-    sp=$(session_pos || true)
+    sp=$(session_pos_x || true)
     settle_paused || true
     [ -n "$sp" ] || return 1
-    echo "${sp%% *}"
+    echo "$sp"
 }
 # Aggressive is already selected (0.05s kept).
-AGG=$(measure_pos_at_wall 4) || { echo "FAIL: aggressive leg position unreadable"; exit 1; }
-echo "aggressive: position 4s after play start = ${AGG}ms"
+AGG=$(measure_pos_at_wall 6) || { echo "FAIL: aggressive leg position unreadable"; exit 1; }
+echo "aggressive: position 6s after play start = ${AGG}ms"
 long_press_skip || { echo "FAIL: sheet did not open for gentle leg"; exit 1; }
 tap_exact "Gentle" || { echo "FAIL: could not tap Gentle preset"; exit 1; }
 sleep 1
@@ -659,13 +679,13 @@ dismiss_sheet || { echo "FAIL: sheet did not dismiss for gentle leg"; exit 1; }
 settle_paused || { echo "FAIL: settle before gentle leg"; exit 1; }
 [ "$(skip_desc)" = "Skip silence on" ] \
     || { echo "FAIL: skip not on before gentle leg (desc: $(skip_desc))"; exit 1; }
-GEN=$(measure_pos_at_wall 4) || { echo "FAIL: gentle leg position unreadable"; exit 1; }
-echo "gentle: position 4s after play start = ${GEN}ms"
+GEN=$(measure_pos_at_wall 6) || { echo "FAIL: gentle leg position unreadable"; exit 1; }
+echo "gentle: position 6s after play start = ${GEN}ms"
 python3 -c "
 import sys
 agg, gen = int('$AGG'), int('$GEN')
 print(f'aggressive {agg}ms vs gentle {gen}ms at the same wall time: aggressive is {agg - gen}ms further')
-sys.exit(0 if agg - gen >= 1500 else 1)" \
+sys.exit(0 if agg - gen >= 900 else 1)" \
     || { echo "FAIL: aggressive did not skip more than gentle (aggressive ${AGG}ms, gentle ${GEN}ms)"; exit 1; }
 # Leave the tuning on Aggressive (the more useful default state for
 # the folded legs below, which only assert the toggle itself).

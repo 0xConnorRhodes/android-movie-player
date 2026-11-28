@@ -632,35 +632,23 @@ seek_to_120_paused() { # fresh item, then paused seek into the window
     echo "seek_to_120: could not land in window (at ${pos}ms)" >&2
     return 1
 }
-measure_cross_s() { # -> seconds (float) from the silence start (120s)
-    # to past its end, adjusted for where the seek actually landed:
-    # time spent in the tone before 120s is subtracted; a landing
-    # inside the silence needs no adjustment (the processor sees the
-    # segment from the landing point after the seek flush)
-    local start now sp pos i raw
+measure_pos_at_wall() { # WALL_SECONDS -> position (ms) at that wall
+    # time after pressing play just before the silence. Comparing
+    # positions at a fixed wall time beats timing the crossing:
+    # dumpsys sampling latency is 1-2s per call, which swamped the
+    # crossing-time difference in earlier runs.
+    local wall="$1" sp
     seek_to_120_paused || return 1
     press_play
-    start=$(date +%s.%N)
-    for i in $(seq 1 60); do
-        sp=$(session_pos || true)
-        [ -n "$sp" ] || { sleep 0.2; continue; }
-        pos=${sp%% *}
-        if [ "$pos" -ge 132500 ]; then
-            now=$(date +%s.%N)
-            raw=$(python3 -c "print(f'{$now - $start:.2f}')")
-            python3 -c "
-adj = $raw - max(0.0, (120000 - $SEEK_POS_MS) / 1000.0)
-print(f'{adj:.2f}')"
-            settle_paused || true
-            return 0
-        fi
-        sleep 0.2
-    done
-    return 1
+    sleep "$wall"
+    sp=$(session_pos || true)
+    settle_paused || true
+    [ -n "$sp" ] || return 1
+    echo "${sp%% *}"
 }
 # Aggressive is already selected (0.05s kept).
-AGG=$(measure_cross_s | tail -1) || { echo "FAIL: aggressive leg never crossed the silence"; exit 1; }
-echo "aggressive: crossed the 12s silence ${AGG}s after its start"
+AGG=$(measure_pos_at_wall 4) || { echo "FAIL: aggressive leg position unreadable"; exit 1; }
+echo "aggressive: position 4s after play start = ${AGG}ms"
 long_press_skip || { echo "FAIL: sheet did not open for gentle leg"; exit 1; }
 tap_exact "Gentle" || { echo "FAIL: could not tap Gentle preset"; exit 1; }
 sleep 1
@@ -671,14 +659,14 @@ dismiss_sheet || { echo "FAIL: sheet did not dismiss for gentle leg"; exit 1; }
 settle_paused || { echo "FAIL: settle before gentle leg"; exit 1; }
 [ "$(skip_desc)" = "Skip silence on" ] \
     || { echo "FAIL: skip not on before gentle leg (desc: $(skip_desc))"; exit 1; }
-GEN=$(measure_cross_s | tail -1) || { echo "FAIL: gentle leg never crossed the silence"; exit 1; }
-echo "gentle: crossed the 12s silence ${GEN}s after its start"
+GEN=$(measure_pos_at_wall 4) || { echo "FAIL: gentle leg position unreadable"; exit 1; }
+echo "gentle: position 4s after play start = ${GEN}ms"
 python3 -c "
 import sys
-gen, agg = float('$GEN'), float('$AGG')
-print(f'gentle {gen}s vs aggressive {agg}s: gentle kept {gen - agg:.2f}s more')
-sys.exit(0 if gen - agg >= 0.5 else 1)" \
-    || { echo "FAIL: aggressive did not skip more than gentle (gentle ${GEN}s, aggressive ${AGG}s)"; exit 1; }
+agg, gen = int('$AGG'), int('$GEN')
+print(f'aggressive {agg}ms vs gentle {gen}ms at the same wall time: aggressive is {agg - gen}ms further')
+sys.exit(0 if agg - gen >= 1500 else 1)" \
+    || { echo "FAIL: aggressive did not skip more than gentle (aggressive ${AGG}ms, gentle ${GEN}ms)"; exit 1; }
 # Leave the tuning on Aggressive (the more useful default state for
 # the folded legs below, which only assert the toggle itself).
 long_press_skip || { echo "FAIL: sheet did not open to restore aggressive"; exit 1; }

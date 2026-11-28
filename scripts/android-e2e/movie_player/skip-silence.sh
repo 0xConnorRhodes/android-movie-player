@@ -581,21 +581,35 @@ settle_paused || { echo "FAIL: settle after restart sheet"; exit 1; }
 echo "tuning persisted across restart: $(pref_tuning)"
 
 # --- aggressive skips more of the silence than gentle --------------------
-seek_to_120_paused() { # paused seek to 115..125s, verified against the
-    # media session position (ms precision; the OSD text lags seeks and
-    # let the 30s steps overshoot the window in earlier runs)
+stable_session_pos() { # session position read twice until it stops
+    # moving: a single dumpsys read can lag a seek by one step, which
+    # made the 30s stepping overshoot the window in earlier runs
+    local a b i
+    a=$(session_pos || true)
+    for i in 1 2 3 4; do
+        sleep 1
+        b=$(session_pos || true)
+        if [ -n "$a" ] && [ -n "$b" ] && [ "${a%% *}" = "${b%% *}" ]; then
+            echo "$b"; return 0
+        fi
+        a="$b"
+    done
+    echo "$a"
+}
+seek_to_120_paused() { # paused seek to 115..125s, verified against a
+    # stable media session position
     local sp pos i
     settle_paused || return 1
     for i in $(seq 1 14); do
-        sp=$(session_pos || true); pos=${sp%% *}
+        sp=$(stable_session_pos || true); pos=${sp%% *}
         [ -n "$pos" ] && [ "$pos" -le 6000 ] && break
         tap_seek "Back 30s" || return 1; sleep 1.5
     done
-    sp=$(session_pos || true); pos=${sp%% *}
+    sp=$(stable_session_pos || true); pos=${sp%% *}
     [ -n "$pos" ] && [ "$pos" -le 6000 ] || { echo "seek_to_120: rewind stuck at ${pos}ms" >&2; return 1; }
     for i in $(seq 1 8); do
-        sp=$(session_pos || true); pos=${sp%% *}
-        [ -n "$pos" ] || { sleep 1; continue; }
+        sp=$(stable_session_pos || true); pos=${sp%% *}
+        [ -n "$pos" ] || continue
         if [ "$pos" -ge 115000 ] && [ "$pos" -le 125000 ]; then
             echo "seek_to_120: at $((pos / 1000))s" >&2; return 0
         fi

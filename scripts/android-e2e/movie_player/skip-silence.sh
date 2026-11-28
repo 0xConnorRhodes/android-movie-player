@@ -581,11 +581,29 @@ settle_paused || { echo "FAIL: settle after restart sheet"; exit 1; }
 echo "tuning persisted across restart: $(pref_tuning)"
 
 # --- aggressive skips more of the silence than gentle --------------------
-seek_to_120_paused() { # seek_to_silence with one retry (its rewind can
-    # read a stale position right after an app restart)
-    seek_to_silence >&2 && return 0
-    settle_paused || true
-    seek_to_silence >&2
+seek_to_120_paused() { # paused seek to 115..125s, verified against the
+    # media session position (ms precision; the OSD text lags seeks and
+    # let the 30s steps overshoot the window in earlier runs)
+    local sp pos i
+    settle_paused || return 1
+    for i in $(seq 1 14); do
+        sp=$(session_pos || true); pos=${sp%% *}
+        [ -n "$pos" ] && [ "$pos" -le 6000 ] && break
+        tap_seek "Back 30s" || return 1; sleep 1.5
+    done
+    sp=$(session_pos || true); pos=${sp%% *}
+    [ -n "$pos" ] && [ "$pos" -le 6000 ] || { echo "seek_to_120: rewind stuck at ${pos}ms" >&2; return 1; }
+    for i in $(seq 1 8); do
+        sp=$(session_pos || true); pos=${sp%% *}
+        [ -n "$pos" ] || { sleep 1; continue; }
+        if [ "$pos" -ge 115000 ] && [ "$pos" -le 125000 ]; then
+            echo "seek_to_120: at $((pos / 1000))s" >&2; return 0
+        fi
+        [ "$pos" -gt 125000 ] && { echo "seek_to_120: overshot to $((pos / 1000))s" >&2; return 1; }
+        tap_seek "Forward 30s" || return 1; sleep 1.5
+    done
+    echo "seek_to_120: could not land in window (at ${pos}ms)" >&2
+    return 1
 }
 measure_cross_s() { # -> wall seconds (float) from silence start to past its end
     local start now sp pos i

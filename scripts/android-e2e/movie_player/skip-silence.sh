@@ -152,7 +152,7 @@ tap_until_pref() { # EXPECTED_BOOL [ROUNDS] — tap the toggle and
             echo "tap_until_pref round $i: node [$n] tap $c"
             # A short swipe at one point registers as a press more
             # reliably than input tap on a loaded emulator.
-            adb_e shell input swipe $c $c 100
+            adb_e shell input swipe $c $c 250
         fi
         wait_pref_n "$want" 5 && return 0
     done
@@ -581,9 +581,28 @@ settle_paused || { echo "FAIL: settle after restart sheet"; exit 1; }
 echo "tuning persisted across restart: $(pref_tuning)"
 
 # --- aggressive skips more of the silence than gentle --------------------
+seek_to_120_paused() { # deterministic: from 0, 30s steps land on 120
+    local sp pos try tap
+    settle_paused || return 1
+    for try in 1 2; do
+        rewind_to_start || return 1
+        for tap in 1 2 3 4 5; do
+            sp=$(session_pos || true); pos=${sp%% *}
+            [ -n "$pos" ] && [ "$pos" -ge 115000 ] && break
+            tap_fwd30; sleep 1.5
+        done
+        sp=$(session_pos || true); pos=${sp%% *}
+        if [ -n "$pos" ] && [ "$pos" -ge 115000 ] && [ "$pos" -le 125000 ]; then
+            echo "seek_to_120_paused: at $((pos / 1000))s" >&2
+            return 0
+        fi
+        echo "seek_to_120_paused: attempt $try landed at ${pos}ms, retrying" >&2
+    done
+    return 1
+}
 measure_cross_s() { # -> wall seconds (float) from silence start to past its end
     local start now sp pos i
-    seek_to_silence >&2 || return 1
+    seek_to_120_paused || return 1
     press_play
     start=$(date +%s.%N)
     for i in $(seq 1 60); do

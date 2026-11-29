@@ -112,6 +112,10 @@ for node in re.finditer(r"<node [^>]*>", xml):
 wait_title() {
     local name="$1" t="${2:-30}" i
     for i in $(seq 1 "$t"); do
+        # First entry into the immersive player pops the system's
+        # full-screen cling ("Viewing full screen" / "Got it"), which
+        # covers the whole UI until dismissed.
+        if e2e_text_on_screen "Got it"; then e2e_tap_text "Got it" || true; sleep 1; fi
         if e2e_text_on_screen "$name"; then return 0; fi
         show_controls
     done

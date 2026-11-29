@@ -269,10 +269,16 @@ e2e_screenshot 05-folder-list-unfolded
 e2e_assert_status_bar_legible "$E2E_OUT/05-folder-list-unfolded.png" "folder list unfolded" || true
 tap_exact "01-first.mp4"
 wait_latest "01-first.mp4" 20
-show_controls
-[ "$(autoplay_desc)" = "Autoplay on" ] || { echo "FAIL: autoplay state lost in unfolded posture: $(autoplay_desc)" >&2; exit 1; }
+# Advance first, state check second: the state check's OSD toggling
+# can take longer than a whole 8s fixture video under load, and the
+# chain does not wait for it (an earlier run sailed 01 -> 02 -> 03
+# during the check and then failed wait_latest on 02).
 wait_latest "02-second.mp4" 30
-wait_title "02-second.mp4" 10
+[ "$(autoplay_desc)" = "Autoplay on" ] || { echo "FAIL: autoplay state lost in unfolded posture: $(autoplay_desc)" >&2; exit 1; }
+# Whichever of 02/03 is current by now, the title bar must name it.
+show_controls
+{ e2e_text_on_screen "02-second.mp4" || e2e_text_on_screen "03-third.mp4"; } \
+    || { echo "FAIL: unfolded player title names neither 02 nor 03" >&2; exit 1; }
 e2e_screenshot 06-advanced-unfolded
 
 adb_e shell wm size reset

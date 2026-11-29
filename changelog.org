@@ -1,3 +1,38 @@
+* Autoplay next video in folder: toolbar toggle (v123)
+<2026-11-29 Sun>
+
+v123. The playback toolbar gains an autoplay toggle, an icon-only
+pill next to the skip silence toggle (skip-next icon, same pill
+styling) in both the narrow transport row and the wide chrome row.
+Off on cold start; the state is session-only and never persisted,
+so a fresh launch always starts with autoplay off. Tapping it
+turns autoplay on, and it then stays on across videos until
+tapped off again.
+
+With autoplay on, when a video plays to its natural end the next
+video in the same folder starts, in the folder's displayed order
+(alphanumeric, top to bottom): the video immediately after the
+one that just ended. Playback never crosses into another folder
+and does not wrap: when the last video in the folder ends,
+playback stops. The next video opens through the same play path
+as tapping it in the folder, so resume position, speed, recents,
+and the title bar all behave as usual (the title bar now follows
+the currently playing item, so it names the new video after an
+autoplay advance). Only a natural end advances; backing out,
+pausing, or stopping does not. The folder is resolved from the
+finished video's own document id at end time, so autoplay works
+no matter which tab playback started from. For a video, only
+videos count as the next item (an audio file sorted between two
+videos is skipped).
+
+New e2e scenario autoplay-next covers it with three 8-second
+fixture videos in one folder plus one in a second folder: off
+stops at the end; on chains first to second to third and the
+toggle is still on after an advance; the last video ends and
+nothing else starts (no wrap, no cross-folder); and the unfolded
+posture shows the toggle on in the wide chrome row and advances
+the same way. Selection logic is unit-tested in AutoplayNextTest.
+
 * Skip silence tuning: icon-only toggle, long-press sheet, real parameters
 <2026-11-28 Sat>
 

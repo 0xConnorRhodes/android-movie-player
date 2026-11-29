@@ -10,7 +10,7 @@
 #   * folded + unfolded legs, screenshots in both postures; status bar
 #     legibility asserted on the folder-list screenshots (the player is
 #     immersive and hides the bars by design)
-# Fixture: assets/e2e-short.mp4 (4s) pushed under three names into
+# Fixture: assets/e2e-short.mp4 (8s) pushed under three names into
 # autoplay_show/, plus one file in autoplay_other/.
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 
@@ -108,15 +108,19 @@ for node in re.finditer(r"<node [^>]*>", xml):
 }
 
 # wait_title NAME [TIMEOUT_S] — poll the player top bar for NAME, tapping
-# the video to surface the (auto-hiding) controls between polls.
+# the video to surface the (auto-hiding) controls between polls. One
+# dump per iteration: the fixture videos are 8s, and a slow poll loop
+# (several dumps per pass) can miss a whole video and land two
+# advances later.
 wait_title() {
-    local name="$1" t="${2:-30}" i
+    local name="$1" t="${2:-30}" i xml
     for i in $(seq 1 "$t"); do
+        xml=$(e2e_dump || true)
+        if printf '%s' "$xml" | grep -qF "\"$name\""; then return 0; fi
         # First entry into the immersive player pops the system's
         # full-screen cling ("Viewing full screen" / "Got it"), which
         # covers the whole UI until dismissed.
-        if e2e_text_on_screen "Got it"; then e2e_tap_text "Got it" || true; sleep 1; fi
-        if e2e_text_on_screen "$name"; then return 0; fi
+        if printf '%s' "$xml" | grep -qF '"Got it"'; then e2e_tap_text "Got it" || true; sleep 1; continue; fi
         show_controls
     done
     echo "FAIL: title never became: $name" >&2

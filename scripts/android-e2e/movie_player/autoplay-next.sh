@@ -24,8 +24,11 @@ adb_e shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS >/dev/null 2>&
 adb_e shell wm size reset >/dev/null 2>&1 || true
 adb_e shell wm density reset >/dev/null 2>&1 || true
 
-scr_w() { adb_e shell wm size | grep -oE '[0-9]+x[0-9]+' | head -1 | cut -dx -f1; }
-scr_h() { adb_e shell wm size | grep -oE '[0-9]+x[0-9]+' | head -1 | cut -dx -f2; }
+# tail -1: with an override size set (unfolded leg) `wm size` prints the
+# physical size first and the override second; the override is the
+# active display. head -1 tapped the wrong place in the unfolded leg.
+scr_w() { adb_e shell wm size | grep -oE '[0-9]+x[0-9]+' | tail -1 | cut -dx -f1; }
+scr_h() { adb_e shell wm size | grep -oE '[0-9]+x[0-9]+' | tail -1 | cut -dx -f2; }
 
 node_exact() { # EXACT_TEXT_OR_DESC — prints "x y"
     e2e_dump | E2E_TARGET="$1" python3 -c '

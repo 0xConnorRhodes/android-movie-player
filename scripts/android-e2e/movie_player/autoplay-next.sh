@@ -73,12 +73,16 @@ for node in re.finditer(r"<node [^>]*>", xml):
     sys.exit(0)
 '
 }
-autoplay_desc() { # retry: a single dump can come back empty under load
+autoplay_desc() { # retry: a single dump can come back empty under load.
+    # The toggle only exists while the OSD is up, so when it is absent
+    # tap the video to toggle the controls and look again (a bare
+    # show_controls before this could just as easily have hidden an
+    # already-visible OSD, which is how this check used to flake).
     local d i
-    for i in 1 2 3 4; do
+    for i in 1 2 3 4 5 6 7 8; do
         d=$(autoplay_node | awk '{print $3, $4}')
         [ -n "$d" ] && { printf '%s' "$d"; return 0; }
-        sleep 1
+        show_controls
     done
     printf '%s' "$d"
 }

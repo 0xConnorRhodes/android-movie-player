@@ -43,7 +43,17 @@ class PlayerConnection(
     val autoplayNext: StateFlow<Boolean> = _autoplayNext
 
     fun setAutoplayNext(on: Boolean) {
+        val wasOn = _autoplayNext.value
         _autoplayNext.value = on
+        // Toggling on while stopped in the ended state resumes the
+        // chain at once: play the next video after the ended one.
+        // advanceToNextInFolder re-checks the ended state after its
+        // folder listing, and does nothing when there is no next video
+        // (last in folder). Any other toggle only arms/disarms autoplay.
+        val ended = _controller.value?.playbackState == Player.STATE_ENDED
+        if (!AutoplayNext.shouldAdvanceOnToggle(wasOn, on, ended)) return
+        val endedUri = currentItemUri() ?: return
+        advanceToNextInFolder(endedUri)
     }
 
     private var pendingPlay: Pair<String, String>? = null

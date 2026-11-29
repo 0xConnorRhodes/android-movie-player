@@ -7,6 +7,9 @@
 #     folder's alphanumeric displayed order (01 -> 02 -> 03), the toggle
 #     stays on across the advance, and the last video in the folder
 #     simply stops (no wrap, no advance into another folder)
+#   * toggling ON while stopped in the ended state starts the next
+#     video at once and the chain continues from there; toggling ON
+#     while ended on the last video starts nothing
 #   * folded + unfolded legs, screenshots in both postures; status bar
 #     legibility asserted on the folder-list screenshots (the player is
 #     immersive and hides the bars by design)
@@ -168,6 +171,15 @@ for block in dump.split("package="):
     if m: print(m.group(1))
     break' | tr -d '\r'
 }
+wait_playing() { # [TIMEOUT_S]
+    local t="${1:-10}" i
+    for i in $(seq 1 "$t"); do
+        [ "$(sess_state)" = "PLAYING" ] && return 0
+        sleep 0.5
+    done
+    echo "FAIL: session never PLAYING (state: $(sess_state))" >&2
+    return 1
+}
 wait_not_playing() { # [TIMEOUT_S]
     local t="${1:-20}" i
     for i in $(seq 1 "$t"); do
@@ -226,21 +238,17 @@ wait_title "01-first.mp4" 10
 if e2e_text_on_screen "02-second.mp4"; then echo "FAIL: second video started with autoplay off" >&2; exit 1; fi
 e2e_screenshot 02-ended-autoplay-off
 
-# --- leg 2: toggle ON, chain 01 -> 02 -> 03 --------------------------------
+# --- leg 2: toggle ON while ended on 01 starts 02 at once, then 02 -> 03 ---
+# Still ended on 01 from leg 1, autoplay off. Toggling on must start
+# the next file immediately, without going back or replaying anything.
 tap_autoplay
-sleep 1
-[ "$(autoplay_desc)" = "Autoplay on" ] || { echo "FAIL: toggle did not turn autoplay on: $(autoplay_desc)" >&2; exit 1; }
-# Back to the folder and replay the first video from the top.
-tap_exact "Back"
-e2e_wait_text "01-first.mp4" 15
-tap_exact "01-first.mp4"
-wait_latest "01-first.mp4" 20
-wait_latest "02-second.mp4" 30
-# Toggle state survives the autoplay advance.
+wait_latest "02-second.mp4" 20 || { echo "FAIL: toggling on in the ended state did not start the next video" >&2; exit 1; }
+wait_playing 10 || { echo "FAIL: resumed video is not playing" >&2; exit 1; }
 wait_title "02-second.mp4" 10
 show_controls
-[ "$(autoplay_desc)" = "Autoplay on" ] || { echo "FAIL: autoplay turned itself off across an advance: $(autoplay_desc)" >&2; exit 1; }
-e2e_screenshot 03-advanced-to-second
+[ "$(autoplay_desc)" = "Autoplay on" ] || { echo "FAIL: autoplay not on after the ended-state resume: $(autoplay_desc)" >&2; exit 1; }
+e2e_screenshot 03-resumed-to-second
+# The resumed chain keeps autoplaying: 02 ends naturally and 03 starts.
 wait_latest "03-third.mp4" 30
 
 # --- leg 3: last video ends, playback stops, no wrap / no other folder -----
@@ -252,6 +260,29 @@ if e2e_text_on_screen "01-other.mp4"; then echo "FAIL: playback crossed into ano
 if e2e_text_on_screen "01-first.mp4"; then echo "FAIL: playback wrapped to the first video" >&2; exit 1; fi
 [ "$(autoplay_desc)" = "Autoplay on" ] || { echo "FAIL: autoplay not still on after the last video: $(autoplay_desc)" >&2; exit 1; }
 e2e_screenshot 04-ended-at-last
+
+# --- leg 4: toggle ON while ended on the LAST video starts nothing --------
+# Turn autoplay off (ended on 03), replay 03 with autoplay off so it
+# ends and stops again, then toggle on: there is no next file, so
+# nothing starts and the player stays ended on 03 (toggle still on).
+tap_autoplay
+sleep 1
+[ "$(autoplay_desc)" = "Autoplay off" ] || { echo "FAIL: toggle did not turn autoplay off: $(autoplay_desc)" >&2; exit 1; }
+tap_exact "Back"
+e2e_wait_text "03-third.mp4" 15
+tap_exact "03-third.mp4"
+wait_latest "03-third.mp4" 20
+wait_playing 10
+wait_not_playing 20
+sleep 2
+[ "$(latest_title)" = "03-third.mp4" ] || { echo "FAIL: something else started with autoplay off on the last video (latest: $(latest_title))" >&2; exit 1; }
+tap_autoplay
+sleep 3
+[ "$(autoplay_desc)" = "Autoplay on" ] || { echo "FAIL: toggle did not turn on at the end of the last video: $(autoplay_desc)" >&2; exit 1; }
+[ "$(latest_title)" = "03-third.mp4" ] || { echo "FAIL: toggling on at the end of the last video started something (latest: $(latest_title))" >&2; exit 1; }
+[ "$(sess_state)" != "PLAYING" ] || { echo "FAIL: playback started after toggling on at the end of the last video" >&2; exit 1; }
+wait_title "03-third.mp4" 10
+e2e_screenshot 04b-toggle-on-at-last-stays-ended
 
 # --- unfolded leg: wide chrome row carries the toggle, advance works ------
 adb_e shell wm size 2076x2152
@@ -288,4 +319,4 @@ e2e_screenshot 06-advanced-unfolded
 adb_e shell wm size reset
 adb_e shell wm density reset
 
-echo "OK: autoplay off stops at end; on chains 01->02->03 in-folder, stays on, stops at last; unfolded advance works"
+echo "OK: autoplay off stops at end; toggle-on while ended starts next and chains 01->02->03, stays on, stops at last; toggle-on at last starts nothing; unfolded advance works"

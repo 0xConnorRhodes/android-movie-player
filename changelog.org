@@ -1,3 +1,22 @@
+* Toggle pills match the text pills' height; toolbar-controls e2e (v124)
+<2026-11-29 Sun>
+
+v124. The skip silence and autoplay toggle pills in the playback
+toolbar now render at the same height as the speed and preamp
+pills next to them. The icon-only toggles were just their 6dp
+vertical padding plus the 18dp icon, while the text pills are
+driven by the text line height, so the toggles looked visibly
+shorter (and the gap grew with font scale). Both toggle
+composables now take an explicit height from the theme text line
+height plus the same padding, so all four pills match in the
+narrow transport row and the wide chrome row alike.
+
+Also adds the toolbar-controls e2e scenario: with both toggles
+on, it taps the preamp pill (panel opens, the slider changes the
+readout), the clip icon (trim overlay opens) and the PiP icon
+(enters picture-in-picture), and asserts the four pills render
+at the same height, in folded and unfolded postures.
+
 * Autoplay next video in folder: toolbar toggle (v123)
 <2026-11-29 Sun>
 

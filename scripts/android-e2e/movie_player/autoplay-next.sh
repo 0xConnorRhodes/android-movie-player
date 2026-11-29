@@ -129,6 +129,26 @@ wait_title() {
     return 1
 }
 
+# latest_title — most recent play() call, from the app's own recents
+# store (play() records the item synchronously, newest first). This is
+# a fast, UI-independent way to observe autoplay advances: uiautomator
+# dumps on a loaded emulator can take longer than a whole 8s fixture
+# video, so UI title polling alone can miss a video entirely.
+latest_title() {
+    adb_e shell "run-as $PKG cat shared_prefs/movie_recents.xml" 2>/dev/null \
+        | grep -oE '01-first\.mp4|02-second\.mp4|03-third\.mp4|01-other\.mp4' \
+        | head -1
+}
+wait_latest() { # NAME [TIMEOUT_S]
+    local name="$1" t="${2:-30}" i
+    for i in $(seq 1 "$t"); do
+        [ "$(latest_title)" = "$name" ] && return 0
+        sleep 0.5
+    done
+    echo "FAIL: latest played never became: $name (latest: $(latest_title))" >&2
+    return 1
+}
+
 # sess_state — PlaybackState name of the app's active media session.
 sess_state() {
     adb_e shell dumpsys media_session | python3 -c '
@@ -194,6 +214,7 @@ wait_title "01-first.mp4" 20
 wait_not_playing 20
 sleep 2
 # Still on the first video: nothing else started.
+[ "$(latest_title)" = "01-first.mp4" ] || { echo "FAIL: something else started with autoplay off (latest: $(latest_title))" >&2; exit 1; }
 wait_title "01-first.mp4" 10
 if e2e_text_on_screen "02-second.mp4"; then echo "FAIL: second video started with autoplay off" >&2; exit 1; fi
 e2e_screenshot 02-ended-autoplay-off
@@ -206,17 +227,19 @@ sleep 1
 tap_exact "Back"
 e2e_wait_text "01-first.mp4" 15
 tap_exact "01-first.mp4"
-wait_title "01-first.mp4" 20
-wait_title "02-second.mp4" 30
+wait_latest "01-first.mp4" 20
+wait_latest "02-second.mp4" 30
 # Toggle state survives the autoplay advance.
+wait_title "02-second.mp4" 10
 show_controls
 [ "$(autoplay_desc)" = "Autoplay on" ] || { echo "FAIL: autoplay turned itself off across an advance: $(autoplay_desc)" >&2; exit 1; }
 e2e_screenshot 03-advanced-to-second
-wait_title "03-third.mp4" 30
+wait_latest "03-third.mp4" 30
 
 # --- leg 3: last video ends, playback stops, no wrap / no other folder -----
 wait_not_playing 20
 sleep 2
+[ "$(latest_title)" = "03-third.mp4" ] || { echo "FAIL: playback moved past the last video (latest: $(latest_title))" >&2; exit 1; }
 wait_title "03-third.mp4" 10
 if e2e_text_on_screen "01-other.mp4"; then echo "FAIL: playback crossed into another folder" >&2; exit 1; fi
 if e2e_text_on_screen "01-first.mp4"; then echo "FAIL: playback wrapped to the first video" >&2; exit 1; fi
@@ -238,10 +261,11 @@ fi
 e2e_screenshot 05-folder-list-unfolded
 e2e_assert_status_bar_legible "$E2E_OUT/05-folder-list-unfolded.png" "folder list unfolded" || true
 tap_exact "01-first.mp4"
-wait_title "01-first.mp4" 20
+wait_latest "01-first.mp4" 20
 show_controls
 [ "$(autoplay_desc)" = "Autoplay on" ] || { echo "FAIL: autoplay state lost in unfolded posture: $(autoplay_desc)" >&2; exit 1; }
-wait_title "02-second.mp4" 30
+wait_latest "02-second.mp4" 30
+wait_title "02-second.mp4" 10
 e2e_screenshot 06-advanced-unfolded
 
 adb_e shell wm size reset

@@ -116,6 +116,8 @@ wait_title() {
         show_controls
     done
     echo "FAIL: title never became: $name" >&2
+    e2e_dump | grep -oE '(text|content-desc)="[^"]+"' | sort -u | head -40 >&2 || true
+    e2e_screenshot debug-title-fail || true
     return 1
 }
 

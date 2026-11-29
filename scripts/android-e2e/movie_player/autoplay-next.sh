@@ -271,8 +271,9 @@ sleep 1
 # Replay the ended video with the transport Play button (it seeks to
 # 0 in the ended state; a folder re-tap would resume at the saved
 # end position and end again at once).
-show_controls
-tap_exact "Play"
+# Tap Play with retries: show_controls toggles the OSD, so a single
+# blind tap can land while the controls are hidden.
+for i in 1 2 3 4 5 6; do tap_exact "Play" && break; show_controls; done
 wait_playing 10
 wait_not_playing 20
 sleep 2

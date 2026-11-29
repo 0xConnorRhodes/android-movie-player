@@ -69,6 +69,7 @@ import androidx.compose.material.icons.filled.Replay30
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Hearing
 import androidx.compose.material.icons.filled.HearingDisabled
+import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -159,6 +160,10 @@ fun PlayerScreen(
     val controller by connection.controller.collectAsState()
     val c = controller
     val uri = c?.currentMediaItem?.mediaId
+    // Live title from the current item, not the navigation argument:
+    // an autoplay advance changes the item under this same screen.
+    val displayTitle = c?.currentMediaItem?.mediaMetadata?.title
+        ?.toString()?.takeIf { it.isNotBlank() } ?: title
 
     var position by remember { mutableLongStateOf(0L) }
     var duration by remember { mutableLongStateOf(0L) }
@@ -210,6 +215,9 @@ fun PlayerScreen(
     // persisted in SettingsStore like the podcasts app's setting.
     val skipSilence by App.get().settings.skipSilence.collectAsState()
     var showSkipTuning by remember { mutableStateOf(false) }
+    // Autoplay next in folder: session state on PlayerConnection
+    // (off on cold start, not persisted).
+    val autoplayNext by connection.autoplayNext.collectAsState()
 
     var showHistory by remember { mutableStateOf(false) }
     var historyList by remember { mutableStateOf<List<Long>>(emptyList()) }
@@ -2150,7 +2158,7 @@ fun PlayerScreen(
                     )
                 }
                 Text(
-                    text = title,
+                    text = displayTitle,
                     color = Color.White,
                     style = MaterialTheme.typography.titleMedium,
                     maxLines = 1,
@@ -2455,6 +2463,44 @@ fun PlayerScreen(
                         )
                     }
                 }
+                // Autoplay toggle, icon only, same pill style as the
+                // skip silence toggle next to it. On: primary background.
+                // Off: the faint pill background. State is session-only
+                // on PlayerConnection, so it reads off on a cold start
+                // and stays as set across videos (autoplay advances
+                // included) until tapped again. Placed like the skip
+                // silence toggle: transport group on narrow screens,
+                // chrome group on wide ones.
+                val autoplayToggle: @Composable () -> Unit = {
+                    val on = autoplayNext
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(
+                                if (on) MaterialTheme.colorScheme.primary
+                                else Color(0x33FFFFFF)
+                            )
+                            .semantics {
+                                contentDescription =
+                                    if (on) "Autoplay on" else "Autoplay off"
+                                toggleableState = ToggleableState(on)
+                            }
+                            .combinedClickable(role = Role.Switch,
+                                onClick = {
+                                    controlsActivity++
+                                    connection.setAutoplayNext(!on)
+                                })
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            Icons.Filled.SkipNext,
+                            contentDescription = null,
+                            tint = if (on) MaterialTheme.colorScheme.onPrimary else Color.White,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
                 // Targets a ~30dp visual gap between the drawn track and the
                 // button glyphs: 14dp of slack below the track inside the
                 // 32dp seek hit box + 12dp icon inset + this padding.
@@ -2474,6 +2520,7 @@ fun PlayerScreen(
                             transportGroup()
                             fullScreenToggle()
                             skipSilenceToggle()
+                            autoplayToggle()
                         }
                     }
 
@@ -2535,6 +2582,7 @@ fun PlayerScreen(
                         if (osdSingleRow) {
                             fullScreenToggle()
                             skipSilenceToggle()
+                            autoplayToggle()
                         }
                         Row(
                             modifier = Modifier
@@ -2693,7 +2741,7 @@ fun PlayerScreen(
             TrimOverlay(
                 controller = c,
                 durationMs = duration,
-                title = title,
+                title = displayTitle,
                 srcUri = uri,
                 onDismiss = {
                     showTrim = false

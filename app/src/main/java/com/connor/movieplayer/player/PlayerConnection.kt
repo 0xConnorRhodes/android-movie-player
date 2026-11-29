@@ -25,6 +25,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class PlayerConnection(
     private val app: Context,
@@ -34,6 +35,16 @@ class PlayerConnection(
 ) {
     val controller: StateFlow<MediaController?> get() = _controller
     private val _controller = MutableStateFlow<MediaController?>(null)
+
+    // Autoplay next video in the folder. Session state only: off on
+    // cold start (a fresh PlayerConnection), never persisted, stays as
+    // the user left it across videos until toggled again.
+    private val _autoplayNext = MutableStateFlow(false)
+    val autoplayNext: StateFlow<Boolean> = _autoplayNext
+
+    fun setAutoplayNext(on: Boolean) {
+        _autoplayNext.value = on
+    }
 
     private var pendingPlay: Pair<String, String>? = null
     private var saveJob: Job? = null
@@ -75,9 +86,13 @@ class PlayerConnection(
                             }
                         }
                         if (playbackState == Player.STATE_ENDED) {
+                            // Only natural completion lands here: STATE_ENDED
+                            // is the player reaching the end on its own.
+                            // Backing out, pausing, or stop() never sets it.
                             currentItemUri()?.let {
                                 positions.clear(it)
                                 pushNow(finished = true)
+                                if (_autoplayNext.value) advanceToNextInFolder(it)
                             }
                         }
                         saveCurrent()
@@ -253,6 +268,27 @@ class PlayerConnection(
             } finally {
                 if (reconcilingUri == uri) reconcilingUri = null
             }
+        }
+    }
+
+    /**
+     * Autoplay advance after natural completion of [endedUri]: list its
+     * folder (IO) and play the next video the same way a tap in the
+     * folder would (play() handles resume, speed, recents, sync). No
+     * next video (last in folder, single-item folder, unresolvable
+     * folder) means playback simply stops. The guard re-checks that
+     * the player is still sitting ended on [endedUri], so a user who
+     * started something else while the listing ran is not overridden.
+     */
+    private fun advanceToNextInFolder(endedUri: String) {
+        scope.launch {
+            val next = withContext(Dispatchers.IO) {
+                runCatching { AutoplayNext.resolveNext(app, endedUri) }.getOrNull()
+            } ?: return@launch
+            val c = _controller.value ?: return@launch
+            if (c.currentMediaItem?.mediaId != endedUri) return@launch
+            if (c.playbackState != Player.STATE_ENDED) return@launch
+            play(next.uri, next.name)
         }
     }
 

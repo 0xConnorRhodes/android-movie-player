@@ -268,10 +268,11 @@ e2e_screenshot 04-ended-at-last
 tap_autoplay
 sleep 1
 [ "$(autoplay_desc)" = "Autoplay off" ] || { echo "FAIL: toggle did not turn autoplay off: $(autoplay_desc)" >&2; exit 1; }
-tap_exact "Back"
-e2e_wait_text "03-third.mp4" 15
-tap_exact "03-third.mp4"
-wait_latest "03-third.mp4" 20
+# Replay the ended video with the transport Play button (it seeks to
+# 0 in the ended state; a folder re-tap would resume at the saved
+# end position and end again at once).
+show_controls
+tap_exact "Play"
 wait_playing 10
 wait_not_playing 20
 sleep 2

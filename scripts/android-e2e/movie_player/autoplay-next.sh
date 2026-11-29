@@ -276,9 +276,13 @@ wait_latest "01-first.mp4" 20
 wait_latest "02-second.mp4" 30
 [ "$(autoplay_desc)" = "Autoplay on" ] || { echo "FAIL: autoplay state lost in unfolded posture: $(autoplay_desc)" >&2; exit 1; }
 # Whichever of 02/03 is current by now, the title bar must name it.
-show_controls
-{ e2e_text_on_screen "02-second.mp4" || e2e_text_on_screen "03-third.mp4"; } \
-    || { echo "FAIL: unfolded player title names neither 02 nor 03" >&2; exit 1; }
+# Toggle-and-retry: the state check may have left the OSD either way.
+title_found=0
+for i in 1 2 3 4 5 6; do
+    if e2e_text_on_screen "02-second.mp4" || e2e_text_on_screen "03-third.mp4"; then title_found=1; break; fi
+    show_controls
+done
+[ "$title_found" = "1" ] || { echo "FAIL: unfolded player title names neither 02 nor 03" >&2; exit 1; }
 e2e_screenshot 06-advanced-unfolded
 
 adb_e shell wm size reset

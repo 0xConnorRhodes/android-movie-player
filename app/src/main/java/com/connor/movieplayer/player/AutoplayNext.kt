@@ -17,6 +17,15 @@ import com.connor.movieplayer.data.FolderListing
  */
 object AutoplayNext {
 
+    /**
+     * Whether toggling autoplay should immediately advance: only the
+     * off-to-on transition while the player sits in the ended state
+     * (current video reached its natural end and stopped). Toggling on
+     * in any other state only arms autoplay; toggling off never advances.
+     */
+    fun shouldAdvanceOnToggle(wasOn: Boolean, isOn: Boolean, isEnded: Boolean): Boolean =
+        !wasOn && isOn && isEnded
+
     /** Next item after [currentUri] in [ordered], or null at the end / unknown. */
     fun nextMedia(ordered: List<BrowseItem.Media>, currentUri: String): BrowseItem.Media? {
         val i = ordered.indexOfFirst { it.uri == currentUri }

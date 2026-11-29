@@ -2,7 +2,9 @@ package com.connor.movieplayer.player
 
 import com.connor.movieplayer.data.BrowseItem
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AutoplayNextTest {
@@ -39,6 +41,23 @@ class AutoplayNextTest {
     fun `unknown current and empty folder have no next`() {
         assertNull(AutoplayNext.nextMedia(folder, "content://docs/other"))
         assertNull(AutoplayNext.nextMedia(emptyList(), folder[0].uri))
+    }
+
+    @Test
+    fun `toggling on in the ended state advances`() {
+        assertTrue(AutoplayNext.shouldAdvanceOnToggle(wasOn = false, isOn = true, isEnded = true))
+    }
+
+    @Test
+    fun `toggling on outside the ended state only arms autoplay`() {
+        assertFalse(AutoplayNext.shouldAdvanceOnToggle(wasOn = false, isOn = true, isEnded = false))
+    }
+
+    @Test
+    fun `toggling off or staying on in the ended state does not advance`() {
+        assertFalse(AutoplayNext.shouldAdvanceOnToggle(wasOn = true, isOn = false, isEnded = true))
+        assertFalse(AutoplayNext.shouldAdvanceOnToggle(wasOn = true, isOn = true, isEnded = true))
+        assertFalse(AutoplayNext.shouldAdvanceOnToggle(wasOn = false, isOn = false, isEnded = true))
     }
 
     @Test

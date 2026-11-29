@@ -2431,6 +2431,15 @@ fun PlayerScreen(
                 // chrome group on wide ones.
                 val skipSilenceToggle: @Composable () -> Unit = {
                     val on = skipSilence
+                    // Match the speed/preamp pill height: their text
+                    // line height plus the same 6.dp vertical padding
+                    // top and bottom. An icon-only pill with just the
+                    // padding renders shorter than the text pills, and
+                    // the gap grows with the user's font scale, so the
+                    // height is derived from the text style, not fixed.
+                    val pillHeight = with(LocalDensity.current) {
+                        MaterialTheme.typography.bodyLarge.lineHeight.toDp()
+                    } + 12.dp
                     Row(
                         modifier = Modifier
                             .clip(RoundedCornerShape(50))
@@ -2452,6 +2461,7 @@ fun PlayerScreen(
                                     controlsActivity++
                                     showSkipTuning = true
                                 })
+                            .height(pillHeight)
                             .padding(horizontal = 12.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -2473,6 +2483,11 @@ fun PlayerScreen(
                 // chrome group on wide ones.
                 val autoplayToggle: @Composable () -> Unit = {
                     val on = autoplayNext
+                    // Same pill height as the skip silence toggle:
+                    // the speed/preamp text line height + padding.
+                    val pillHeight = with(LocalDensity.current) {
+                        MaterialTheme.typography.bodyLarge.lineHeight.toDp()
+                    } + 12.dp
                     Row(
                         modifier = Modifier
                             .clip(RoundedCornerShape(50))
@@ -2490,6 +2505,7 @@ fun PlayerScreen(
                                     controlsActivity++
                                     connection.setAutoplayNext(!on)
                                 })
+                            .height(pillHeight)
                             .padding(horizontal = 12.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {

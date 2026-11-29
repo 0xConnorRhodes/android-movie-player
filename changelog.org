@@ -1,3 +1,28 @@
+* Toggling autoplay on in the ended state starts the next video (v125)
+<2026-11-29 Sun>
+
+v125. Follow-up to the v123 autoplay toggle. If a video has played
+to its natural end and playback has stopped in the ended state
+with autoplay off, toggling autoplay on now starts the next video
+in the folder at once, resolved and opened exactly like a v123
+auto-advance (same folder order, same play path). Autoplay stays
+on, so when the resumed video ends naturally it advances again.
+Toggling on in any other state (playing, paused or stopped
+mid-video) only arms autoplay, as before. Toggling on while ended
+on the last video in the folder starts nothing: the player stays
+ended and the toggle still turns on. Toggling off never interrupts
+playback.
+
+The decision is AutoplayNext.shouldAdvanceOnToggle (off-to-on
+transition plus ended state), unit-tested in AutoplayNextTest;
+PlayerConnection.setAutoplayNext feeds it the controller's
+STATE_ENDED and reuses advanceToNextInFolder, which re-checks the
+ended state after its folder listing. The autoplay-next e2e now
+covers it: off stops at the end of 01; toggling on there starts 02
+immediately and 02 ending advances to 03; replaying 03 with
+autoplay off, letting it end, and toggling on starts nothing.
+Folded and unfolded postures.
+
 * Toggle pills match the text pills' height; toolbar-controls e2e (v124)
 <2026-11-29 Sun>
 

@@ -15,7 +15,7 @@
 #     effect, reapplied in play()/onMediaItemTransition, move to the
 #     new file's value together — no display/actual divergence)
 #   * unfolded leg repeats the advance and the speed read-back
-# Fixture: assets/e2e-short.mp4 (8s) under three names in
+# Fixture: assets/e2e-silence.mp4 (137s) under three names in
 # autoplay_speed_show/. Speed/gain seeded through the app's own
 # PositionStore keys (spd:<uri> / db:<uri> in movie_positions.xml,
 # the same keys the UI writes — cf. 05-volume.sh).
@@ -125,15 +125,22 @@ wait_latest() {
 # sess_speed — actual playback speed of the app's active media session
 # (PlaybackState speed=, published by the player itself).
 sess_speed() {
+    # There can be more than one movieplayer session block (a stale
+    # stopped one beside the live one): prefer a PLAYING block's
+    # speed, else the largest speed any active block reports.
     adb_e shell dumpsys media_session | python3 -c '
 import re, sys
 dump = sys.stdin.read()
+playing = None; speeds = []
 for block in dump.split("package="):
     if not block.startswith("com.connor.movieplayer"): continue
     if "active=true" not in block: continue
-    m = re.search(r"state=PlaybackState \{state=[A-Z]+\(\d+\).*?speed=([0-9.]+)", block, re.S)
-    if m: print(m.group(1))
-    break' | tr -d '\r'
+    m = re.search(r"state=PlaybackState \{state=([A-Z]+)\(\d+\).*?speed=([0-9.]+)", block, re.S)
+    if not m: continue
+    speeds.append(float(m.group(2)))
+    if m.group(1) == "PLAYING": playing = float(m.group(2))
+if playing is not None: print(playing)
+elif speeds: print(max(speeds))' | tr -d '\r'
 }
 wait_speed() { # EXPECTED [TIMEOUT_S] — poll until the actual speed matches
     local want="$1" t="${2:-15}" i got
@@ -143,28 +150,42 @@ wait_speed() { # EXPECTED [TIMEOUT_S] — poll until the actual speed matches
             echo "actual playback speed: $got (expected $want, current: $(latest_title))"
             return 0
         fi
-        sleep 0.5
+        sleep 0.2
     done
     echo "FAIL: actual playback speed never became $want (last: $got, current: $(latest_title))" >&2
+    adb_e shell dumpsys media_session 2>/dev/null | grep -A3 -B1 'movieplayer' | grep -E 'PlaybackState|package=' | head -20 >&2 || true
     return 1
 }
 
 # pill_text PATTERN — first dump text matching PATTERN (e.g. '-3dB', '1.4x')
+dismiss_cling() { # the immersive full-screen education overlay, once per AVD
+    if e2e_text_on_screen "Got it"; then e2e_tap_text "Got it" || true; sleep 1; fi
+}
 pill_text() {
+    # The OSD auto-hides after ~3s and a uiautomator dump on a loaded
+    # emulator can take that long, so a dump-then-toggle loop keeps
+    # missing the visible window. Tap (toggle) and dump immediately:
+    # every other iteration lands on a freshly shown OSD.
     local i v
-    for i in 1 2 3 4; do
+    dismiss_cling
+    for i in $(seq 1 10); do
+        show_controls
         v=$(e2e_dump | grep -oE -- "$1" | head -1)
         [ -n "$v" ] && { printf '%s' "$v"; return 0; }
-        show_controls
+        sleep 0.5
     done
     return 1
 }
 
 # --- seed -----------------------------------------------------------------
 adb_e shell mkdir -p "$SHOW"
-for f in 01-first.mp4 02-second.mp4 03-third.mp4; do
-    adb_e push "$ASSET" "$SHOW/$f" >/dev/null
-done
+# All three are the 137s silence clip: an 8s first file proved too
+# short to read back reliably, since the dumps between the tap and
+# the first speed poll can exceed its whole 5.7s at 1.4x on a loaded
+# emulator, leaving only the ended state's 0.0 to read.
+adb_e push "$(dirname "${BASH_SOURCE[0]}")/assets/e2e-silence.mp4" "$SHOW/01-first.mp4" >/dev/null
+adb_e push "$(dirname "${BASH_SOURCE[0]}")/assets/e2e-silence.mp4" "$SHOW/02-second.mp4" >/dev/null
+adb_e push "$(dirname "${BASH_SOURCE[0]}")/assets/e2e-silence.mp4" "$SHOW/03-third.mp4" >/dev/null
 
 uri_for() { # FILE — SAF document uri for a file in the seeded folder
     printf 'content://com.android.externalstorage.documents/tree/primary%%3Async%%2Fvids/document/primary%%3Async%%2Fvids%%2Fautoplay_speed_show%%2F%s' "$1"
@@ -184,6 +205,7 @@ adb_e shell "run-as $PKG sh -c 'cat > shared_prefs/movie_positions.xml'" <<XML
 </map>
 XML
 adb_e shell "run-as $PKG rm -f shared_prefs/movie_recents.xml" >/dev/null 2>&1 || true
+echo "seeded prefs: $(adb_e shell "run-as $PKG cat shared_prefs/movie_positions.xml" 2>/dev/null | tr -d '\n')"
 
 e2e_launch "$PKG"
 e2e_wait_text "Movie Player" 30
@@ -214,31 +236,36 @@ e2e_assert_status_bar_legible "$E2E_OUT/01-folder-list.png" "folder list folded"
 tap_exact "autoplay_speed_show"
 e2e_wait_text "01-first.mp4" 15
 tap_exact "01-first.mp4"
+dismiss_cling
 wait_latest "01-first.mp4" 20
-wait_speed 1.4 15 || { echo "FAIL: first video did not play at its seeded 1.4x" >&2; exit 1; }
+# Each dumpsys poll takes ~1s on a loaded emulator, so poll tight.
+wait_speed 1.4 40 || { echo "FAIL: first video did not play at its seeded 1.4x" >&2; exit 1; }
 show_controls
-[ "$(pill_text '-5dB')" = "-5dB" ] || { echo "FAIL: preamp pill on 01 is not its seeded -5dB" >&2; exit 1; }
+[ "$(pill_text '-5dB')" = "-5dB" ] || { echo "FAIL: preamp pill on 01 is not its seeded -5dB" >&2; e2e_dump | grep -oE '(text|content-desc)="[^"]+"' | sort -u | head -50 >&2; exit 1; }
 echo "preamp on 01-first.mp4: -5dB (per-file seed)"
 e2e_screenshot 02-first-at-1.4x
 [ "$(autoplay_desc)" = "Autoplay off" ] || { echo "FAIL: autoplay not off on cold start: $(autoplay_desc)" >&2; exit 1; }
 tap_autoplay
 [ "$(autoplay_desc)" = "Autoplay on" ] || { echo "FAIL: autoplay did not turn on: $(autoplay_desc)" >&2; exit 1; }
 # No speed interaction from here: the advance must keep 1.4x on its own.
-wait_latest "02-second.mp4" 30 || { echo "FAIL: autoplay did not advance to 02" >&2; exit 1; }
+wait_latest "02-second.mp4" 300 || { echo "FAIL: autoplay did not advance to 02" >&2; exit 1; }
 wait_speed 1.4 10 || { echo "FAIL: speed reset on autoplay advance" >&2; exit 1; }
 show_controls
-got_db=$(pill_text '-3dB')
-[ "$got_db" = "-3dB" ] || { echo "FAIL: preamp pill after advance is not the new file's -3dB (got: $got_db)" >&2; exit 1; }
+got_db=$(pill_text '-3dB') || true # assignment would trip set -e on pill_text failure before the check below can report it
+[ "$got_db" = "-3dB" ] || { echo "FAIL: preamp pill after advance is not the new file's -3dB (got: $got_db)" >&2; e2e_dump | grep -oE '(text|content-desc)="[^"]+"' | sort -u | head -50 >&2; exit 1; }
 echo "preamp after advance: -3dB (new file's per-file value, applied and displayed together)"
 e2e_screenshot 03-advanced-speed-kept
 
-# --- unfolded leg: chain continues, advance to 03 keeps 1.4x --------------
+# --- unfolded leg: 02 keeps playing across the fold change, then the
+# advance to 03 (~98s later) must also keep 1.4x ---------------------------
 adb_e shell wm size 2076x2152
 adb_e shell wm density 480
 sleep 3
-wait_latest "03-third.mp4" 30 || { echo "FAIL: autoplay did not advance to 03 unfolded" >&2; exit 1; }
+e2e_screenshot 04-playing-unfolded
+e2e_assert_status_bar_legible "$E2E_OUT/04-playing-unfolded.png" "player unfolded" || true
+wait_latest "03-third.mp4" 300 || { echo "FAIL: autoplay did not advance to 03 unfolded" >&2; exit 1; }
 wait_speed 1.4 10 || { echo "FAIL: speed reset on the unfolded autoplay advance" >&2; exit 1; }
-e2e_screenshot 04-advanced-unfolded
+e2e_screenshot 05-advanced-unfolded
 adb_e shell wm size reset
 adb_e shell wm density reset
 

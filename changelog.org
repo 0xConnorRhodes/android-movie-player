@@ -1,3 +1,35 @@
+* Bottom toolbar: preamp, clip and PiP hardened; toolbar e2e folds for real (v126)
+<2026-11-29 Sun>
+
+v126. On the Pixel 9 Pro Fold the preamp pill, make-a-clip button
+and PiP button in the playback toolbar did nothing when tapped;
+the brightness and speed pills left of them worked. The three
+dead controls are the trailing items of the chrome row, and in
+the two-row (narrow) layout that row was fixed-width: any width,
+density or font-scale combination that makes its content outgrow
+the window pushes exactly those trailing items out of the
+hittable area while the left-hand controls keep working. The
+chrome row is now horizontally scrollable in both layouts, so no
+toolbar control can be laid out outside the reachable width.
+
+Because the failure was silent, the three controls now emit a
+toolbar_click telemetry event, and maybeEnterPip telemeters
+every refusal reason (already in PiP, no PiP feature, no
+controller, no media item) plus the enterPictureInPictureMode
+result. A dead button now leaves evidence in the telemetry
+database: a tap that produces no toolbar_click never reached
+the control; one that does is followed by its outcome.
+
+The toolbar-controls e2e now folds for real with adb emu fold.
+Its previous folded leg never folded: the pooled fold AVD boots
+unfolded, so the leg silently re-tested the wide single-row
+layout and the narrow two-row row was never exercised, and the
+unfolded leg used a wm density override that still produced
+the single-row layout. Both postures now tap preamp (panel
+opens, slider moves the readout, Default resets), clip (trim
+overlay opens) and PiP (window pins), and compare the four
+pill heights.
+
 * Toggling autoplay on in the ended state starts the next video (v125)
 <2026-11-29 Sun>
 

@@ -2540,13 +2540,16 @@ fun PlayerScreen(
                         }
                     }
 
+                    // Scrollable in BOTH layouts: a fixed narrow row
+                    // whose content outgrows the window width lays its
+                    // trailing items (preamp, clip, PiP) out past the
+                    // right edge, where they draw but cannot be hit.
+                    // Scrolling keeps every control reachable at any
+                    // width / density / font scale.
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .then(
-                                if (osdSingleRow) Modifier.horizontalScroll(rememberScrollState())
-                                else Modifier
-                            ),
+                            .horizontalScroll(rememberScrollState()),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Box {
@@ -2650,6 +2653,7 @@ fun PlayerScreen(
                                 .background(Color(0x33FFFFFF))
                                 .clickable {
                                     controlsActivity++
+                                    telemetry.event("toolbar_click", mapOf("control" to "preamp"))
                                     gainExpanded = !gainExpanded
                                     if (gainExpanded) {
                                         brightnessExpanded = false
@@ -2669,6 +2673,7 @@ fun PlayerScreen(
                         if (duration > 0 && uri != null) {
                             IconButton(onClick = {
                                 controlsActivity++
+                                telemetry.event("toolbar_click", mapOf("control" to "clip"))
                                 controlsVisible = false
                                 showTrim = true
                             }) {
@@ -2682,6 +2687,7 @@ fun PlayerScreen(
                         if (pipSupported) {
                             IconButton(onClick = {
                                 controlsActivity++
+                                telemetry.event("toolbar_click", mapOf("control" to "pip"))
                                 // Strip the chrome immediately so the pop-out
                                 // transition animates from bare video.
                                 controlsVisible = false

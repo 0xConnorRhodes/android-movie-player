@@ -56,6 +56,14 @@ class PlayerConnection(
         advanceToNextInFolder(endedUri)
     }
 
+    // Speed currently in effect for this session, learned from every
+    // playbackParameters change the player reports (UI sliders and
+    // gestures write to the controller directly, so the listener is
+    // the one place that sees them all). Null until the first item
+    // applies a speed; play() seeds it from that item's per-file saved
+    // speed and carries it to every later item (see PlaybackSpeed).
+    private var sessionSpeed: Float? = null
+
     private var pendingPlay: Pair<String, String>? = null
     private var saveJob: Job? = null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -94,6 +102,10 @@ class PlayerConnection(
                                 pendingServerSeekMs = null
                                 _controller.value?.seekInCurrentItem(target)
                             }
+                            // A new item reaching READY must be playing
+                            // at the session speed, whatever reset the
+                            // item load performed on the player.
+                            reapplySessionSpeed()
                         }
                         if (playbackState == Player.STATE_ENDED) {
                             // Only natural completion lands here: STATE_ENDED
@@ -124,8 +136,23 @@ class PlayerConnection(
                         }
                     }
 
-                    override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) =
+                    override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) {
+                        sessionSpeed = playbackParameters.speed
                         saveCurrent()
+                    }
+
+                    override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                        // Any new item, however it was reached, gets the
+                        // session speed reapplied and its own per-file
+                        // preamp gain (the dB audit: gain is per-file by
+                        // design, and play() already sets it; reapplying
+                        // here keeps the effect and the UI, which is
+                        // keyed by uri, in agreement on every path).
+                        reapplySessionSpeed()
+                        mediaItem?.mediaId?.takeIf { it.isNotEmpty() }?.let { uri ->
+                            Preamp.set(positions.getGain(uri) ?: App.get().settings.defaultGainDb)
+                        }
+                    }
                 })
                 _controller.value = c
                 startSaving()
@@ -168,7 +195,12 @@ class PlayerConnection(
         }
         val resume = positions.get(uri)
         val startMs = if (resume > 1000) resume else 0L
-        val savedSpeed = positions.getSpeed(uri)
+        // Session speed wins over this file's saved speed: a speed set
+        // on the previous video stays in effect across an autoplay
+        // advance, a manual next, or a playlist tap. The per-file value
+        // only seeds a session that has not applied a speed yet.
+        val targetSpeed = PlaybackSpeed.forNewItem(sessionSpeed, positions.getSpeed(uri))
+        sessionSpeed = targetSpeed
         // Preamp: this file's override or the app default (true dB).
         Preamp.set(positions.getGain(uri) ?: App.get().settings.defaultGainDb)
         val item = MediaItem.Builder()
@@ -183,8 +215,8 @@ class PlayerConnection(
         // applied atomically and survives the reconnect race.
         c.setMediaItem(item, startMs)
         c.prepare()
-        // Restore this file's saved playback speed (persists across app restarts).
-        c.playbackParameters = PlaybackParameters(savedSpeed)
+        // Apply the session speed (see above).
+        c.playbackParameters = PlaybackParameters(targetSpeed)
         if (autoplay) c.play()
         recents.record(uri, title)
         // Suppress pushes until the server reconcile resolves, so opening a
@@ -269,6 +301,7 @@ class PlayerConnection(
                         }
                         if (server.speed > 0f) {
                             ctrl.playbackParameters = PlaybackParameters(server.speed)
+                            sessionSpeed = server.speed
                             positions.setSpeed(uri, server.speed)
                         }
                         positions.set(uri, server.positionMs)
@@ -315,7 +348,20 @@ class PlayerConnection(
     }
 
     fun setSpeed(speed: Float) {
+        sessionSpeed = speed
         _controller.value?.playbackParameters = PlaybackParameters(speed)
+    }
+
+    /** Reapply [sessionSpeed] to the controller when it has drifted
+     *  (a new media item load resets the player's parameters). No-op
+     *  before the first item has applied a speed, and when the player
+     *  already reports the session speed. */
+    private fun reapplySessionSpeed() {
+        val s = sessionSpeed ?: return
+        val c = _controller.value ?: return
+        if (c.playbackParameters.speed != s) {
+            c.playbackParameters = PlaybackParameters(s)
+        }
     }
 
     fun stop() {

@@ -472,6 +472,13 @@ fun PlayerScreen(
                 isPlaying = p.isPlaying
                 videoSize = p.videoSize
                 ended = p.playbackState == Player.STATE_ENDED
+                // Displayed speed follows the player's actual speed, so
+                // the pill can never show a speed the player is not
+                // using (it used to keep the previous item's value
+                // while the new item played at 1x). Skipped while the
+                // user is dragging a slider or swiping, when the state
+                // is the gesture's target ahead of the throttled writes.
+                if (!interacting) speed = p.playbackParameters.speed
             }
             delay(300)
         }

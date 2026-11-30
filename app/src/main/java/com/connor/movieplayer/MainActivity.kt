@@ -106,15 +106,30 @@ class MainActivity : ComponentActivity() {
      * [onUserLeaveHint] (pre-S auto-enter).
      */
     fun maybeEnterPip() {
-        if (InPip.value ||
-            !packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
-        ) return
-        val c = App.get().player.controller.value ?: return
-        if (c.currentMediaItem == null) return
+        // Every refusal is telemetered: a silent return here reads to
+        // the user as a dead PiP button, and the reason is otherwise
+        // invisible (v125 toolbar report, 2026-11-29).
+        if (InPip.value) {
+            App.get().telemetry.event("pip_refused", mapOf("reason" to "already_in_pip"))
+            return
+        }
+        if (!packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) {
+            App.get().telemetry.event("pip_refused", mapOf("reason" to "no_feature"))
+            return
+        }
+        val c = App.get().player.controller.value ?: run {
+            App.get().telemetry.event("pip_refused", mapOf("reason" to "no_controller"))
+            return
+        }
+        if (c.currentMediaItem == null) {
+            App.get().telemetry.event("pip_refused", mapOf("reason" to "no_item"))
+            return
+        }
         val params = PictureInPictureParams.Builder().apply {
             pipAspectRatio(c.videoSize)?.let { setAspectRatio(it) }
         }.build()
-        enterPictureInPictureMode(params)
+        val entered = enterPictureInPictureMode(params)
+        App.get().telemetry.event("pip_enter", mapOf("entered" to entered.toString()))
     }
 
     /**

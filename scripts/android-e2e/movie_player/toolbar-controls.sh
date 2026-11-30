@@ -11,7 +11,16 @@
 # and the two toggle pills (Skip silence, Autoplay) rendered shorter
 # than the speed / preamp pills next to them.
 #
-# Per posture (folded phone-width, then unfolded wide):
+# v126: the folded leg now folds for real (`adb emu fold` on the
+# pooled fold AVD). The v124 version of this scenario never folded:
+# the pooled AVD boots unfolded, so its "folded" leg silently
+# re-tested the wide single-row layout and the narrow two-row
+# chrome row was never exercised at all. The unfolded leg likewise
+# runs at the AVD's native density now instead of a wm density
+# override (480dpi still yields a >600dp smallest width, so it was
+# the same single-row layout a third time).
+#
+# Per posture (unfolded wide first, as booted, then folded):
 #   1. pill heights: skip-silence toggle, autoplay toggle, speed
 #      pill and preamp pill all render at the same height, measured
 #      on a screenshot (a11y bounds are useless here: every
@@ -528,11 +537,10 @@ back_to_player() {
     return 0
 }
 
-run_checks folded
+run_checks unfolded
 
-# --- unfolded ---------------------------------------------------------------
-adb_e shell wm size 2076x2152
-adb_e shell wm density 480
+# --- folded (real posture change) -------------------------------------------
+adb_e emu fold >/dev/null 2>&1 || adb_e shell cmd device_state state set 0
 sleep 3
 adb_e shell am force-stop "$PKG"
 sleep 1
@@ -542,9 +550,9 @@ e2e_wait_text "Movie Player" 60
 e2e_wait_text "Folders" 20
 e2e_tap_text "Folders"
 sleep 2
-run_checks unfolded
-adb_e shell wm size reset
-adb_e shell wm density reset
+run_checks folded
+adb_e emu unfold >/dev/null 2>&1 || adb_e shell cmd device_state state set 2
+sleep 3
 
 if [ -n "$FAILURES" ]; then
     echo "toolbar-controls: FAILURES:$FAILURES" >&2

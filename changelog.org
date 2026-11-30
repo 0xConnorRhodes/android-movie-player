@@ -1,3 +1,47 @@
+* Autoplay advance keeps the playback speed; preamp dB audit (v127)
+<2026-11-30 Mon>
+
+v127. Bug: with autoplay on, the next video played at 1x while the
+player UI still showed the speed set on the previous video (for
+example 1.4x). The speed only came back when the speed was adjusted
+again by hand on the new video.
+
+Cause: playback speed was stored per file, and play() applied the
+new file's own saved speed when it loaded. An unplayed file's saved
+speed is the 1x default, so every autoplay advance reset the player
+to 1x. The on-screen speed is session state and never re-read the
+player after the advance, so the display kept showing the old speed.
+
+Fix: speed is now a session setting in PlayerConnection. The first
+item of a session seeds it from that file's saved speed; every later
+item, however it is reached (autoplay advance, manual next, folder
+tap), gets the session speed. PlayerConnection tracks the session
+speed from the player's own playbackParameters changes (the UI
+sliders and gestures write to the controller directly), reapplies
+it on every media item transition and again when the new item
+reaches READY, and the player screen's poll now reads the displayed
+speed back from the player's actual speed whenever the user is not
+dragging, so the pill and the player cannot diverge. The carry
+decision is PlaybackSpeed.forNewItem, unit-tested in
+PlaybackSpeedTest.
+
+Preamp dB audit: the app does have a dB adjustment, the per-file
+preamp (-25..+25 dB). It does not have the divergence bug. The gain
+is per-file by design (fleet preamp standard), the UI value is
+keyed by the file's uri, and play() applies that same file's gain
+to the preamp effect, so display and effect move to the new file's
+value together on an advance. PlayerConnection now also reapplies
+the new file's gain on media item transition, so no load path can
+leave a previous file's gain in effect under a new file's label.
+
+New e2e scenario autoplay-speed: seeds 1.4x and -5 dB on the first
+fixture file and -3 dB on the next ones through the app's own
+store keys, enables autoplay, and after the natural advance reads
+the actual playback speed from the media session's PlaybackState
+speed= field in dumpsys: 1.4, with no manual speed interaction
+after the advance, in folded and unfolded postures. The preamp
+pill reads back the new file's -3 dB after the advance.
+
 * Bottom toolbar: preamp, clip and PiP hardened; toolbar e2e folds for real (v126)
 <2026-11-29 Sun>
 

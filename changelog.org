@@ -1,3 +1,32 @@
+* Skip silence no longer desyncs audio from video (v128)
+<2026-11-30 Mon>
+
+v128. Bug: with skip silence on, audio and video fell out of sync
+during playback, audio ahead of video, and the offset grew with
+the amount of silence skipped. Playback with skip silence off was
+fine.
+
+Cause: the audio sink computes the playback position as the audio
+track position plus the silence processor's skipped-frame count,
+and the video syncs to that position. The count is only re-based
+when the sink reconfigures or seeks. Changing the skip tuning
+(v122) swapped in a fresh processor mid-playback, resetting the
+count to zero with no re-base, so the reported position fell back
+by all the silence skipped so far while the audio track kept
+playing at the true position. The swapped processor also never
+entered the sink's configured pipeline, so the live retune did
+not actually apply to the playing video either.
+
+Fix: a tuning change now only records the new tuning in the
+processor chain. The new processor takes over when the audio sink
+next reconfigures (the next video, or an app restart), where the
+position is re-based, so the skipped count always matches the
+processor actually dropping frames. Tuning no longer applies
+mid-video; that is the trade for staying in sync. Covered by
+SkipSilenceChainTest, which fails on the old chain, and the
+skip-silence e2e scenario passes. Real lip sync can only be
+judged on the phone; the emulator has no real audio timing.
+
 * Autoplay advance keeps the playback speed; preamp dB audit (v127)
 <2026-11-30 Mon>
 

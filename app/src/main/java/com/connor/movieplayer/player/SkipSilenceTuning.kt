@@ -109,11 +109,22 @@ enum class SkipSilencePreset(val label: String, val tuning: SkipSilenceTuning) {
  * processor is ours and can be rebuilt).
  *
  * The stock processor's parameters are constructor-final, so a tuning
- * change swaps in a new processor instance. PlaybackService then
- * toggles ExoPlayer.skipSilenceEnabled off and on, which makes the
- * audio sink rebuild its processing pipeline; a pipeline holding a new
- * processor instance does not equal the old one, so the new parameters
- * take over mid-playback without restarting the item.
+ * change needs a new processor instance. DefaultAudioSink computes
+ * the media position as the AudioTrack position plus this chain's
+ * skipped-frame count, and the video renderer syncs to that position.
+ * The count is re-based only when the sink reconfigures or flushes
+ * at a seek, where the track position resets with it. Swapping the
+ * processor mid-stream (the v122 approach, with a skipSilenceEnabled
+ * off/on toggle in PlaybackService) reset the count to 0 with no
+ * re-base, and the swapped instance never entered the sink's
+ * configured pipeline anyway: the reported position fell back by
+ * all the silence skipped so far while the track kept playing at
+ * the true position, so audio ran ahead of video by the accumulated
+ * skipped duration. [retune] therefore only records the tuning; the
+ * new processor is promoted in [getAudioProcessors], which the sink
+ * calls exactly when it reconfigures and re-bases its position. A
+ * tuning change takes effect at the next item or app start, not
+ * mid-item.
  */
 class TunableSilenceSkippingChain(
     tuning: SkipSilenceTuning,
@@ -125,13 +136,30 @@ class TunableSilenceSkippingChain(
     private var processors: Array<AudioProcessor> = arrayOf(silence, sonic)
     private var enabled: Boolean = enabled
 
+    private var pendingTuning: SkipSilenceTuning? = null
+
     @Synchronized
     fun retune(tuning: SkipSilenceTuning) {
-        silence = tuning.createProcessor().also { it.setEnabled(enabled) }
-        processors = arrayOf(silence, sonic)
+        // Record only. Swapping the processor here would reset the
+        // skipped-frame count the sink adds to the AudioTrack position
+        // to compute the media position (see class doc): the position
+        // would fall back by all silence skipped so far while the
+        // track kept playing, desyncing audio from video by that
+        // amount. The new processor is promoted in getAudioProcessors,
+        // which the sink calls when it reconfigures and re-bases its
+        // position.
+        pendingTuning = tuning
     }
 
-    override fun getAudioProcessors(): Array<AudioProcessor> = processors
+    @Synchronized
+    override fun getAudioProcessors(): Array<AudioProcessor> {
+        pendingTuning?.let { tuning ->
+            pendingTuning = null
+            silence = tuning.createProcessor().also { it.setEnabled(enabled) }
+            processors = arrayOf(silence, sonic)
+        }
+        return processors
+    }
 
     override fun applyPlaybackParameters(
         playbackParameters: PlaybackParameters,
@@ -151,5 +179,6 @@ class TunableSilenceSkippingChain(
     override fun getMediaDuration(mediaDurationUs: Long): Long =
         if (sonic.isActive) sonic.getMediaDuration(mediaDurationUs) else mediaDurationUs
 
+    @Synchronized
     override fun getSkippedOutputFrameCount(): Long = silence.skippedFrames
 }

@@ -112,20 +112,19 @@ class PlaybackService : MediaSessionService() {
                 exo.skipSilenceEnabled = it
             }
         }
-        // Tuning changes live: swap the processor in the chain, then
-        // toggle the flag off and on so the sink rebuilds its pipeline
-        // with the new processor instance and the new parameters take
-        // over on the playing item. The first emission is the value
+        // Tuning changes: record them in the chain. The chain promotes
+        // the new processor only when the audio sink next reconfigures
+        // (next item or app start), where its position is re-based.
+        // Swapping the processor mid-item, or toggling the flag off and
+        // on to force it, resets the sink's skipped-frame accounting
+        // without re-basing and desyncs audio from video (see
+        // TunableSilenceSkippingChain). The first emission is the value
         // the chain was built with, so it needs no retune.
         scope.launch {
             var first = true
             App.get().settings.skipSilenceTuning.collect { tuning ->
                 if (first) { first = false; return@collect }
                 silenceChain.retune(tuning)
-                if (exo.skipSilenceEnabled) {
-                    exo.skipSilenceEnabled = false
-                    exo.skipSilenceEnabled = true
-                }
             }
         }
     }

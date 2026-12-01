@@ -36,15 +36,16 @@ class PlayerConnection(
     val controller: StateFlow<MediaController?> get() = _controller
     private val _controller = MutableStateFlow<MediaController?>(null)
 
-    // Autoplay next video in the folder. Session state only: off on
-    // cold start (a fresh PlayerConnection), never persisted, stays as
-    // the user left it across videos until toggled again.
-    private val _autoplayNext = MutableStateFlow(false)
-    val autoplayNext: StateFlow<Boolean> = _autoplayNext
+    // Autoplay next video in the folder. The flag itself lives in
+    // AutoplayState (shared with PlaybackService, which performs the
+    // natural-end advance on its own player). Session state only: off
+    // on cold start, never persisted, stays as the user left it across
+    // videos until toggled again.
+    val autoplayNext: StateFlow<Boolean> = AutoplayState.enabled
 
     fun setAutoplayNext(on: Boolean) {
-        val wasOn = _autoplayNext.value
-        _autoplayNext.value = on
+        val wasOn = AutoplayState.enabled.value
+        AutoplayState.enabled.value = on
         // Toggling on while stopped in the ended state resumes the
         // chain at once: play the next video after the ended one.
         // advanceToNextInFolder re-checks the ended state after its
@@ -111,10 +112,13 @@ class PlayerConnection(
                             // Only natural completion lands here: STATE_ENDED
                             // is the player reaching the end on its own.
                             // Backing out, pausing, or stop() never sets it.
+                            // Bookkeeping only: the advance itself is done
+                            // by PlaybackService on its own player, so it
+                            // fires with the screen off even if this
+                            // controller connection is not being serviced.
                             currentItemUri()?.let {
                                 positions.clear(it)
                                 pushNow(finished = true)
-                                if (_autoplayNext.value) advanceToNextInFolder(it)
                             }
                         }
                         saveCurrent()
@@ -315,7 +319,8 @@ class PlayerConnection(
     }
 
     /**
-     * Autoplay advance after natural completion of [endedUri]: list its
+     * Autoplay advance for the toggle-on-while-ended case (the
+     * natural-completion advance lives in PlaybackService): list its
      * folder (IO) and play the next video the same way a tap in the
      * folder would (play() handles resume, speed, recents, sync). No
      * next video (last in folder, single-item folder, unresolvable

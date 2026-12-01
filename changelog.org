@@ -1,3 +1,34 @@
+* Autoplay advance moves into PlaybackService so it fires with the screen off (v130)
+<2026-12-01 Tue>
+
+v130. Bug (Connor, 2026-12-01): autoplay apparently did not advance
+to the next file in the folder while the phone was asleep, and only
+advanced when he picked the phone up and turned the screen on.
+
+Investigation: the simple screen-off case did not reproduce on the
+emulator (a new autoplay-screen-off e2e leg advanced 01 -> 02 with
+the display asleep on the old code too). The mechanism that can
+stall exactly that way was in the code, though: the ended -> advance
+trigger lived on the UI side, in PlayerConnection's MediaController
+listener, and the autoplay flag lived only in PlayerConnection. The
+advance therefore depended on the controller connection being
+serviced, which is not guaranteed while the app is asleep in the
+background.
+
+Fix: the trigger now lives in PlaybackService, on a listener on the
+raw ExoPlayer next to the player itself. The autoplay flag moved to
+the shared AutoplayState holder, which PlayerConnection's toggle
+writes and the service reads. On STATE_ENDED the service resolves
+the next file (AutoplayNext, unchanged semantics: same folder,
+displayed order, videos only for a video, no wrap) and plays it
+directly, with the same resume position, per-file preamp, and
+recents entry as a tap. PlayerConnection keeps the ended-state
+bookkeeping (clear position, finished push) and the
+toggle-on-while-ended advance. Skip silence, speed, and preamp
+behavior are unchanged. Covered by new AutoplayNextTest cases for
+the service-side advance guards and the new autoplay-screen-off
+e2e scenario; autoplay-next still passes.
+
 * Multi-select from the file icon, with a bulk action bar (v129)
 <2026-11-30 Mon>
 

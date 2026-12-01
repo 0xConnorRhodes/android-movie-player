@@ -61,6 +61,23 @@ class AutoplayNextTest {
     }
 
     @Test
+    fun `natural end auto-advances only when autoplay is on and the player ended`() {
+        assertTrue(AutoplayNext.shouldAutoAdvance(autoplayOn = true, isEnded = true))
+        assertFalse(AutoplayNext.shouldAutoAdvance(autoplayOn = false, isEnded = true))
+        assertFalse(AutoplayNext.shouldAutoAdvance(autoplayOn = true, isEnded = false))
+        assertFalse(AutoplayNext.shouldAutoAdvance(autoplayOn = false, isEnded = false))
+    }
+
+    @Test
+    fun `advance applies only while still ended on the item that ended`() {
+        val ended = folder[0].uri
+        assertTrue(AutoplayNext.shouldApplyAdvance(ended, ended, isEnded = true))
+        assertFalse(AutoplayNext.shouldApplyAdvance(folder[1].uri, ended, isEnded = true))
+        assertFalse(AutoplayNext.shouldApplyAdvance(ended, ended, isEnded = false))
+        assertFalse(AutoplayNext.shouldApplyAdvance(null, ended, isEnded = true))
+    }
+
+    @Test
     fun `parent document id strips the file name`() {
         assertEquals(
             "primary:sync/vids/show",

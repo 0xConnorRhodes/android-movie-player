@@ -6,6 +6,7 @@ import android.provider.DocumentsContract
 import androidx.documentfile.provider.DocumentFile
 import com.connor.movieplayer.data.BrowseItem
 import com.connor.movieplayer.data.FolderListing
+import kotlinx.coroutines.flow.MutableStateFlow
 
 /**
  * Autoplay-next selection: the video after the current one in the same
@@ -25,6 +26,24 @@ object AutoplayNext {
      */
     fun shouldAdvanceOnToggle(wasOn: Boolean, isOn: Boolean, isEnded: Boolean): Boolean =
         !wasOn && isOn && isEnded
+
+    /**
+     * Whether a natural end should auto-advance: autoplay is on and the
+     * player reached the ended state. Checked in PlaybackService on the
+     * service's own player, so the advance does not depend on any UI-side
+     * controller connection being alive or awake.
+     */
+    fun shouldAutoAdvance(autoplayOn: Boolean, isEnded: Boolean): Boolean =
+        autoplayOn && isEnded
+
+    /**
+     * Guard applied after the async folder listing in an advance: only
+     * play the resolved next item if the player is still sitting in the
+     * ended state on the item that ended. A user who started something
+     * else while the listing ran is not overridden.
+     */
+    fun shouldApplyAdvance(currentUri: String?, endedUri: String, isEnded: Boolean): Boolean =
+        isEnded && currentUri == endedUri
 
     /** Next item after [currentUri] in [ordered], or null at the end / unknown. */
     fun nextMedia(ordered: List<BrowseItem.Media>, currentUri: String): BrowseItem.Media? {
@@ -62,4 +81,16 @@ object AutoplayNext {
         val candidates = if (current.isVideo) media.filter { it.isVideo } else media
         return nextMedia(candidates, currentUri)
     }
+}
+
+/**
+ * The autoplay toggle, shared process-wide between the UI side
+ * (PlayerConnection, which owns the toggle) and PlaybackService, which
+ * performs the advance on its own player. Session state only: off on
+ * cold start, never persisted. Holding it here, instead of only in
+ * PlayerConnection, is what lets the service advance with the screen
+ * off and no UI controller connection involved.
+ */
+object AutoplayState {
+    val enabled = MutableStateFlow(false)
 }

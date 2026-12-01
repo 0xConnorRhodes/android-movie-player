@@ -4,9 +4,13 @@ import android.app.PendingIntent
 import android.content.Intent
 import android.media.audiofx.DynamicsProcessing
 import android.media.audiofx.LoudnessEnhancer
+import android.net.Uri
 import android.os.Build
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.Player
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.audio.AudioSink
@@ -20,6 +24,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class PlaybackService : MediaSessionService() {
     private var mediaSession: MediaSession? = null
@@ -65,6 +70,19 @@ class PlaybackService : MediaSessionService() {
             .setSeekForwardIncrementMs(30_000)
             .build()
         val player = NoSeekBarPlayer(exo)
+
+        // Autoplay advance, service side: the ended -> next-file trigger
+        // listens on the raw player here, not on the UI-side
+        // MediaController in PlayerConnection. A controller connection
+        // is only serviced while the app side is awake; with the screen
+        // off / phone locked that path can stall until wake, which is
+        // the stall Connor reported (2026-12-01). This listener fires
+        // on the player's own state change regardless of the UI.
+        exo.addListener(object : Player.Listener {
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_ENDED) advanceAutoplay(exo)
+            }
+        })
 
         val sessionActivity = Intent(this, MainActivity::class.java)
             .apply { flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP }
@@ -126,6 +144,46 @@ class PlaybackService : MediaSessionService() {
                 if (first) { first = false; return@collect }
                 silenceChain.retune(tuning)
             }
+        }
+    }
+
+    /**
+     * Play the next file in the ended item's folder on [exo] itself.
+     * Same semantics as the old controller-side advance (AutoplayNext:
+     * same folder, displayed order, videos only for a video, no wrap):
+     * no next file means playback simply stays ended. Resume position,
+     * per-file preamp, and the recents entry match PlayerConnection.play;
+     * playback speed needs no handling, the player keeps its current
+     * parameters across the item change (and PlayerConnection reapplies
+     * the session speed on the transition when it is connected).
+     */
+    private fun advanceAutoplay(exo: ExoPlayer) {
+        if (!AutoplayNext.shouldAutoAdvance(AutoplayState.enabled.value, isEnded = true)) return
+        val endedUri = exo.currentMediaItem?.mediaId?.takeIf { it.isNotEmpty() } ?: return
+        scope.launch {
+            val next = withContext(Dispatchers.IO) {
+                runCatching { AutoplayNext.resolveNext(this@PlaybackService, endedUri) }.getOrNull()
+            } ?: return@launch
+            if (!AutoplayState.enabled.value) return@launch
+            if (!AutoplayNext.shouldApplyAdvance(
+                    exo.currentMediaItem?.mediaId, endedUri,
+                    exo.playbackState == Player.STATE_ENDED,
+                )
+            ) return@launch
+            val app = App.get()
+            app.positions.clear(endedUri)
+            Preamp.set(app.positions.getGain(next.uri) ?: app.settings.defaultGainDb)
+            val resume = app.positions.get(next.uri)
+            val startMs = if (resume > 1000) resume else 0L
+            val item = MediaItem.Builder()
+                .setMediaId(next.uri)
+                .setUri(Uri.parse(next.uri))
+                .setMediaMetadata(MediaMetadata.Builder().setTitle(next.name).build())
+                .build()
+            exo.setMediaItem(item, startMs)
+            exo.prepare()
+            exo.play()
+            app.recents.record(next.uri, next.name)
         }
     }
 

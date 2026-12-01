@@ -108,8 +108,22 @@ e2e_assert_status_bar_legible "$E2E_OUT/02-selected-3-folded.png"
 e2e_tap_text "Delete"
 e2e_wait_text "Delete 3 files?" 10 || { echo "FAIL: bulk confirm did not name count"; exit 1; }
 e2e_screenshot 03-bulk-confirm-folded
-# dialog Delete is the 2nd "Delete" node (bar button is the 1st)
-c=$(e2e_node_center_nth "Delete" 2) && adb_e shell input tap $c
+# dialog Delete: the Delete node highest on screen (the bar's Delete sits
+# at the very bottom; the centered dialog's buttons are above it)
+c=$(e2e_dump | python3 -c '
+import re, sys
+xml = sys.stdin.read(); best = None
+for node in re.finditer(r"<node [^>]*>", xml):
+    t = node.group(0)
+    tm = re.search(r"text=\"([^\"]*)\"", t)
+    if not tm or tm.group(1) != "Delete": continue
+    bm = re.search(r"bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]\"", t)
+    if not bm: continue
+    x1, y1, x2, y2 = map(int, bm.groups())
+    if best is None or y1 < best[1]: best = ((x1 + x2) // 2, y1, (y1 + y2) // 2)
+if best is None: sys.exit(1)
+print(best[0], best[2])') && adb_e shell input tap $c
+e2e_wait_gone "Delete 3 files?" 15 || { echo "FAIL: bulk confirm stayed after Delete tap"; exit 1; }
 for f in $A $B $C; do e2e_wait_gone "$f" 20 || { echo "FAIL: $f still listed"; exit 1; }; done
 e2e_text_on_screen "$KEEP" || { echo "FAIL: unselected file vanished from list"; exit 1; }
 e2e_wait_gone "selected" 10 || { echo "FAIL: bulk bar still visible after delete"; exit 1; }

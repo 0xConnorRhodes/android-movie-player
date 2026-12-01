@@ -1,8 +1,10 @@
 package com.connor.movieplayer.ui
 
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -16,6 +18,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PlayCircle
@@ -41,6 +44,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -105,6 +110,13 @@ fun FolderBrowser(
     var pendingDelete by remember { mutableStateOf<String?>(null) }
     // Name being renamed + whether it is a file (fixed extension) or folder.
     var pendingRename by remember { mutableStateOf<RenameTarget?>(null) }
+    // Multi-selection of media files, keyed by file name (the list key).
+    // Reset when the folder changes.
+    var selectedNames by remember(screen.rootUri, screen.childPath) {
+        mutableStateOf<Set<String>>(emptySet())
+    }
+    var pendingBulkDelete by remember { mutableStateOf(false) }
+    BackHandler(enabled = selectedNames.isNotEmpty()) { selectedNames = emptySet() }
 
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
@@ -142,7 +154,18 @@ fun FolderBrowser(
                                 )
                                 is BrowseItem.Media -> FileRow(
                                     item = item,
-                                    onClick = { onPlayFile(item.uri, item.name) },
+                                    isSelected = item.name in selectedNames,
+                                    selectionActive = selectedNames.isNotEmpty(),
+                                    onIconClick = {
+                                        selectedNames = toggleSelected(selectedNames, item.name)
+                                    },
+                                    onClick = {
+                                        if (selectedNames.isNotEmpty()) {
+                                            selectedNames = toggleSelected(selectedNames, item.name)
+                                        } else {
+                                            onPlayFile(item.uri, item.name)
+                                        }
+                                    },
                                     onRename = { pendingRename = RenameTarget(item.name, isFile = true) },
                                     onDelete = { pendingDelete = item.name },
                                 )
@@ -151,11 +174,55 @@ fun FolderBrowser(
                     }
                 }
             }
+
+            // Bulk bar takes the bottom slot of this content area, which
+            // the host Scaffold places above the now-playing bar and the
+            // bottom navigation, so it never overlaps or is hidden by them.
+            BulkActionBar(
+                count = selectedNames.size,
+                onDelete = { pendingBulkDelete = true },
+                onClear = { selectedNames = emptySet() },
+            )
         }
 
         SnackbarHost(
             hostState = snackbarHostState,
             modifier = Modifier.align(Alignment.BottomCenter),
+        )
+    }
+
+    if (pendingBulkDelete && selectedNames.isNotEmpty()) {
+        val count = selectedNames.size
+        AlertDialog(
+            onDismissRequest = { pendingBulkDelete = false },
+            title = { Text("Delete $count files?") },
+            text = { Text("This permanently deletes $count files from storage.") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val targets = selectedNames.toList()
+                        pendingBulkDelete = false
+                        val folder = folderRef
+                        scope.launch {
+                            val deleted = withContext(Dispatchers.IO) {
+                                targets.count { folder?.findFile(it)?.delete() == true }
+                            }
+                            selectedNames = emptySet()
+                            if (deleted > 0) {
+                                refreshKey++
+                            } else {
+                                snackbarHostState.showSnackbar(
+                                    "Could not delete — folder may be read-only. " +
+                                        "Re-add it via the + button."
+                                )
+                            }
+                        }
+                    }
+                ) { Text("Delete") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingBulkDelete = false }) { Text("Cancel") }
+            },
         )
     }
 
@@ -408,12 +475,19 @@ private fun FileRow(
     onClick: () -> Unit,
     onRename: () -> Unit,
     onDelete: () -> Unit,
+    isSelected: Boolean = false,
+    selectionActive: Boolean = false,
+    onIconClick: () -> Unit = {},
 ) {
     val menuState = rememberLongPressMenuState()
     Box {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .background(
+                    if (isSelected) MaterialTheme.colorScheme.primaryContainer
+                    else Color.Transparent
+                )
                 .longPressMenu(menuState, onClick)
                 .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -421,13 +495,27 @@ private fun FileRow(
         Box(
             modifier = Modifier
                 .size(40.dp)
-                .background(MaterialTheme.colorScheme.surfaceVariant, CircleShape),
+                .background(
+                    if (isSelected) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.surfaceVariant,
+                    CircleShape,
+                )
+                .clickable(onClick = onIconClick)
+                .semantics {
+                    contentDescription =
+                        if (isSelected) "Deselect ${item.name}" else "Select ${item.name}"
+                },
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                imageVector = if (item.isVideo) Icons.Filled.VideoFile else Icons.Filled.MusicNote,
+                imageVector = when {
+                    isSelected -> Icons.Filled.Check
+                    item.isVideo -> Icons.Filled.VideoFile
+                    else -> Icons.Filled.MusicNote
+                },
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                tint = if (isSelected) MaterialTheme.colorScheme.onPrimary
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
         Column(

@@ -27,6 +27,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DriveFileRenameOutline
@@ -70,6 +71,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -354,6 +357,9 @@ private fun NewPage(
 
     val list = result
     var deleteFor by remember { mutableStateOf<BrowseItem.Media?>(null) }
+    var selectedUris by remember(target?.rootUri) { mutableStateOf<Set<String>>(emptySet()) }
+    var pendingBulkDelete by remember { mutableStateOf(false) }
+    BackHandler(enabled = selectedUris.isNotEmpty()) { selectedUris = emptySet() }
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
 
@@ -389,7 +395,15 @@ private fun NewPage(
                 items(list, key = { it.uri }) { media ->
                     NewRow(
                         media = media,
-                        onClick = { onPlay(media.uri, media.name) },
+                        isSelected = media.uri in selectedUris,
+                        onIconClick = { selectedUris = toggleSelected(selectedUris, media.uri) },
+                        onClick = {
+                            if (selectedUris.isNotEmpty()) {
+                                selectedUris = toggleSelected(selectedUris, media.uri)
+                            } else {
+                                onPlay(media.uri, media.name)
+                            }
+                        },
                         onDelete = { deleteFor = media },
                     )
                 }
@@ -398,6 +412,43 @@ private fun NewPage(
         SnackbarHost(
             hostState = snackbar,
             modifier = Modifier.align(Alignment.BottomCenter),
+        )
+        BulkActionBar(
+            count = selectedUris.size,
+            onDelete = { pendingBulkDelete = true },
+            onClear = { selectedUris = emptySet() },
+            modifier = Modifier.align(Alignment.BottomCenter),
+        )
+    }
+
+    if (pendingBulkDelete && selectedUris.isNotEmpty()) {
+        val count = selectedUris.size
+        AlertDialog(
+            onDismissRequest = { pendingBulkDelete = false },
+            title = { Text("Delete $count files?") },
+            text = { Text("This permanently deletes $count files from storage.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    val targets = selectedUris.toList()
+                    pendingBulkDelete = false
+                    scope.launch {
+                        val deleted = withContext(Dispatchers.IO) {
+                            targets.count { uri ->
+                                runCatching {
+                                    DocumentFile.fromSingleUri(context, Uri.parse(uri))?.delete()
+                                }.getOrDefault(false) == true
+                            }
+                        }
+                        selectedUris = emptySet()
+                        if (deleted > 0) refreshKey++ else snackbar.showSnackbar(
+                            "Could not delete — folder may be read-only. Re-add it via the + button."
+                        )
+                    }
+                }) { Text("Delete") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingBulkDelete = false }) { Text("Cancel") }
+            },
         )
     }
 
@@ -434,12 +485,18 @@ private fun NewRow(
     media: BrowseItem.Media,
     onClick: () -> Unit,
     onDelete: () -> Unit,
+    isSelected: Boolean = false,
+    onIconClick: () -> Unit = {},
 ) {
     val menuState = rememberLongPressMenuState()
     Box {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .background(
+                    if (isSelected) MaterialTheme.colorScheme.primaryContainer
+                    else androidx.compose.ui.graphics.Color.Transparent
+                )
                 .longPressMenu(menuState, onClick)
                 .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -447,13 +504,27 @@ private fun NewRow(
         Box(
             modifier = Modifier
                 .size(40.dp)
-                .background(MaterialTheme.colorScheme.surfaceVariant, CircleShape),
+                .background(
+                    if (isSelected) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.surfaceVariant,
+                    CircleShape,
+                )
+                .clickable(onClick = onIconClick)
+                .semantics {
+                    contentDescription =
+                        if (isSelected) "Deselect ${media.name}" else "Select ${media.name}"
+                },
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                imageVector = if (media.isVideo) Icons.Filled.VideoFile else Icons.Filled.MusicNote,
+                imageVector = when {
+                    isSelected -> Icons.Filled.Check
+                    media.isVideo -> Icons.Filled.VideoFile
+                    else -> Icons.Filled.MusicNote
+                },
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                tint = if (isSelected) MaterialTheme.colorScheme.onPrimary
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
         Column(

@@ -1,3 +1,41 @@
+* Multi-select from the file icon, with a bulk action bar (v129)
+<2026-11-30 Mon>
+
+v129. Feature (Connor, 2026-11-30): in the Folders and New file
+lists, tapping a row's circular file icon starts a multi-selection
+with that file selected. Selected rows are highlighted and their
+icon becomes a checkmark. While a selection is active, tapping a
+row toggles it instead of playing it, and a bar at the bottom of
+the list shows the selection count and the bulk actions.
+
+The bar mirrors the bulk-applicable actions of the per-file
+long-press menu. Rename is a single-file action, so the bar's
+action is Delete, directly tappable with no overflow menu. Delete
+asks once for the whole selection, naming the count ("Delete 3
+files?"), then deletes every selected file. The bar sits in the
+list's bottom slot, above the host's now-playing bar and bottom
+navigation, so it never overlaps or is hidden by them. Back press,
+the bar's clear button, or deselecting the last file exits
+selection mode and hides the bar. Outside selection mode nothing
+changes: row tap plays, and a long press on a row, including on
+its icon, still opens the per-file menu at the press point.
+
+Covered by BulkSelectionTest (toggle logic) and the new
+multi-select e2e scenario: icon tap starts selection in a seeded
+subfolder, two more rows are selected (with a deselect/reselect
+toggle), bulk delete removes exactly those three files from the
+list and from disk while the unselected file remains, and the bar
+hides on deselect-last and on back press, in folded and unfolded
+postures with status-bar legibility checks. Regression runs:
+folders-rename, recents-menu, empty-folder-gray,
+context-menu-position (its long-press-at-icon presses caught the
+first version, where the icon's plain click handler swallowed the
+long press; the icon now uses combinedClickable with its own
+onLongClick opening the row menu), toolbar-controls,
+gesture-defaults and autoplay-next all pass. A single full-suite
+run did not finish inside a 50-minute cap; the scenarios above are
+the ones covering the touched surfaces.
+
 * Skip silence no longer desyncs audio from video (v128)
 <2026-11-30 Mon>
 

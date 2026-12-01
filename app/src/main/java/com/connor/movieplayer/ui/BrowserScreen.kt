@@ -4,7 +4,7 @@ import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -500,7 +500,10 @@ private fun FileRow(
                     else MaterialTheme.colorScheme.surfaceVariant,
                     CircleShape,
                 )
-                .clickable(onClick = onIconClick)
+                .combinedClickable(
+                    onClick = onIconClick,
+                    onLongClick = { menuState.open() },
+                )
                 .semantics {
                     contentDescription =
                         if (isSelected) "Deselect ${item.name}" else "Select ${item.name}"

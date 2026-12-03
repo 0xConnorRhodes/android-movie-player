@@ -1,4 +1,4 @@
-* Dismissing picture-in-picture keeps the audio playing
+* Dismissing picture-in-picture keeps the audio playing (v131)
 <2026-12-03 Thu>
 
 Bug (Connor, 2026-12-03): dragging the PiP window to the X stopped

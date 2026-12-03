@@ -376,6 +376,18 @@ class PlayerConnection(
         }
     }
 
+    /**
+     * PiP dismissal handoff: the video window is gone, but playback
+     * continues audio-only in PlaybackService, whose media notification
+     * carries the controls — the same background path locked-phone
+     * playback already uses. Keeps [stop]'s position bookkeeping (the
+     * dismissal must not lose the seconds watched up to it) without
+     * stopping the service player.
+     */
+    fun continueInBackground() {
+        pushNow(finished = false)
+    }
+
     private fun startSaving() {
         saveJob?.cancel()
         saveJob = scope.launch {

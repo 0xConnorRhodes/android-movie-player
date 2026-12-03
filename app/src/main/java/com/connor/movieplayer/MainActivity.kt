@@ -27,6 +27,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.core.content.ContextCompat
 import androidx.media3.common.VideoSize
+import com.connor.movieplayer.player.PipDismissal
 import com.connor.movieplayer.ui.HomeScreen
 import com.connor.movieplayer.ui.PlayerScreen
 import com.connor.movieplayer.ui.Screen
@@ -87,16 +88,24 @@ class MainActivity : ComponentActivity() {
         super.onStop()
         // onStop while still flagged as PiP means the PiP window was
         // dismissed (the X), not expanded — an expanded activity restarts
-        // and resumes without stopping. Like other media apps, dismissal
-        // stops playback. Locking the phone / screen-off while floating in
-        // PiP ALSO lands here — the activity is stopped while still flagged
-        // as PiP, and the PiP window returns after unlock — but there the
-        // user asked for the audio to CONTINUE. Only stop when the dismissal
-        // happened on a lit screen.
-        if (isInPictureInPictureMode &&
-            getSystemService(PowerManager::class.java).isInteractive
-        ) {
-            App.get().player.stop()
+        // and resumes without stopping. Connor wants a dismissal to keep
+        // the audio playing (2026-12-03), so it hands off to background
+        // playback in PlaybackService instead of stopping. Locking the
+        // phone / screen-off while floating in PiP ALSO lands here — the
+        // activity is stopped while still flagged as PiP, and the PiP
+        // window returns after unlock — and playback already continues
+        // there untouched, so the handoff (with its position push) is
+        // only for a dismissal on a lit screen. PipDismissal decides.
+        val action = PipDismissal.actionForActivityStop(
+            inPictureInPicture = isInPictureInPictureMode,
+            screenInteractive =
+                getSystemService(PowerManager::class.java).isInteractive,
+        )
+        if (action == PipDismissal.Action.CONTINUE_IN_BACKGROUND) {
+            App.get().player.continueInBackground()
+            runCatching {
+                App.get().telemetry.event("pip_dismiss", mapOf("background" to true))
+            }
         }
     }
 

@@ -7,13 +7,19 @@
 # the ExoPlayer builder sets WAKE_MODE_LOCAL so decode keeps running with
 # the display asleep.
 #
+# 2026-12-03: the dismissal behavior changed at Connor's request. A lit-
+# screen dismissal no longer stops playback either: MainActivity.onStop
+# hands off to the background service (PipDismissal), keeping the position
+# bookkeeping stop() did. Leg 4 asserts the new behavior.
+#
 #   1. playing -> HOME auto-enters PiP (playing)            [regression prep]
 #   2. KEYCODE_POWER: screen sleeps. Session stays PLAYING, the app's own
 #      saved position (5s saveCurrent loop, movie_positions.xml) keeps
 #      advancing, process keeps the same pid          [the fix, deterministic]
 #   3. wake + (keyguard) unlock: PiP window still pinned, still playing
-#   4. control: DISMISSING the PiP window on a LIT screen still stops
-#      playback (saved position frozen)               [old behavior preserved]
+#   4. DISMISSING the PiP window on a LIT screen hands off to background
+#      audio: window gone, session stays PLAYING, the app's saved position
+#      keeps advancing                  [2026-12-03 behavior change]
 #
 # Ground truth while the display is asleep (uiautomator dumps and
 # screenshots are black/noise then — apps/android/learnings/
@@ -297,20 +303,24 @@ echo "$S3" | grep -q "^PLAYING" || fail "not playing after wake ('$S3')"
 e2e_screenshot 04-awake-pip-again
 adb_e shell svc power stayon true >/dev/null 2>&1 || true
 
-# --- 4. control: dismissing PiP on a LIT screen still stops playback ---
+# --- 4. dismissing PiP on a LIT screen hands off to background audio ---
+# Connor (2026-12-03): the X must not stop playback — the audio continues
+# in PlaybackService. Assert the window is gone, the session stays
+# PLAYING, and the app's own saved position keeps advancing (only a
+# live, decoding player moves it).
 dismiss_pip
 pip_active && fail "PiP window not dismissed"
 S4=$(sess)
-echo "$S4" | grep -q "^PLAYING" && fail "playback kept running after PiP dismissal ('$S4')"
-# The stop path writes its final position through an async IO coroutine —
-# give it a moment to land before sampling, or the frozen-position assert
-# below races that write and reads a pre-stop value.
-sleep 3
+echo "$S4" | grep -q "^PLAYING" || fail "playback stopped on PiP dismissal ('$S4')"
 POS3=$(saved_pos)
 sleep 7
+S5=$(sess)
 POS4=$(saved_pos)
-[ "$POS3" = "$POS4" ] || fail "saved position kept moving after dismissal (${POS3} -> ${POS4})"
-echo "dismissal leg: session '$S4', saved pos frozen at $POS3"
+echo "$S5" | grep -q "^PLAYING" || fail "session left PLAYING after dismissal ('$S4' -> '$S5')"
+case "$POS3$POS4" in *none*) fail "saved position unreadable ('$POS3'/'$POS4')";; esac
+POS_DIFF=$(( POS4 - POS3 ))
+[ "$POS_DIFF" -ge 3000 ] || fail "saved position did not advance in background after dismissal (${POS3} -> ${POS4})"
+echo "dismissal leg: session '$S4' -> '$S5', saved pos ${POS3} -> ${POS4} (background audio)"
 e2e_screenshot 05-after-dismiss
 
 echo "PASS: pip-screen-off"

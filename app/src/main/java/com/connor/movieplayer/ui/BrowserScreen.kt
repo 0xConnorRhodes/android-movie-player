@@ -1,5 +1,6 @@
 package com.connor.movieplayer.ui
 
+import android.media.MediaMetadataRetriever
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -34,6 +35,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -42,6 +44,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
@@ -54,7 +57,10 @@ import androidx.compose.foundation.text.KeyboardOptions
 import com.connor.movieplayer.App
 import com.connor.movieplayer.data.BrowseItem
 import com.connor.movieplayer.data.FolderListing
+import com.connor.movieplayer.data.PositionStore
+import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -74,6 +80,7 @@ fun FolderBrowser(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
+    val positions = remember { App.get().positions }
 
     var refreshKey by remember { mutableStateOf(0) }
     var folderRef by remember { mutableStateOf<DocumentFile?>(null) }
@@ -105,6 +112,18 @@ fun FolderBrowser(
             ),
         )
         value = items
+        // After the list is up, never before it: a probe per positioned video.
+        val converted = withContext(Dispatchers.IO) { finishPlayedOut(positions, items) }
+        if (converted > 0) {
+            App.get().telemetry.event(
+                "legacy_finished",
+                mapOf(
+                    "folder" to screen.displayName,
+                    "path" to screen.childPath.joinToString("/"),
+                    "count" to converted,
+                ),
+            )
+        }
     }
 
     var pendingDelete by remember { mutableStateOf<String?>(null) }
@@ -154,6 +173,7 @@ fun FolderBrowser(
                                 )
                                 is BrowseItem.Media -> FileRow(
                                     item = item,
+                                    positions = positions,
                                     isSelected = item.name in selectedNames,
                                     selectionActive = selectedNames.isNotEmpty(),
                                     onIconClick = {
@@ -279,6 +299,58 @@ fun FolderBrowser(
 
 /** A folder/file row queued for the rename dialog, with what it is. */
 private data class RenameTarget(val name: String, val isFile: Boolean)
+
+/**
+ * Alphas for a row with nothing left in it — an empty folder, a video
+ * played to the end — so both read as the same "used up".
+ */
+private object Dimmed {
+    const val ICON = 0.5f
+    const val LABEL = 0.62f
+}
+
+/**
+ * Builds before the finished marker stored the duration itself as the
+ * position when a video ended, so those videos sit in the list as
+ * "Resume at <end>" and play nothing. A stored position at the end of
+ * its file means finished: convert it. The duration comes from the store
+ * when the player reported it, else from one probe of the file (cached), so
+ * only videos holding a position are ever probed. Returns how many converted.
+ */
+internal suspend fun finishPlayedOut(
+    positions: PositionStore,
+    items: List<BrowseItem>,
+    probeDurationMs: (String) -> Long? = ::probeDurationMs,
+): Int {
+    var converted = 0
+    for (item in items) {
+        coroutineContext.ensureActive()
+        if (item !is BrowseItem.Media) continue
+        val pos = positions.get(item.uri)
+        if (pos <= PositionStore.RESUME_MIN_MS) continue
+        val dur = positions.duration(item.uri).takeIf { it > 0 }
+            ?: probeDurationMs(item.uri)?.also { positions.setDuration(item.uri, it) }
+            ?: continue
+        if (PositionStore.isAtEnd(pos, dur)) {
+            positions.markFinished(item.uri)
+            converted++
+        }
+    }
+    return converted
+}
+
+/** File duration in ms via MediaMetadataRetriever, or null when it cannot be read. */
+private fun probeDurationMs(uri: String): Long? {
+    val retriever = MediaMetadataRetriever()
+    return try {
+        retriever.setDataSource(App.get(), Uri.parse(uri))
+        retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
+    } catch (_: Exception) {
+        null
+    } finally {
+        runCatching { retriever.release() }
+    }
+}
 
 /** Rename the real file/folder [oldName] inside the current SAF folder.
  *  The dialog stays composed while this runs, so the result (list refresh on
@@ -436,7 +508,7 @@ private fun DirRow(
             Icons.Filled.Folder,
             contentDescription = null,
             tint = if (isEmpty) {
-                MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
+                MaterialTheme.colorScheme.primary.copy(alpha = Dimmed.ICON)
             } else {
                 MaterialTheme.colorScheme.primary
             },
@@ -446,7 +518,7 @@ private fun DirRow(
             text = name,
             style = MaterialTheme.typography.bodyLarge,
             color = if (isEmpty) {
-                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.62f)
+                MaterialTheme.colorScheme.onSurface.copy(alpha = Dimmed.LABEL)
             } else {
                 Color.Unspecified
             },
@@ -468,10 +540,26 @@ private fun DirRow(
     }
 }
 
+/**
+ * [uri]'s finished flag and resume position, re-read whenever a progress write
+ * lands (a video ending in the background while this list is on screen).
+ * A finished video has no resume position: PositionStore.get is 0 for it.
+ */
+private class WatchState(val finished: Boolean, val resumeMs: Long)
+
+@Composable
+private fun rememberWatchState(positions: PositionStore, uri: String): WatchState {
+    val revision by positions.changes.collectAsState()
+    return remember(revision, uri) {
+        WatchState(finished = positions.isFinished(uri), resumeMs = positions.get(uri))
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun FileRow(
+internal fun FileRow(
     item: BrowseItem.Media,
+    positions: PositionStore,
     onClick: () -> Unit,
     onRename: () -> Unit,
     onDelete: () -> Unit,
@@ -480,6 +568,11 @@ private fun FileRow(
     onIconClick: () -> Unit = {},
 ) {
     val menuState = rememberLongPressMenuState()
+    val watch = rememberWatchState(positions, item.uri)
+    // Played to the end: the empty-folder treatment (see Dimmed). A selected
+    // row is being acted on, so it keeps full strength.
+    val dim = watch.finished && !isSelected
+    val dimIcon = if (dim) Modifier.alpha(Dimmed.ICON) else Modifier
     Box {
         Row(
             modifier = Modifier
@@ -493,7 +586,7 @@ private fun FileRow(
             verticalAlignment = Alignment.CenterVertically,
         ) {
         Box(
-            modifier = Modifier
+            modifier = dimIcon
                 .size(40.dp)
                 .background(
                     if (isSelected) MaterialTheme.colorScheme.primary
@@ -529,16 +622,27 @@ private fun FileRow(
             Text(
                 text = item.name,
                 style = MaterialTheme.typography.bodyMedium,
+                color = if (dim) {
+                    MaterialTheme.colorScheme.onSurface.copy(alpha = Dimmed.LABEL)
+                } else {
+                    Color.Unspecified
+                },
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
-            ResumeHint(item.uri)
+            if (watch.resumeMs > PositionStore.RESUME_MIN_MS) {
+                Text(
+                    text = "Resume at ${formatTime(watch.resumeMs)}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.tertiary,
+                )
+            }
         }
         Icon(
             Icons.Filled.PlayCircle,
             contentDescription = "Play",
             tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.padding(start = 8.dp),
+            modifier = dimIcon.padding(start = 8.dp),
         )
         }
 
@@ -549,19 +653,6 @@ private fun FileRow(
             onRemove = null,
             onDelete = onDelete,
             onRename = onRename,
-        )
-    }
-}
-
-@Composable
-private fun ResumeHint(uri: String) {
-    val positions = App.get().positions
-    val ms = positions.get(uri)
-    if (ms > 1000) {
-        Text(
-            text = "Resume at ${formatTime(ms)}",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.tertiary,
         )
     }
 }

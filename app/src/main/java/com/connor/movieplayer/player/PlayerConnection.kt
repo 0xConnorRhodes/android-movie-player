@@ -116,10 +116,7 @@ class PlayerConnection(
                             // by PlaybackService on its own player, so it
                             // fires with the screen off even if this
                             // controller connection is not being serviced.
-                            currentItemUri()?.let {
-                                positions.clear(it)
-                                pushNow(finished = true)
-                            }
+                            currentItemUri()?.let { pushNow(finished = true) }
                         }
                         saveCurrent()
                     }
@@ -284,31 +281,35 @@ class PlayerConnection(
                         Log.i(TAG, "reconcile: controller moved on; skip")
                         return@launch
                     }
-                    if (server.finished) {
-                        positions.clear(uri)
-                        ctrl.seekInCurrentItem(0)
-                        Log.i(TAG, "reconcile: finished -> seekTo(0)")
-                    } else if (server.positionMs > 1000) {
-                        // Apply the server position only once the player is
-                        // STATE_READY. A seekTo() issued earlier is discarded
-                        // when the player resets to the media item's start
-                        // position upon reaching READY.
-                        if (ctrl.playbackState == Player.STATE_READY) {
-                            ctrl.seekInCurrentItem(server.positionMs)
-                            Log.i(TAG, "reconcile: seekTo(${server.positionMs}) (READY)")
-                        } else {
-                            pendingServerSeekMs = server.positionMs
-                            Log.i(
-                                TAG,
-                                "reconcile: pending seek ${server.positionMs} (state=${ctrl.playbackState})"
-                            )
+                    // Local state first, so the row is right even while the
+                    // seek below waits for READY.
+                    when (val seekTo = positions.adoptServer(uri, server.finished, server.positionMs)) {
+                        null -> Unit
+                        0L -> {
+                            ctrl.seekInCurrentItem(0)
+                            Log.i(TAG, "reconcile: finished -> seekTo(0)")
                         }
-                        if (server.speed > 0f) {
-                            ctrl.playbackParameters = PlaybackParameters(server.speed)
-                            sessionSpeed = server.speed
-                            positions.setSpeed(uri, server.speed)
+                        else -> {
+                            // Apply the server position only once the player is
+                            // STATE_READY. A seekTo() issued earlier is discarded
+                            // when the player resets to the media item's start
+                            // position upon reaching READY.
+                            if (ctrl.playbackState == Player.STATE_READY) {
+                                ctrl.seekInCurrentItem(seekTo)
+                                Log.i(TAG, "reconcile: seekTo($seekTo) (READY)")
+                            } else {
+                                pendingServerSeekMs = seekTo
+                                Log.i(
+                                    TAG,
+                                    "reconcile: pending seek $seekTo (state=${ctrl.playbackState})"
+                                )
+                            }
+                            if (server.speed > 0f) {
+                                ctrl.playbackParameters = PlaybackParameters(server.speed)
+                                sessionSpeed = server.speed
+                                positions.setSpeed(uri, server.speed)
+                            }
                         }
-                        positions.set(uri, server.positionMs)
                     }
                 }
                 positions.setLastSync(uri, server.positionMs, server.updatedAt)
@@ -402,6 +403,10 @@ class PlayerConnection(
         val c = _controller.value ?: return
         val uri = c.currentMediaItem?.mediaId ?: return
         if (uri.isEmpty()) return
+        // An ended player reports the duration as its position. Saved, that
+        // read as "Resume at <end>" on finished videos (the old bug), so
+        // the finished marker pushNow writes is the whole state here.
+        if (c.playbackState == Player.STATE_ENDED) return
         val pos = c.currentPosition.coerceAtLeast(0L)
         val speed = c.playbackParameters.speed
         val dur = c.duration.coerceAtLeast(0L)
@@ -418,7 +423,7 @@ class PlayerConnection(
             reconcilingUri != uri && now - lastPushAt > PUSH_INTERVAL_MS
         if (shouldPush) lastPushAt = now
         scope.launch(Dispatchers.IO) {
-            positions.set(uri, pos)
+            positions.set(uri, pos, dur)
             positions.setSpeed(uri, speed)
             if (!shouldPush) return@launch
             val at = sync.push(uri, pos, speed, dur, finished = false)
@@ -440,11 +445,13 @@ class PlayerConnection(
         val pos = c.currentPosition.coerceAtLeast(0L)
         val speed = c.playbackParameters.speed
         val dur = c.duration.coerceAtLeast(0L)
+        // Ended: the position is the duration, not a resume point.
+        val ended = c.playbackState == Player.STATE_ENDED
         val active = sync.isActive(uri)
         val reconciling = reconcilingUri == uri
         if (active && !reconciling) lastPushAt = SystemClock.elapsedRealtime()
         scope.launch(Dispatchers.IO) {
-            positions.set(uri, pos)
+            if (finished || ended) positions.markFinished(uri) else positions.set(uri, pos, dur)
             positions.setSpeed(uri, speed)
             if (!active || reconciling) return@launch
             val at = sync.push(uri, pos, speed, dur, finished)

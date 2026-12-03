@@ -1,0 +1,122 @@
+package com.connor.movieplayer.data
+
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
+
+/**
+ * The finished marker and how it interacts with resume positions: set at the
+ * end of playback and by a finished server snapshot, lifted by a new
+ * in-progress position, and never showing a resume position to the row.
+ */
+@RunWith(AndroidJUnit4::class)
+@Config(sdk = [35])
+class PositionStoreTest {
+
+    private val store = PositionStore(ApplicationProvider.getApplicationContext<Context>())
+    private val uri = "content://docs/tree/root/document/root%2Fshow%2F01.mp4"
+
+    @Test
+    fun `played to the end marks finished and exposes no resume position`() {
+        store.set(uri, 600_000L)
+
+        // PlayerConnection on STATE_ENDED: pushNow(finished = true).
+        store.markFinished(uri)
+
+        assertTrue(store.isFinished(uri))
+        assertEquals(0L, store.get(uri))
+    }
+
+    @Test
+    fun `server snapshot reporting finished marks it and restarts from 0`() {
+        store.set(uri, 600_000L)
+
+        val seekTo = store.adoptServer(uri, finished = true, positionMs = 2_400_000L)
+
+        assertEquals(0L, seekTo)
+        assertTrue(store.isFinished(uri))
+        assertEquals(0L, store.get(uri))
+    }
+
+    @Test
+    fun `server snapshot in progress adopts the position and lifts finished`() {
+        store.markFinished(uri)
+
+        val seekTo = store.adoptServer(uri, finished = false, positionMs = 900_000L)
+
+        assertEquals(900_000L, seekTo)
+        assertFalse(store.isFinished(uri))
+        assertEquals(900_000L, store.get(uri))
+    }
+
+    @Test
+    fun `server snapshot with no meaningful position changes nothing`() {
+        store.markFinished(uri)
+
+        assertNull(store.adoptServer(uri, finished = false, positionMs = 800L))
+
+        assertTrue(store.isFinished(uri))
+    }
+
+    @Test
+    fun `a new in-progress position lifts finished - the video is being rewatched`() {
+        store.markFinished(uri)
+
+        store.set(uri, 5_000L)
+
+        assertFalse(store.isFinished(uri))
+        assertEquals(5_000L, store.get(uri))
+    }
+
+    @Test
+    fun `a blip under a second is not progress - finished stands`() {
+        store.markFinished(uri)
+
+        store.set(uri, 800L)
+
+        assertTrue(store.isFinished(uri))
+        assertEquals(0L, store.get(uri))
+    }
+
+    @Test
+    fun `a video never played to the end is not finished`() {
+        store.set(uri, 5_000L)
+
+        assertFalse(store.isFinished(uri))
+        assertEquals(5_000L, store.get(uri))
+    }
+
+    @Test
+    fun `clear forgets the finished marker with the position`() {
+        store.markFinished(uri)
+
+        store.clear(uri)
+
+        assertFalse(store.isFinished(uri))
+        assertEquals(0L, store.get(uri))
+    }
+
+    @Test
+    fun `set records the duration the player reported`() {
+        store.set(uri, 5_000L, durationMs = 2_400_000L)
+
+        assertEquals(2_400_000L, store.duration(uri))
+    }
+
+    @Test
+    fun `a position within the end tolerance counts as the end`() {
+        assertTrue(PositionStore.isAtEnd(positionMs = 8_000L, durationMs = 8_000L))
+        assertTrue(PositionStore.isAtEnd(positionMs = 236_000L, durationMs = 240_000L))
+        assertFalse(PositionStore.isAtEnd(positionMs = 230_000L, durationMs = 240_000L))
+        // Unknown duration (never loaded, live): never "at the end".
+        assertFalse(PositionStore.isAtEnd(positionMs = 8_000L, durationMs = 0L))
+        assertFalse(PositionStore.isAtEnd(positionMs = 8_000L, durationMs = -9_223_372_036_854_775_807L))
+    }
+}

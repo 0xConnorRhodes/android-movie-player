@@ -171,7 +171,9 @@ class PlaybackService : MediaSessionService() {
                 )
             ) return@launch
             val app = App.get()
-            app.positions.clear(endedUri)
+            // Played out: no resume position, grayed in the browser (the
+            // controller side marks it too when its ENDED event is serviced).
+            app.positions.markFinished(endedUri)
             Preamp.set(app.positions.getGain(next.uri) ?: app.settings.defaultGainDb)
             val resume = app.positions.get(next.uri)
             val startMs = if (resume > 1000) resume else 0L

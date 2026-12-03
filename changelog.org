@@ -1,3 +1,64 @@
+* Videos played to the end gray out in the folder list like empty folders
+<2026-12-03 Thu>
+
+Bug (Connor, 2026-12-03): in the Folders tab, videos watched to the
+end showed "Resume at 40:19" (their full length) at full strength,
+indistinguishable from an episode in progress. He wanted them to look
+used up: the empty-folder treatment (dimmed icon and name) and no
+resume line.
+
+Root cause: on STATE_ENDED PlayerConnection cleared the stored
+position and then called pushNow(finished = true), which saves
+currentPosition, and an ended player reports the duration as its
+position. The 5s save loop then rewrote that same value every tick for
+as long as the app lived (it never looked at the playback state). So
+every finished video carried a "position" at its end, forever, with
+nothing local to tell it apart from a part-watched one.
+
+Fix: PositionStore now keeps a per-video finished marker. It drops
+the resume position and get() returns 0 for a finished video, so every
+reader (player start, rows, Recents) sees "restart from the top". A
+later position past the 1s resume threshold lifts it (the video is
+being rewatched); a sub-second blip does not. PlayerConnection marks
+finished on natural end and on a newer server snapshot that says
+finished (PositionStore.adoptServer; an in-progress snapshot adopts
+the position and lifts the marker), and saves nothing while the player
+sits ended. PlaybackService's autoplay advance marks the ended file
+the same way. In the Folders tab a finished row reuses the
+empty-folder alphas (icon 0.5, label 0.62, now one Dimmed object
+shared by folder and file rows) on the icon circle, the name and the
+play arrow, and shows no "Resume at". Rows re-read the store on every
+progress write, so a video that ends while its folder is on screen
+grays out in place. The mini player and playback are unchanged.
+
+Existing library: every video finished under an older build holds a
+position equal to its length. On folder open the browser converts a
+stored position within 5s of the file's end into finished, using the
+duration the player reported (stored from now on) or one
+MediaMetadataRetriever probe per never-played file, cached. It runs
+after the list is up and only touches videos holding a position; a
+legacy_finished telemetry event carries the folder and the count.
+
+Covered by PositionStoreTest (end marks finished with no resume
+position; a finished server snapshot marks it and an in-progress one
+lifts it; a new position lifts, a blip does not), FinishPlayedOutTest
+(legacy conversion from a cached and from a probed duration) and
+FileRowTest (finished row has no hint, the row follows the store
+live). New e2e scenario played-gray drives a video to the end and
+asserts no hint from the dump plus label and icon ink on the
+screenshot against the reference row (138 vs 222 and 79 vs 156 in
+light, 129 vs 207 and 65 vs 128 in dark, unfolded), across a restart,
+legacy seeded positions and a rewatch that brings a row back to full
+strength; partial rows keep their hint throughout. Regression runs on
+the same build: empty-folder-gray, autoplay-next, multi-select,
+recents-menu, context-menu-position, osd-seek and autoplay-screen-off
+all pass. New lib.sh primitives for other apps: e2e_ink_contrast,
+e2e_set_night, e2e_session_state / e2e_session_wait.
+
+Not changed: the Recents tab still shows "Resume at <end>" for
+server-merged finished entries, and the mini player's Playing/Paused
+label can sit stale after an in-place pause (both read state the
+compose does not observe). See $home_repo/apps/android/learnings/finished-video-resume-at-end.md.
 * Dismissing picture-in-picture keeps the audio playing (v131)
 <2026-12-03 Thu>
 

@@ -3,20 +3,84 @@ package com.connor.movieplayer.data
 import android.content.Context
 import androidx.core.content.edit
 import com.connor.movieplayer.sync.isNewerTimestamp
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
 import org.json.JSONArray
 
+/** Per-file playback state: resume position, finished marker, speed, gain, history. */
 class PositionStore(context: Context) {
     private val prefs = context.applicationContext
         .getSharedPreferences("movie_positions", Context.MODE_PRIVATE)
 
-    fun get(uri: String): Long = prefs.getLong(key(uri), 0L)
+    // Advanced on every progress write. Rows read prefs (memory) rather
+    // than hold state, so they collect this to re-read when a write lands
+    // from elsewhere — a video ending in the background while its folder
+    // is on screen.
+    private val _changes = MutableStateFlow(0L)
+    val changes: StateFlow<Long> = _changes
 
-    fun set(uri: String, positionMs: Long) {
-        prefs.edit { putLong(key(uri), positionMs.coerceAtLeast(0L)) }
+    /** Resume position in ms. 0 for a finished video: it restarts from the top. */
+    fun get(uri: String): Long =
+        if (isFinished(uri)) 0L else prefs.getLong(key(uri), 0L)
+
+    /**
+     * Records an in-progress position. Past [RESUME_MIN_MS] it is real
+     * progress, which lifts the finished marker: the video is being
+     * rewatched and has a resume point again.
+     */
+    fun set(uri: String, positionMs: Long, durationMs: Long = 0L) {
+        val pos = positionMs.coerceAtLeast(0L)
+        prefs.edit {
+            putLong(key(uri), pos)
+            if (durationMs > 0) putLong(durationKey(uri), durationMs)
+            if (pos > RESUME_MIN_MS) remove(finishedKey(uri))
+        }
+        _changes.update { it + 1 }
     }
 
+    /** Played to the end: no resume position, the browser row grays out. */
+    fun markFinished(uri: String) {
+        prefs.edit {
+            remove(key(uri))
+            putBoolean(finishedKey(uri), true)
+        }
+        _changes.update { it + 1 }
+    }
+
+    /**
+     * Applies a server state known to be newer than everything local
+     * (reconcile). Finished: mark it and restart from 0. In progress: adopt
+     * the position. Returns the position the player should seek to, or null
+     * when the server state implies none.
+     */
+    fun adoptServer(uri: String, finished: Boolean, positionMs: Long): Long? = when {
+        finished -> {
+            markFinished(uri)
+            0L
+        }
+        positionMs > RESUME_MIN_MS -> {
+            set(uri, positionMs)
+            positionMs
+        }
+        else -> null
+    }
+
+    fun isFinished(uri: String): Boolean = prefs.getBoolean(finishedKey(uri), false)
+
     fun clear(uri: String) {
-        prefs.edit { remove(key(uri)) }
+        prefs.edit {
+            remove(key(uri))
+            remove(finishedKey(uri))
+        }
+        _changes.update { it + 1 }
+    }
+
+    /** File duration in ms as last reported by the player or probed, 0 when unknown. */
+    fun duration(uri: String): Long = prefs.getLong(durationKey(uri), 0L)
+
+    fun setDuration(uri: String, durationMs: Long) {
+        if (durationMs > 0) prefs.edit { putLong(durationKey(uri), durationMs) }
     }
 
     /** Last-used playback speed for [uri], default 1x. Preserved across sessions. */
@@ -129,6 +193,8 @@ class PositionStore(context: Context) {
     }.getOrDefault(emptyList())
 
     private fun key(uri: String) = "pos:$uri"
+    private fun finishedKey(uri: String) = "fin:$uri"
+    private fun durationKey(uri: String) = "dur:$uri"
     private fun historyKey(uri: String) = "hist:$uri"
     private fun speedKey(uri: String) = "spd:$uri"
     private fun gainKey(uri: String) = "db:$uri"
@@ -139,5 +205,15 @@ class PositionStore(context: Context) {
     companion object {
         private const val MAX_HISTORY = 20
         private const val DEDUP_MS = 1000L
+
+        /** Below this a position is not a resume point (same gate as the "Resume at" hint). */
+        const val RESUME_MIN_MS = 1000L
+
+        /** How far from the end still counts as the end (container vs player duration drift). */
+        private const val ENDED_TOLERANCE_MS = 5000L
+
+        /** A position this close to the end of the file means the video was played out. */
+        fun isAtEnd(positionMs: Long, durationMs: Long): Boolean =
+            durationMs > 0 && positionMs >= durationMs - ENDED_TOLERANCE_MS
     }
 }

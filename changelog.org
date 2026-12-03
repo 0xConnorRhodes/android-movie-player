@@ -1,3 +1,30 @@
+* Dismissing picture-in-picture keeps the audio playing
+<2026-12-03 Thu>
+
+Bug (Connor, 2026-12-03): dragging the PiP window to the X stopped
+playback entirely. He wants the dismissal to hand off to audio-only
+background playback instead: the window goes away, the audio keeps
+playing.
+
+Mechanism: playback lives in PlaybackService, which already plays in
+the background under its media notification (locked-phone playback
+uses the same path). The only teardown on dismissal was
+MainActivity.onStop: stopped while still flagged as PiP on a lit
+screen, it called PlayerConnection.stop(), which pushed the position
+and stopped the service player.
+
+Fix: onStop now asks PipDismissal (new pure decision, unit-tested).
+A stop while in PiP on a lit screen is a dismissal and maps to
+CONTINUE_IN_BACKGROUND: PlayerConnection.continueInBackground()
+keeps stop()'s position bookkeeping (pushNow) but never stops the
+service player, so the audio continues under the media notification.
+Screen-off while floating still leaves the player entirely alone
+(the PiP window returns after unlock), expanding PiP back to full
+screen is unchanged, and no other stop path is touched. Covered by
+PipDismissalTest and the pip-screen-off e2e scenario, whose dismissal
+leg now asserts the session stays PLAYING with the saved position
+advancing after the window is gone (it previously asserted the stop).
+
 * Autoplay advance moves into PlaybackService so it fires with the screen off (v130)
 <2026-12-01 Tue>
 

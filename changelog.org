@@ -1,4 +1,4 @@
-* Videos played to the end gray out in the folder list like empty folders
+* Videos played to the end gray out in the folder list like empty folders (v132)
 <2026-12-03 Thu>
 
 Bug (Connor, 2026-12-03): in the Folders tab, videos watched to the

@@ -21,6 +21,36 @@ class PositionStore(context: Context) {
     private val _changes = MutableStateFlow(0L)
     val changes: StateFlow<Long> = _changes
 
+    // Guards the finished/position pair: watch() reads both under this
+    // lock and the writers below mutate under it, so a row can never
+    // observe a torn state (finished = true alongside a resume position)
+    // when a write from another thread lands between the two reads.
+    private val lock = Any()
+
+    /** A row's view of one file: finished, and where it would resume. */
+    data class Watch(val finished: Boolean, val resumeMs: Long)
+
+    /**
+     * Atomic [Watch] for [uri]. A finished video reports no resume
+     * position, matching [get]. Both fields are read under [lock] so a
+     * concurrent [set] / [markFinished] cannot tear the pair.
+     */
+    fun watch(uri: String): Watch = synchronized(lock) {
+        val finished = isFinished(uri)
+        Watch(finished, if (finished) 0L else prefs.getLong(key(uri), 0L))
+    }
+
+    /**
+     * Lifts the finished marker without touching anything else: a fresh
+     * play of a finished video is a rewatch, so its new progress must be
+     * allowed to save (the player savers skip finished videos, which is
+     * what keeps a stale session from resurrecting a marked-played row).
+     */
+    fun clearFinished(uri: String) {
+        synchronized(lock) { prefs.edit { remove(finishedKey(uri)) } }
+        _changes.update { it + 1 }
+    }
+
     /** Resume position in ms. 0 for a finished video: it restarts from the top. */
     fun get(uri: String): Long =
         if (isFinished(uri)) 0L else prefs.getLong(key(uri), 0L)
@@ -32,19 +62,23 @@ class PositionStore(context: Context) {
      */
     fun set(uri: String, positionMs: Long, durationMs: Long = 0L) {
         val pos = positionMs.coerceAtLeast(0L)
-        prefs.edit {
-            putLong(key(uri), pos)
-            if (durationMs > 0) putLong(durationKey(uri), durationMs)
-            if (pos > RESUME_MIN_MS) remove(finishedKey(uri))
+        synchronized(lock) {
+            prefs.edit {
+                putLong(key(uri), pos)
+                if (durationMs > 0) putLong(durationKey(uri), durationMs)
+                if (pos > RESUME_MIN_MS) remove(finishedKey(uri))
+            }
         }
         _changes.update { it + 1 }
     }
 
     /** Played to the end: no resume position, the browser row grays out. */
     fun markFinished(uri: String) {
-        prefs.edit {
-            remove(key(uri))
-            putBoolean(finishedKey(uri), true)
+        synchronized(lock) {
+            prefs.edit {
+                remove(key(uri))
+                putBoolean(finishedKey(uri), true)
+            }
         }
         _changes.update { it + 1 }
     }

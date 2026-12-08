@@ -119,6 +119,40 @@ class PositionStoreTest {
     }
 
     @Test
+    fun `watch reports a finished video with no resume position`() {
+        store.set(uri, 38_000L, durationMs = 240_000L)
+
+        store.markFinished(uri)
+
+        val watch = store.watch(uri)
+        assertTrue(watch.finished)
+        assertEquals(0L, watch.resumeMs)
+    }
+
+    @Test
+    fun `watch reports the resume position of a part-watched video`() {
+        store.set(uri, 38_000L, durationMs = 240_000L)
+
+        val watch = store.watch(uri)
+
+        assertFalse(watch.finished)
+        assertEquals(38_000L, watch.resumeMs)
+    }
+
+    @Test
+    fun `clearFinished lifts the marker so a rewatch can save progress`() {
+        store.set(uri, 38_000L, durationMs = 240_000L)
+        store.markFinished(uri)
+
+        store.clearFinished(uri)
+
+        assertFalse(store.isFinished(uri))
+        // The rewatch starts from the top and saves fresh progress.
+        store.set(uri, 5_000L)
+        assertEquals(5_000L, store.get(uri))
+    }
+
+    @Test
     fun `set records the duration the player reported`() {
         store.set(uri, 5_000L, durationMs = 2_400_000L)
 

@@ -17,6 +17,19 @@ known duration, finished = true, plus the "stop" history point), so
 other devices see it as played too. Offline, PlaybackSync queues the
 push and flushes it later. No parallel played flag was added.
 
+Fix on top (same day, after the first pooled-AVD e2e run failed):
+marking a video played while it sat paused in the mini player did not
+stick. The still-loaded PlayerConnection kept saving the frozen
+position (saveCurrent every 5s, pushNow on pause), and
+PositionStore.set stored it again and lifted the finished marker, so
+the row showed "Resume at 0:38" again, at one point torn alongside the
+finished dimming. The player savers now skip finished videos entirely,
+a fresh play (or pressing play on the still-loaded item) lifts the
+marker through the new PositionStore.clearFinished as a rewatch, and
+rows read the finished/resume pair through the atomic
+PositionStore.watch snapshot. The e2e scenario's assertions were
+correct as written.
+
 Covered by PositionStoreTest (mark played from a part-watched state
 finishes the video, exposes no resume position, and keeps the known
 duration for the sync push) and TouchMenuTest (the menu renders "Mark
@@ -25,8 +38,6 @@ omits it when none is). New e2e scenario mark-played plays a video
 partway, long-presses it, taps "Mark played", and asserts the row has
 no resume hint and is dimmed against its untouched neighbour, with no
 confirmation dialog, and that the state survives a restart.
-
-* Videos played to the end gray out in the folder list like empty folders (v132)
 * Delete everywhere on the bar shown when a video finishes (v190)
 
 The bar shown when a video finishes now offers Delete everywhere next to Remove download. Remove download still deletes only the copy on this device. Delete everywhere asks for confirmation, then deletes the video from the server and from this device. Dismissing the bar still changes nothing.

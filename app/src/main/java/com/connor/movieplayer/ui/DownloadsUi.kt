@@ -496,7 +496,11 @@ private fun rememberUnifiedWatchState(
     val remoteRevision by remoteWatch.changes.collectAsState()
     return remember(revision, remoteRevision, entry.relpath, entry.localUri) {
         if (entry.localUri != null) {
-            UnifiedWatch(positions.isFinished(entry.localUri), positions.get(entry.localUri))
+            // One atomic read: reading isFinished and get separately let a
+            // concurrent progress write tear the pair (finished = true with
+            // the old resume position still attached).
+            val w = positions.watch(entry.localUri)
+            UnifiedWatch(w.finished, w.resumeMs)
         } else {
             // Not on this device: watched is whatever the synced playback
             // records say for this relpath (PlaybackSync reconciles them in).

@@ -122,6 +122,14 @@ class PlayerConnection(
                     }
 
                     override fun onIsPlayingChanged(isPlaying: Boolean) {
+                        if (isPlaying) {
+                            // Pressing play on a still-loaded finished
+                            // item is a rewatch, same as play(): lift the
+                            // marker so this session's progress can save.
+                            currentItemUri()?.let {
+                                if (positions.isFinished(it)) positions.clearFinished(it)
+                            }
+                        }
                         saveCurrent()
                         if (isPlaying) {
                             // Progress made on another device (e.g. mpv on the
@@ -195,6 +203,11 @@ class PlayerConnection(
             )
         }
         val resume = positions.get(uri)
+        // A fresh play of a finished video is a rewatch: lift the marker
+        // now, because the savers below skip finished videos (that skip
+        // is what stops a stale session resurrecting a marked-played
+        // video), and this session's progress must be allowed to save.
+        if (positions.isFinished(uri)) positions.clearFinished(uri)
         val startMs = if (resume > 1000) resume else 0L
         // Session speed wins over this file's saved speed: a speed set
         // on the previous video stays in effect across an autoplay
@@ -407,6 +420,13 @@ class PlayerConnection(
         // read as "Resume at <end>" on finished videos (the old bug), so
         // the finished marker pushNow writes is the whole state here.
         if (c.playbackState == Player.STATE_ENDED) return
+        // A finished video has no position to save. Without this guard
+        // this tick (and pushNow on pause) rewrote the frozen position
+        // of a video the user had marked played from a row menu while
+        // it sat paused in the mini player: set() stored the position
+        // again and lifted the finished marker, so the row kept its
+        // "Resume at" hint (or flickered back to unplayed entirely).
+        if (positions.isFinished(uri)) return
         val pos = c.currentPosition.coerceAtLeast(0L)
         val speed = c.playbackParameters.speed
         val dur = c.duration.coerceAtLeast(0L)
@@ -451,7 +471,17 @@ class PlayerConnection(
         val reconciling = reconcilingUri == uri
         if (active && !reconciling) lastPushAt = SystemClock.elapsedRealtime()
         scope.launch(Dispatchers.IO) {
-            if (finished || ended) positions.markFinished(uri) else positions.set(uri, pos, dur)
+            if (finished || ended) {
+                positions.markFinished(uri)
+            } else if (positions.isFinished(uri)) {
+                // Stale push for a video marked played since this session
+                // loaded it: writing the frozen position back would lift
+                // the finished marker locally and un-finish it on the
+                // server. The mark stands; nothing is pushed.
+                return@launch
+            } else {
+                positions.set(uri, pos, dur)
+            }
             positions.setSpeed(uri, speed)
             if (!active || reconciling) return@launch
             val at = sync.push(uri, pos, speed, dur, finished)

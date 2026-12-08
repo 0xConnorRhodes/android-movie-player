@@ -249,6 +249,7 @@ fun UnifiedMediaRow(
     onRemoveDownload: () -> Unit,
     onRename: (() -> Unit)? = null,
     onDelete: () -> Unit,
+    onMarkPlayed: (() -> Unit)? = null,
 ) {
     val menuState = rememberLongPressMenuState()
     val watch = rememberUnifiedWatchState(positions, remoteWatch, entry)
@@ -397,6 +398,7 @@ fun UnifiedMediaRow(
             onRemove = null,
             onDelete = onDelete,
             onRename = if (entry.downloaded) onRename else null,
+            onMarkPlayed = onMarkPlayed,
             deleteLabel = "Delete everywhere",
             extraItems = {
                 when (entry.state) {
@@ -837,6 +839,11 @@ fun SearchScreen(
                             }
                         },
                         onDelete = { deleteFor = entry },
+                        onMarkPlayed = entry.localUri?.let { u ->
+                            {
+                                scope.launch { markPlayed(app.positions, app.sync, u) }
+                            }
+                        },
                     )
                 }
             }

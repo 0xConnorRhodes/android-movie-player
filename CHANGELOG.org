@@ -1,3 +1,32 @@
+* "Mark played" in the folder browser long-press menu
+
+Connor asked (2026-12-08) for a "Mark played" entry in the long-press
+menu on a video file in the Folders browser, next to Rename and Delete
+file. The menu component (MediaRowMenu) is shared, so the entry also
+appears on the New and Recent rows; folder rows do not get it.
+
+Choosing it marks the file played with no confirmation dialog: the
+menu dismisses and the row updates in place. The write is the same one
+a natural finish makes (new markPlayed helper in the ui package):
+PositionStore.markFinished drops the resume position and sets the
+finished marker, so the row grays out with the played dimming and the
+state persists in the store exactly like a played-out video, and the
+finished state is then pushed through PlaybackSync the way
+PlayerConnection.pushNow pushes it on STATE_ENDED (position = the
+known duration, finished = true, plus the "stop" history point), so
+other devices see it as played too. Offline, PlaybackSync queues the
+push and flushes it later. No parallel played flag was added.
+
+Covered by PositionStoreTest (mark played from a part-watched state
+finishes the video, exposes no resume position, and keeps the known
+duration for the sync push) and TouchMenuTest (the menu renders "Mark
+played" and invokes the callback when a callback is supplied, and
+omits it when none is). New e2e scenario mark-played plays a video
+partway, long-presses it, taps "Mark played", and asserts the row has
+no resume hint and is dimmed against its untouched neighbour, with no
+confirmation dialog, and that the state survives a restart.
+
+* Videos played to the end gray out in the folder list like empty folders (v132)
 * Delete everywhere on the bar shown when a video finishes (v190)
 
 The bar shown when a video finishes now offers Delete everywhere next to Remove download. Remove download still deletes only the copy on this device. Delete everywhere asks for confirmation, then deletes the video from the server and from this device. Dismissing the bar still changes nothing.

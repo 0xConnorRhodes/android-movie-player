@@ -832,6 +832,11 @@ private fun UnifiedFolderList(
                             positions = positions,
                             remoteWatch = app.remoteWatch,
                             online = online,
+                            onMarkPlayed = entry.localUri?.let { u ->
+                                {
+                                    scope.launch { markPlayed(positions, app.sync, u) }
+                                }
+                            },
                             isSelected = entry.relpath in selectedKeys,
                             selectionActive = selectedKeys.isNotEmpty(),
                             onIconClick = { onToggleSelect(entry.relpath) },

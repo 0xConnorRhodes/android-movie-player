@@ -14,6 +14,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -95,5 +96,51 @@ class TouchMenuTest {
         // Menu contents render (actions are MediaRowMenu's, unchanged).
         rule.onNodeWithText("Remove from Recents").assertExists()
         rule.onNodeWithText("Delete file").assertExists()
+    }
+
+    @Test
+    fun markPlayed_rendersInMenuAndInvokesCallback() {
+        var marked = 0
+        var state: LongPressMenuState? = null
+        rule.setContent {
+            val s = rememberLongPressMenuState()
+            state = s
+            Box(Modifier.size(300.dp)) {
+                MediaRowMenu(
+                    expanded = s.expanded,
+                    pressOffset = s.pressOffset,
+                    onDismiss = { s.dismiss() },
+                    onRemove = null,
+                    onDelete = {},
+                    onMarkPlayed = { marked++ },
+                )
+            }
+        }
+        rule.runOnIdle { state!!.open() }
+        rule.onNodeWithText("Mark played").assertExists()
+        rule.onNodeWithText("Mark played").performClick()
+        rule.waitForIdle()
+        assertEquals(1, marked)
+        assertTrue(!state!!.expanded)
+    }
+
+    @Test
+    fun markPlayed_absentWhenNoCallback() {
+        var state: LongPressMenuState? = null
+        rule.setContent {
+            val s = rememberLongPressMenuState()
+            state = s
+            Box(Modifier.size(300.dp)) {
+                MediaRowMenu(
+                    expanded = s.expanded,
+                    pressOffset = s.pressOffset,
+                    onDismiss = { s.dismiss() },
+                    onRemove = null,
+                    onDelete = {},
+                )
+            }
+        }
+        rule.runOnIdle { state!!.open() }
+        rule.onNodeWithText("Mark played").assertDoesNotExist()
     }
 }

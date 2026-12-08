@@ -35,6 +35,21 @@ class PositionStoreTest {
     }
 
     @Test
+    fun `mark played from the long-press menu finishes a part-watched video`() {
+        // The menu's write path (markPlayed in MarkPlayed.kt) starts with
+        // exactly this store call on a video partway through.
+        store.set(uri, 600_000L, durationMs = 2_400_000L)
+
+        store.markFinished(uri)
+
+        assertTrue(store.isFinished(uri))
+        assertEquals(0L, store.get(uri))
+        // The known duration survives, so the finished sync push can
+        // report it the way a natural finish does.
+        assertEquals(2_400_000L, store.duration(uri))
+    }
+
+    @Test
     fun `server snapshot reporting finished marks it and restarts from 0`() {
         store.set(uri, 600_000L)
 

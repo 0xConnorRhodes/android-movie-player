@@ -29,6 +29,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
@@ -347,6 +348,15 @@ private fun RecentsPage(
                             refreshKey++
                         },
                         onDelete = { deleteFor = entry },
+                        onMarkPlayed = if (entry.downloaded) {
+                            {
+                                scope.launch {
+                                    markPlayed(App.get().positions, App.get().sync, entry.uri)
+                                }
+                            }
+                        } else {
+                            null
+                        },
                     )
                 }
             }
@@ -501,6 +511,11 @@ private fun NewPage(
                             scope.launch { app.catalog.removeDownload(entry.relpath) }
                         },
                         onDelete = { deleteFor = entry },
+                        onMarkPlayed = entry.localUri?.let { u ->
+                            {
+                                scope.launch { markPlayed(app.positions, app.sync, u) }
+                            }
+                        },
                     )
                 }
             }
@@ -685,6 +700,11 @@ private fun DownloadedPage(
                             scope.launch { app.catalog.removeDownload(entry.relpath) }
                         },
                         onDelete = { deleteFor = entry },
+                        onMarkPlayed = uri?.let { u ->
+                            {
+                                scope.launch { markPlayed(app.positions, app.sync, u) }
+                            }
+                        },
                     )
                 }
             }
@@ -771,6 +791,7 @@ private fun RecentRow(
     onClick: () -> Unit,
     onRemove: () -> Unit,
     onDelete: () -> Unit,
+    onMarkPlayed: (() -> Unit)? = null,
 ) {
     val ms = entry.positionMs
     val menuState = rememberLongPressMenuState()
@@ -829,6 +850,7 @@ private fun RecentRow(
             onDismiss = { menuState.dismiss() },
             onRemove = onRemove,
             onDelete = onDelete,
+            onMarkPlayed = onMarkPlayed,
         )
     }
 }
@@ -847,6 +869,7 @@ internal fun MediaRowMenu(
     onRemove: (() -> Unit)?,
     onDelete: () -> Unit,
     onRename: (() -> Unit)? = null,
+    onMarkPlayed: (() -> Unit)? = null,
     deleteLabel: String = "Delete file",
     extraItems: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {},
 ) {
@@ -856,6 +879,16 @@ internal fun MediaRowMenu(
         onDismiss = onDismiss,
         modifier = Modifier.width(220.dp),
     ) {
+        if (onMarkPlayed != null) {
+            DropdownMenuItem(
+                text = { Text("Mark played") },
+                leadingIcon = { Icon(Icons.Filled.CheckCircle, contentDescription = null) },
+                onClick = {
+                    onDismiss()
+                    onMarkPlayed()
+                },
+            )
+        }
         if (onRename != null) {
             DropdownMenuItem(
                 text = { Text("Rename") },

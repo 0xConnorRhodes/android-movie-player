@@ -1,4 +1,4 @@
-* Bottom toolbar: preamp, clip and PiP dead again on the Fold
+* Bottom toolbar: preamp, clip and PiP dead again on the Fold (v138)
 <2026-12-09 Tue>
 
 Recurrence of the v125/v126 bug, caught on video (Connor, 2026-12-09

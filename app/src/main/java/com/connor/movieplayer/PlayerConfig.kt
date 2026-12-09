@@ -156,6 +156,22 @@ object PlayerConfig {
      * breakpoint as the speed-swipe constant above. */
     const val OsdSingleRowMinSmallestWidthDp = 600
 
+    /**
+     * How much the chrome row's content may exceed the row's width before
+     * the row becomes horizontally scrollable. Below this, the row lays out
+     * as a plain Row. A horizontalScroll with no travel is not harmless:
+     * its drag detector still claims every touch that drifts horizontally
+     * past touch slop, silently cancelling the click of whatever control
+     * the finger was on (v132 bug: a thumb-roll tap on the preamp pill,
+     * clip and PiP controls did nothing while the row could not even move
+     * to show why). Controls are 48dp icon buttons and ~40-55dp pills, so
+     * up to this much overflow only eats the trailing control's invisible
+     * touch padding — glyphs start 10-12dp inside their boxes. Real
+     * overflow (bigger font scales, narrower windows) still gets a
+     * scrollable row; there the trade is honest because the row visibly
+     * scrolls. */
+    const val ChromeOverflowToleranceDp = 12
+
     /** Largest smallest-screen-width (dp) that still counts as the FOLDED
      * cover display for the full-screen rule: at or below this width, a
      * foldable held in portrait shows the system bars (the one-swipe path

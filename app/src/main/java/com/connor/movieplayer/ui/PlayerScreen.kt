@@ -30,12 +30,14 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.displayCutout
@@ -107,6 +109,7 @@ import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -2469,7 +2472,7 @@ fun PlayerScreen(
                                     showSkipTuning = true
                                 })
                             .height(pillHeight)
-                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                            .padding(horizontal = 11.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
@@ -2513,7 +2516,7 @@ fun PlayerScreen(
                                     connection.setAutoplayNext(!on)
                                 })
                             .height(pillHeight)
-                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                            .padding(horizontal = 11.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
@@ -2547,18 +2550,110 @@ fun PlayerScreen(
                         }
                     }
 
-                    // Scrollable in BOTH layouts: a fixed narrow row
-                    // whose content outgrows the window width lays its
-                    // trailing items (preamp, clip, PiP) out past the
-                    // right edge, where they draw but cannot be hit.
-                    // Scrolling keeps every control reachable at any
-                    // width / density / font scale.
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
+                    // Shared chrome tail — brightness / speed / preamp /
+                    // clip / PiP, both layouts. (The wide layout puts the
+                    // fold-sensitive toggles ahead of it, see below.)
+                    val chromeTail: @Composable () -> Unit = {
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(Color(0x33FFFFFF))
+                                .clickable {
+                                    controlsActivity++
+                                    brightnessExpanded = !brightnessExpanded
+                                    if (brightnessExpanded) {
+                                        speedExpanded = false
+                                        gainExpanded = false
+                                    }
+                                }
+                                .padding(horizontal = 13.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                Icons.Filled.BrightnessHigh,
+                                contentDescription = "Brightness",
+                                tint = Color.White,
+                                modifier = Modifier.size(27.dp)
+                            )
+                        }
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(Color(0x33FFFFFF))
+                                .clickable {
+                                    controlsActivity++
+                                    speedExpanded = !speedExpanded
+                                    if (speedExpanded) {
+                                        brightnessExpanded = false
+                                        gainExpanded = false
+                                    }
+                                }
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Filled.Speed, contentDescription = "Speed", tint = Color.White, modifier = Modifier.size(18.dp))
+                            Text(
+                                MediaSupport.speedLabel(speed),
+                                color = Color.White,
+                                modifier = Modifier.padding(start = 4.dp)
+                            )
+                        }
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(Color(0x33FFFFFF))
+                                .clickable {
+                                    controlsActivity++
+                                    telemetry.event("toolbar_click", mapOf("control" to "preamp"))
+                                    gainExpanded = !gainExpanded
+                                    if (gainExpanded) {
+                                        brightnessExpanded = false
+                                        speedExpanded = false
+                                    }
+                                }
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Filled.GraphicEq, contentDescription = "Preamp", tint = Color.White, modifier = Modifier.size(18.dp))
+                            Text(
+                                "${gainValue.toInt()}dB",
+                                color = Color.White,
+                                modifier = Modifier.padding(start = 4.dp)
+                            )
+                        }
+                        if (duration > 0 && uri != null) {
+                            IconButton(onClick = {
+                                controlsActivity++
+                                telemetry.event("toolbar_click", mapOf("control" to "clip"))
+                                controlsVisible = false
+                                showTrim = true
+                            }) {
+                                Icon(
+                                    Icons.Filled.ContentCut,
+                                    contentDescription = "Make a clip",
+                                    tint = Color.White
+                                )
+                            }
+                        }
+                        if (pipSupported) {
+                            IconButton(onClick = {
+                                controlsActivity++
+                                telemetry.event("toolbar_click", mapOf("control" to "pip"))
+                                // Strip the chrome immediately so the pop-out
+                                // transition animates from bare video.
+                                controlsVisible = false
+                                (context as? MainActivity)?.maybeEnterPip()
+                            }) {
+                                Icon(
+                                    Icons.Filled.PictureInPictureAlt,
+                                    contentDescription = "Picture in picture",
+                                    tint = Color.White
+                                )
+                            }
+                        }
+                    }
+                    // Chrome head — history + lock, both layouts.
+                    val chromeHead: @Composable () -> Unit = {
                         Box {
                             IconButton(onClick = {
                                 controlsActivity++
@@ -2605,111 +2700,36 @@ fun PlayerScreen(
                         }) {
                             Icon(Icons.Filled.Lock, contentDescription = "Lock", tint = Color.White)
                         }
-                        if (osdSingleRow) {
-                            fullScreenToggle()
-                            skipSilenceToggle()
-                            autoplayToggle()
-                        }
+                    }
+
+                    // Wide layout: one bottom bar — the chrome group
+                    // scrolls (only when it truly overflows, see
+                    // ChromeScroller), start-aligned, and the transport
+                    // group FIXED at the bar's end, outside the scroller.
+                    // The transport used to sit inside the scrollable row
+                    // behind a weight(1f) spacer: a weight inside a
+                    // horizontally scrollable Row measures against
+                    // unbounded width and collapses to zero, so the
+                    // transport hugged PiP and — at tighter widths — fell
+                    // out of the window entirely.
+                    if (osdSingleRow) {
                         Row(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(50))
-                                .background(Color(0x33FFFFFF))
-                                .clickable {
-                                    controlsActivity++
-                                    brightnessExpanded = !brightnessExpanded
-                                    if (brightnessExpanded) {
-                                        speedExpanded = false
-                                        gainExpanded = false
-                                    }
-                                }
-                                .padding(horizontal = 15.dp, vertical = 9.dp),
+                            modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(
-                                Icons.Filled.BrightnessHigh,
-                                contentDescription = "Brightness",
-                                tint = Color.White,
-                                modifier = Modifier.size(27.dp)
-                            )
-                        }
-                        Row(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(50))
-                                .background(Color(0x33FFFFFF))
-                                .clickable {
-                                    controlsActivity++
-                                    speedExpanded = !speedExpanded
-                                    if (speedExpanded) {
-                                        brightnessExpanded = false
-                                        gainExpanded = false
-                                    }
-                                }
-                                .padding(horizontal = 12.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(Icons.Filled.Speed, contentDescription = "Speed", tint = Color.White, modifier = Modifier.size(18.dp))
-                            Text(
-                                MediaSupport.speedLabel(speed),
-                                color = Color.White,
-                                modifier = Modifier.padding(start = 4.dp)
-                            )
-                        }
-                        Row(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(50))
-                                .background(Color(0x33FFFFFF))
-                                .clickable {
-                                    controlsActivity++
-                                    telemetry.event("toolbar_click", mapOf("control" to "preamp"))
-                                    gainExpanded = !gainExpanded
-                                    if (gainExpanded) {
-                                        brightnessExpanded = false
-                                        speedExpanded = false
-                                    }
-                                }
-                                .padding(horizontal = 12.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(Icons.Filled.GraphicEq, contentDescription = "Preamp", tint = Color.White, modifier = Modifier.size(18.dp))
-                            Text(
-                                "${gainValue.toInt()}dB",
-                                color = Color.White,
-                                modifier = Modifier.padding(start = 4.dp)
-                            )
-                        }
-                        if (duration > 0 && uri != null) {
-                            IconButton(onClick = {
-                                controlsActivity++
-                                telemetry.event("toolbar_click", mapOf("control" to "clip"))
-                                controlsVisible = false
-                                showTrim = true
-                            }) {
-                                Icon(
-                                    Icons.Filled.ContentCut,
-                                    contentDescription = "Make a clip",
-                                    tint = Color.White
-                                )
+                            ChromeScroller(modifier = Modifier.weight(1f)) {
+                                chromeHead()
+                                fullScreenToggle()
+                                skipSilenceToggle()
+                                autoplayToggle()
+                                chromeTail()
                             }
-                        }
-                        if (pipSupported) {
-                            IconButton(onClick = {
-                                controlsActivity++
-                                telemetry.event("toolbar_click", mapOf("control" to "pip"))
-                                // Strip the chrome immediately so the pop-out
-                                // transition animates from bare video.
-                                controlsVisible = false
-                                (context as? MainActivity)?.maybeEnterPip()
-                            }) {
-                                Icon(
-                                    Icons.Filled.PictureInPictureAlt,
-                                    contentDescription = "Picture in picture",
-                                    tint = Color.White
-                                )
-                            }
-                        }
-                        if (osdSingleRow) {
-                            Spacer(Modifier.weight(1f))
                             transportGroup()
+                        }
+                    } else {
+                        ChromeScroller(modifier = Modifier.fillMaxWidth()) {
+                            chromeHead()
+                            chromeTail()
                         }
                     }
                 }
@@ -3002,5 +3022,58 @@ private class GestureTrace {
     private companion object {
         const val SAMPLE_MS = 40L
         const val CAP = 80
+    }
+}
+
+/**
+ * The OSD chrome row: a plain Row while the controls fit the row's width,
+ * horizontally scrollable only once they overflow it by more than
+ * [PlayerConfig.ChromeOverflowToleranceDp].
+ *
+ * Why not always scrollable: a horizontalScroll with no travel still arms
+ * its drag detector over every control, and any touch that drifts
+ * horizontally past touch slop — a normal thumb-roll on a phone — is then
+ * claimed by the scroller, cancelling the click of the control under the
+ * finger. With content that fits, the row cannot even move to show why.
+ * That exact silent theft is the v132 dead-buttons bug (preamp pill, clip
+ * and PiP ignored on the real Pixel 9 Pro Fold while every synthetic
+ * `input tap` — which never drifts — worked in the e2e). Controls are
+ * 48dp icon buttons and ~40-55dp pills, so below the tolerance the
+ * overflow only eats the trailing control's invisible touch padding; at
+ * or above it the icons themselves would clip, and a scrollable row with
+ * real, visible travel is the right tool.
+ *
+ * The content measures itself unbounded (wrapContentSize(unbounded)),
+ * which is what makes the overflow check work BEFORE any scroller
+ * exists: a plain child of a bounded Row would report the clamped width
+ * and always look like it fits.
+ */
+@Composable
+internal fun ChromeScroller(
+    modifier: Modifier = Modifier,
+    state: ScrollState = rememberScrollState(),
+    content: @Composable () -> Unit,
+) {
+    val density = LocalDensity.current
+    val tolerancePx = remember(density) {
+        with(density) { PlayerConfig.ChromeOverflowToleranceDp.dp.roundToPx() }
+    }
+    var viewportWidth by remember { mutableIntStateOf(0) }
+    var contentWidth by remember { mutableIntStateOf(0) }
+    val overflow = contentWidth - viewportWidth > tolerancePx
+    Row(
+        modifier = modifier
+            .onSizeChanged { viewportWidth = it.width }
+            .then(if (overflow) Modifier.horizontalScroll(state) else Modifier),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .wrapContentSize(align = Alignment.TopStart, unbounded = true)
+                .onSizeChanged { contentWidth = it.width }
+        ) {
+            content()
+        }
     }
 }

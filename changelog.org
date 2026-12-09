@@ -1,3 +1,44 @@
+* Bottom toolbar: preamp, clip and PiP dead again on the Fold
+<2026-12-09 Tue>
+
+Recurrence of the v125/v126 bug, caught on video (Connor, 2026-12-09
+~07:40 CST): unfolded Pixel 9 Pro Fold, Movie Player v132, taps with
+visible tap indicators on the preamp (8dB) pill, the scissors and the
+PiP button do nothing; the speed pill in the same row works; exactly
+one toolbar_click (control=preamp) in the telemetry window.
+
+Mechanism (this time with the taps' coordinates, from the gesture
+telemetry): not layout overlap — the chrome row's
+Modifier.horizontalScroll arms a drag detector over every control, and
+any touch that drifts horizontally past touch slop (~8dp) is claimed
+by the scroller, which cancels the click of the control under the
+finger. At the Fold's width the row's content fits (zero travel), so
+the scroller steals taps with zero feedback — the row cannot even
+move to show why. Synthetic input tap never drifts, which is why the
+toolbar-controls e2e stayed green through v132. Connor's dead taps
+show up in telemetry as 20-86ms pan events at the pill coordinates;
+his one slow touch is the lone toolbar_click; the bottom-edge flicks
+that look like PiP attempts are home-swipes (auto-PiP), not button
+taps.
+
+Fix, by construction (PlayerScreen ChromeScroller + PlayerConfig.
+ChromeOverflowToleranceDp): the row is a plain Row while the controls
+fit it, and only arms the scroller past a 12dp overflow tolerance
+(below that, overflow only eats the trailing control's invisible
+touch padding). The transport group moves OUT of the scroller — it
+was inside behind a weight(1f) spacer, which measures against
+unbounded width, collapses to zero, and parked Back 30s against PiP
+(at sw615dp it fell out of the window entirely); the transport is now
+fixed at the bar's end, outside the scroller. Pill paddings trimmed
+1-2dp so the Fold's real geometry fits at font scales 1.0-1.3 with
+no scroller at all. Drifted taps (input swipe, ~13dp of drift) now
+verified for preamp/clip/PiP in BOTH postures in toolbar-controls;
+they fail on the pre-fix build. While wiring that up, another e2e
+bug surfaced: the preamp assertion polled for text "Preamp", which
+matches the pill's own content-desc, so it passed vacuously with the
+panel closed. It polls "Default" now, which only exists in the open
+panel.
+
 * Videos played to the end gray out in the folder list like empty folders (v132)
 <2026-12-03 Thu>
 

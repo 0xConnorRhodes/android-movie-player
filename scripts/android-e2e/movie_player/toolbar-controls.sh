@@ -20,6 +20,19 @@
 # override (480dpi still yields a >600dp smallest width, so it was
 # the same single-row layout a third time).
 #
+# v133: the whole scenario now runs at 480dpi — Connor's real
+# unfolded Pixel 9 Pro Fold geometry (2076x2152@480 = 692dp
+# smallest width, still single-row) — because the v132 recurrence
+# happened at exactly that width, not at the pool's 851dp. And
+# every posture taps preamp / clip / PiP twice: once cleanly
+# (`input tap`, never drifts) and once with a thumb-shaped jab
+# (`input swipe` with ~13dp of horizontal drift past touch slop).
+# The v132 bug was invisible to clean taps: the chrome row's
+# horizontalScroll claimed every horizontally-drifted touch and
+# silently cancelled the click while the content fit the row (zero
+# travel, zero feedback). A drift tap that produces no effect is
+# exactly what Connor's finger did.
+#
 # Per posture (unfolded wide first, as booted, then folded):
 #   1. pill heights: skip-silence toggle, autoplay toggle, speed
 #      pill and preamp pill all render at the same height, measured
@@ -37,7 +50,10 @@ PKG="${E2E_PKG:?}"
 SHOW=/sdcard/sync/vids/toolbar_show
 ASSET="$(dirname "${BASH_SOURCE[0]}")/assets/e2e-silence.mp4"
 
-trap 'echo "toolbar-controls: EXIT rc=$? at line $LINENO" >&2' EXIT
+cleanup() {
+    adb_e shell wm density "${ORIG_DENSITY:-390}" >/dev/null 2>&1 || true
+}
+trap 'cleanup; echo "toolbar-controls: EXIT rc=$? at line $LINENO" >&2' EXIT
 FAILURES=""
 check() { # LABEL CONDITION(0/1)
     if [ "$2" = "0" ]; then echo "toolbar-controls: ok - $1"
@@ -231,6 +247,27 @@ tap_when_ready() { # EXACT_TEXT_OR_DESC
     done
     return 1
 }
+
+# drift_tap EXACT_TEXT_OR_DESC — a real-finger-shaped tap: down, ~13dp
+# of horizontal drift past touch slop, up (40px clears the ~8dp slop at
+# 390-480dpi). Synthetic `input tap` never drifts, which is exactly why
+# every toolbar e2e before v133 stayed green while the real phone's
+# thumb-roll taps died: a horizontally-drifted touch on the chrome row
+# belongs to the row's scrollable, which cancels the click of the
+# control under the finger. The post-fix row only arms its scroller on
+# true overflow, so a drifted tap lands as a click here.
+drift_tap() { # EXACT_TEXT_OR_DESC
+    local i xy
+    for i in $(seq 1 10); do
+        xy=$(node_exact "$1") && {
+            set -- $xy
+            adb_e shell input swipe "$1" "$2" "$(( $1 + 40 ))" "$2" 70
+            return 0
+        }
+        show_controls; sleep 1
+    done
+    return 1
+}
 # Wait for a text to appear, re-showing the OSD as needed (the panel
 # lives in the OSD, which auto-hides).
 text_eventually() { # TEXT
@@ -257,6 +294,14 @@ dismiss_notif_dialog() {
 }
 
 # --- seed + grant -----------------------------------------------------------
+# Run at Connor's real unfolded geometry (see header): the pooled AVD
+# boots at 390dpi (851dp smallest width) where the chrome row fits with
+# room to spare; at 480dpi (692dp) it is the width the v132 bug bit at.
+# The override lives in this emulator instance's copy-on-write overlay
+# only; cleanup restores it for --keep-emulator sessions.
+ORIG_DENSITY=$(adb_e shell wm density | grep -oE '[0-9]+$' | tail -1)
+[ -n "$ORIG_DENSITY" ] || ORIG_DENSITY=390
+adb_e shell wm density 480 >/dev/null; sleep 2
 adb_e shell mkdir -p "$SHOW"
 adb_e push "$ASSET" "$SHOW/long.mp4" >/dev/null
 adb_e shell am force-stop "$PKG"
@@ -442,9 +487,26 @@ run_checks() { # TAG
         done
     fi
     check "$tag: all pills same height" $heights_ok
+    # 2d. preamp, drifted tap — a thumb-shaped jab must still open the
+    # gain panel. This is the v132 recurrence check: the pre-fix row
+    # arms its scroller over the pill at this width and eats exactly
+    # this gesture.
+    drift_tap "0dB" || { check "$tag: preamp pill drift-tappable" 1; }
+    # "Default" exists only inside the OPEN gain panel — the pill's icon
+    # carries content-desc="Preamp", so polling for that matches the
+    # closed row and the check passes vacuously (it did, on the pre-fix
+    # build, while the jab was being eaten).
+    if text_eventually "Default"; then
+        check "$tag: preamp opens from a drifted tap" 0
+        e2e_screenshot "$tag-preamp-drift"
+        tap_when_ready "0dB" || true; sleep 1
+    else
+        check "$tag: preamp opens from a drifted tap" 1
+        show_controls; sleep 1
+    fi
     # 2. preamp ------------------------------------------------------
     tap_when_ready "0dB" || { check "$tag: preamp pill tappable" 1; }
-    if text_eventually "Preamp"; then
+    if text_eventually "Default"; then
         check "$tag: preamp panel opens" 0
         e2e_screenshot "$tag-preamp-panel"
         # Tap near the right end of the gain slider track: a tap on
@@ -489,6 +551,17 @@ run_checks() { # TAG
         show_controls; sleep 1
     done
     [ -n "$pillxy" ] && adb_e shell input tap $pillxy; sleep 1
+    # 3d. trim, drifted tap — the scissors icon must open the trim
+    # overlay for a drifted thumb too.
+    drift_tap "Make a clip" || { check "$tag: trim icon drift-tappable" 1; }
+    trim_drift_ok=1
+    for tries in 1 2 3 4 5; do
+        if refresh_dump && grep -q 'text="START"' "$DUMPFILE"; then trim_drift_ok=0; break; fi
+        sleep 1
+    done
+    check "$tag: trim opens from a drifted tap" $trim_drift_ok
+    e2e_screenshot "$tag-trim-drift"
+    back_to_player
     # 3. trim ---------------------------------------------------------
     # The overlay does not auto-hide, so poll dumps for it without
     # tapping (a stray centre tap is one less variable).
@@ -513,6 +586,29 @@ run_checks() { # TAG
     done
     check "$tag: pip enters picture-in-picture" $pip_ok
     e2e_screenshot "$tag-after-pip"
+    adb_e shell am force-stop "$PKG"; sleep 1
+    # 5. pip, drifted tap — re-open the player (leg 4 force-stopped
+    # it) and jab the PiP icon the way a thumb does. Before the fix
+    # this gesture belonged to the row's scroller and PiP never
+    # engaged; the pip telemetry events in this leg's window should
+    # carry a toolbar_click control=pip again.
+    e2e_launch "$PKG"
+    dismiss_notif_dialog
+    e2e_wait_text "Movie Player" 30
+    e2e_wait_text "Folders" 20
+    e2e_tap_text "Folders"
+    sleep 2
+    open_player 90 || true
+    pause_playback
+    drift_tap "Picture in picture" || { check "$tag: pip icon drift-tappable" 1; }
+    pip_drift_ok=1
+    local i
+    for i in 1 2 3 4 5 6 7 8; do
+        if adb_e shell dumpsys activity "$PKG" | grep -q "mWindowingMode=pinned"; then pip_drift_ok=0; break; fi
+        sleep 1
+    done
+    check "$tag: pip enters from a drifted tap" $pip_drift_ok
+    e2e_screenshot "$tag-after-drift-pip"
     adb_e shell am force-stop "$PKG"; sleep 1
 }
 

@@ -1,6 +1,6 @@
 package com.connor.movieplayer.net
 
-import com.connor.movieplayer.BuildConfig
+import com.connor.movieplayer.data.SyncCredentials
 import com.connor.movieplayer.sync.parseSyncTimestamp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -34,36 +34,49 @@ data class ServerRecent(
 )
 
 /**
- * Thin CouchDB REST client for the `media-playback_history` database at
- * db.example.com. Replaces the former api.example.com/playback
- * gateway: all reads/writes go directly to CouchDB over HTTP Basic auth.
+ * Thin CouchDB REST client for the `media-playback_history` database.
+ * Replaces the former api.example.com/playback gateway: all
+ * reads/writes go directly to CouchDB over HTTP Basic auth.
  *
  * Mirrors the upsert / history-append semantics that the gateway implemented
  * (last-writer-wins on updatedAt, snapshots capped at 50, newest first).
  *
+ * The server URL and credentials come from the once-only on-device setup
+ * (SettingsStore): [baseProvider] and [credentials] are read on every
+ * call, so edits in Settings apply without a restart. Until setup is
+ * complete [credentials] returns null and every call no-ops (returns its
+ * failure value) before any network traffic, so playback never breaks
+ * and nothing is sent anywhere.
+ *
  * All calls are best-effort: failures return null/false so playback never
  * breaks on a network error. Open only so Robolectric tests can stub reads.
  */
-open class PlaybackApi(baseOverride: String? = null) {
-    private val base = (baseOverride ?: BuildConfig.COUCH_URL).trimEnd('/')
-    private val dbPath = "$base/$DB_NAME"
+open class PlaybackApi(
+    private val baseProvider: () -> String,
+    private val credentials: () -> SyncCredentials?,
+) {
+    /** Test/stub constructor: fixed base, no credentials (all calls
+     *  no-op unless a subclass overrides them). */
+    constructor(baseOverride: String? = null) : this({ baseOverride ?: "" }, { null })
+
+    private val base: String get() = baseProvider().trimEnd('/')
+    private val dbPath: String get() = "$base/$DB_NAME"
     private val client = OkHttpClient.Builder()
         .connectTimeout(5, TimeUnit.SECONDS)
         .readTimeout(8, TimeUnit.SECONDS)
         .writeTimeout(8, TimeUnit.SECONDS)
         .build()
 
-    private val authHeader = Credentials.basic(
-        BuildConfig.COUCH_USER,
-        BuildConfig.COUCH_PASSWORD,
-    )
+    private val authHeader: String?
+        get() = credentials()?.let { Credentials.basic(it.username, it.password) }
 
     suspend fun recent(limit: Int = 50): List<ServerRecent> = withContext(Dispatchers.IO) {
         try {
+            val auth = authHeader ?: return@withContext emptyList()
             val n = limit.coerceIn(1, 500)
             val req = Request.Builder()
                 .url("$dbPath/_all_docs?include_docs=true&limit=$n")
-                .header("Authorization", authHeader)
+                .header("Authorization", auth)
                 .get()
                 .build()
             client.newCall(req).execute().use { resp ->
@@ -125,6 +138,7 @@ open class PlaybackApi(baseOverride: String? = null) {
             val rps = relpaths.map { it.trim().trim('/') }.filter { it.isNotEmpty() }.distinct()
             if (rps.isEmpty()) return@withContext emptyMap()
             try {
+                val auth = authHeader ?: return@withContext emptyMap()
                 val selector = JSONObject().put(
                     "relpath", JSONObject().put("${'$'}in", JSONArray(rps))
                 )
@@ -132,7 +146,7 @@ open class PlaybackApi(baseOverride: String? = null) {
                 val body = JSONObject().put("selector", selector).put("limit", rps.size * 5)
                 val req = Request.Builder()
                     .url("$dbPath/_find")
-                    .header("Authorization", authHeader)
+                    .header("Authorization", auth)
                     .header("Content-Type", "application/json")
                     .post(body.toString().toRequestBody(JSON))
                     .build()
@@ -175,6 +189,7 @@ open class PlaybackApi(baseOverride: String? = null) {
         try {
             val rp = relpath.trim().trim('/')
             if (rp.isEmpty()) return@withContext null
+            val auth = authHeader ?: return@withContext null
             val now = Instant.now().toString()
 
             val existing = findByRelpath(rp)
@@ -190,7 +205,7 @@ open class PlaybackApi(baseOverride: String? = null) {
                 }
                 val req = Request.Builder()
                     .url("$dbPath/${enc(existing.getString("_id"))}")
-                    .header("Authorization", authHeader)
+                    .header("Authorization", auth)
                     .header("Content-Type", "application/json")
                     .put(existing.toString().toRequestBody(JSON))
                     .build()
@@ -209,7 +224,7 @@ open class PlaybackApi(baseOverride: String? = null) {
                 }
                 val req = Request.Builder()
                     .url(dbPath)
-                    .header("Authorization", authHeader)
+                    .header("Authorization", auth)
                     .header("Content-Type", "application/json")
                     .post(doc.toString().toRequestBody(JSON))
                     .build()
@@ -231,6 +246,7 @@ open class PlaybackApi(baseOverride: String? = null) {
             val rp = relpath.trim().trim('/')
             if (rp.isEmpty()) return@withContext false
 
+            val auth = authHeader ?: return@withContext false
             val snap = JSONObject().apply {
                 put("positionMs", positionMs)
                 put("kind", kind)
@@ -248,7 +264,7 @@ open class PlaybackApi(baseOverride: String? = null) {
                 existing.put("snapshots", combined)
                 val req = Request.Builder()
                     .url("$dbPath/${enc(existing.getString("_id"))}")
-                    .header("Authorization", authHeader)
+                    .header("Authorization", auth)
                     .header("Content-Type", "application/json")
                     .put(existing.toString().toRequestBody(JSON))
                     .build()
@@ -261,7 +277,7 @@ open class PlaybackApi(baseOverride: String? = null) {
                 }
                 val req = Request.Builder()
                     .url(dbPath)
-                    .header("Authorization", authHeader)
+                    .header("Authorization", auth)
                     .header("Content-Type", "application/json")
                     .post(doc.toString().toRequestBody(JSON))
                     .build()
@@ -283,11 +299,12 @@ open class PlaybackApi(baseOverride: String? = null) {
     private fun findByRelpath(relpath: String): JSONObject? {
         val rp = relpath.trim().trim('/')
         if (rp.isEmpty()) return null
+        val auth = authHeader ?: return null
         val selector = JSONObject().put("relpath", rp)
         val body = JSONObject().put("selector", selector).put("limit", 5)
         val req = Request.Builder()
             .url("$dbPath/_find")
-            .header("Authorization", authHeader)
+            .header("Authorization", auth)
             .header("Content-Type", "application/json")
             .post(body.toString().toRequestBody(JSON))
             .build()
@@ -339,9 +356,6 @@ open class PlaybackApi(baseOverride: String? = null) {
 
     companion object {
         private val JSON = "application/json; charset=utf-8".toMediaType()
-        /** Default API base when the user hasn't overridden it. Since the
-         *  gateway migration this is the CouchDB URL baked into BuildConfig. */
-        val DEFAULT_BASE: String = BuildConfig.COUCH_URL
         private const val DB_NAME = "media-playback_history"
         private const val SNAPSHOT_LIMIT = 50
         private val VALID_KINDS = setOf("seek", "pause", "stop")

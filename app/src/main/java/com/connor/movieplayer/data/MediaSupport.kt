@@ -45,6 +45,18 @@ sealed class BrowseItem {
 }
 
 /**
+ * One visible child's change-detection stamp: identity plus the fields
+ * whose change can alter how the child renders in a folder listing.
+ * See [FolderListing.childStamps].
+ */
+data class ChildStamp(
+    val name: String,
+    val isDir: Boolean,
+    val lastModified: Long,
+    val size: Long,
+)
+
+/**
  * Lists a SAF folder in a single [ContentResolver.query].
  *
  * [DocumentFile.listFiles] returns only document ids — every later attribute
@@ -129,6 +141,49 @@ object FolderListing {
             }
         }
         return false
+    }
+
+    /**
+     * Change-detection stamps for [folder]'s visible children — the same
+     * single projected query [list] opens with, reduced to one
+     * [ChildStamp] per child (subfolders and media files; dotfiles and
+     * non-media files never render, so they are excluded) and sorted by
+     * name. Comparing a fresh stamp list against the one stored with a
+     * cached listing tells whether the full listing (with its
+     * per-subfolder emptiness probes) could have changed: a file added
+     * inside a subfolder moves that subfolder's own lastModified on the
+     * local storage provider, so the parent's stamps see it. Null when
+     * the folder's children cannot be queried at all — callers treat
+     * that as "changed" and rescan.
+     */
+    fun childStamps(context: Context, treeUri: Uri, folder: DocumentFile): List<ChildStamp>? {
+        val resolver = context.contentResolver
+        val parent = folderDocumentId(folder.uri) ?: return null
+        val childrenUri =
+            DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parent)
+        val cursor = runCatching {
+            resolver.query(childrenUri, PROJECTION, null, null, null)
+        }.getOrNull() ?: return null
+        val stamps = ArrayList<ChildStamp>()
+        cursor.use { c ->
+            val iName = c.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+            val iMime = c.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_MIME_TYPE)
+            val iMod = c.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_LAST_MODIFIED)
+            val iSize = c.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_SIZE)
+            while (c.moveToNext()) {
+                val name = c.getString(iName) ?: continue
+                if (name.startsWith(".")) continue
+                val isDir = c.getString(iMime) == DocumentsContract.Document.MIME_TYPE_DIR
+                if (!isDir && !MediaSupport.isMedia(name)) continue
+                stamps += ChildStamp(
+                    name = name,
+                    isDir = isDir,
+                    lastModified = if (c.isNull(iMod)) 0L else c.getLong(iMod),
+                    size = if (c.isNull(iSize)) 0L else c.getLong(iSize),
+                )
+            }
+        }
+        return stamps.sortedBy { it.name.lowercase() }
     }
 
     /**

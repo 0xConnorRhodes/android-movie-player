@@ -721,6 +721,7 @@ private fun FoldersPage(
 
     FolderBrowser(
         screen = browse,
+        isActive = isActive,
         canNavigateUp = canNavigateUp,
         onNavigateUp = {
             if (canNavigateUp) onChildPathChange(childPath.dropLast(1))

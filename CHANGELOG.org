@@ -1,3 +1,32 @@
+* Folders tab refreshes in place: new folders appear without a restart
+<2026-12-07 Mon>
+
+Bug (Connor, 2026-12-07): a folder created in the file manager inside
+the scanned location never showed up in the Folders tab; only a force
+quit and relaunch revealed it. The tab listed whatever it had scanned
+when it was first composed and never looked again.
+
+Fix: the tab is cache-first with a background refresh. A new
+FolderCache persists each folder's last listing (plus the child
+stamps it was computed from) across process death, so entering the
+Folders tab — at cold start too — renders the cached list on the
+first frame instead of a spinner. A refresh then runs on entering
+the section (including pager tab activation, which composition alone
+does not signal), on navigating between folders, and on returning to
+the foreground: it compares the folder's current child stamps (one
+projected query: names, mtimes, sizes) against the cached ones and
+only runs the full listing when they differ, so an unchanged folder
+costs one query, not a rescan. A changed listing swaps in place
+through the LazyColumn's stable keys with a hoisted list state, so
+scroll position survives. Playback is untouched: all refresh work
+stays in the browser, off the playback path. Every refresh logs a
+FolderRefresh line (scanned=/changed=) and a folder_refresh telemetry
+event; folder_open now fires only when a full scan actually ran.
+
+Covered by FolderCacheTest (persistence, the stamp decision, the
+cap) and the new folder-refresh e2e scenario: a folder created on
+disk while the app runs appears after re-entering the tab with the
+app pid unchanged, and an unchanged re-entry logs scanned=false.
 * Playback sync uses a scoped account; telemetry stays on the device (v144)
 
 <2026-12-11 Fri>

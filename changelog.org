@@ -1,4 +1,4 @@
-* Folder list adopts server playback state on open (no open-first)
+* Folder list adopts server playback state on open (no open-first) (v141)
 <2026-12-10 Wed>
 
 Watched state in the Folders tab came only from the local PositionStore;

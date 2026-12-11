@@ -57,6 +57,8 @@ podman run -d --name "$CDB" --userns=keep-id \
 cleanup() {
     podman logs "$CDB" > "$E2E_OUT/couchdb.log" 2>&1 || true
     adb_e shell "run-as $PKG cat files/telemetry/events.jsonl" > "$E2E_OUT/telemetry-events.jsonl" 2>/dev/null || true
+    adb_e shell "run-as $PKG cat shared_prefs/settings.xml" > "$E2E_OUT/settings-final.xml" 2>/dev/null || true
+    adb_e logcat -d > "$E2E_OUT/logcat.log" 2>/dev/null || true
     podman rm -f "$CDB" >/dev/null 2>&1 || true
     adb_e shell am force-stop "$PKG" >/dev/null 2>&1 || true
     # A leftover Server URL would send other scenarios' best-effort sync at a
@@ -270,6 +272,7 @@ if e2e_text_on_screen "Sync is not set up yet"; then
     fail "sync setup did not persist across relaunch"
 fi
 e2e_text_on_screen "connor" || fail "username value missing after relaunch"
+adb_e shell "run-as $PKG cat shared_prefs/settings.xml" > "$E2E_OUT/settings-verified.xml" || true
 adb_e shell input keyevent KEYCODE_BACK
 sleep 1
 

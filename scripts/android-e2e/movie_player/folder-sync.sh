@@ -103,14 +103,14 @@ adb_e shell am force-stop "$PKG"
 # 03's local state is NEWER than its (later-seeded) server doc: watched to
 # 15:00, last-sync 2030-06-01 > the doc's 2030-01-01. A buggy reconcile would
 # rewind the row to 4:00.
-adb_e shell "run-as $PKG sh -c 'cat > shared_prefs/settings.xml'" <<XML
+adb_e shell "run-as $PKG sh -c 'mkdir -p shared_prefs && cat > shared_prefs/settings.xml'" <<XML
 <?xml version='1.0' encoding='utf-8' standalone='yes' ?>
 <map>
     <boolean name="sync_enabled" value="true" />
     <string name="api_base">http://10.0.2.2:$PORT</string>
 </map>
 XML
-adb_e shell "run-as $PKG sh -c 'cat > shared_prefs/movie_positions.xml'" <<XML
+adb_e shell "run-as $PKG sh -c 'mkdir -p shared_prefs && cat > shared_prefs/movie_positions.xml'" <<XML
 <?xml version='1.0' encoding='utf-8' standalone='yes' ?>
 <map>
     <long name="pos:$U3" value="900000" />

@@ -55,6 +55,7 @@ podman run -d --name "$CDB" --userns=keep-id \
     docker.io/library/couchdb:3 >/dev/null || fail "couchdb container did not start"
 
 cleanup() {
+    podman logs "$CDB" > "$E2E_OUT/couchdb.log" 2>&1 || true
     podman rm -f "$CDB" >/dev/null 2>&1 || true
     adb_e shell am force-stop "$PKG" >/dev/null 2>&1 || true
     # A leftover Server URL would send other scenarios' best-effort sync at a
@@ -307,6 +308,13 @@ seed "$R1" 0      true  "2030-01-02T00:00:00Z"
 seed "$R2" 150000 false "2030-01-02T00:00:01Z"
 # 03's server doc is deliberately OLD: the device's last-sync is newer.
 seed "$R3" 240000 false "2030-01-01T00:00:00Z"  # 4:00, old
+
+# Host-side probe: the container must answer the app's own query shape
+# with the app's credentials before the app is blamed for not adopting.
+API -X POST "$BASE/media-playback_history/_find" \
+    -H 'Content-Type: application/json' \
+    -d "{\"selector\":{\"relpath\":\"$R2\"}}" | grep -q "$R2" \
+    || fail "container does not answer _find for the seeded doc as connor"
 
 open_show
 wait_hint "02-e2e-resume.mp4" "Resume at 2:30" 25 \

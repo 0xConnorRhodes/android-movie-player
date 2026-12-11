@@ -14,9 +14,10 @@
 # (rootless podman, --userns=keep-id — the default userns fails to exec the
 # Debian image on this NixOS host), reached by the app through the Server URL
 # setting (10.0.2.2 = the emulator's host loopback), so the real
-# db.example.com is never touched by a test. The container's admin
-# password is the same sops value the APK bakes in, so the app's Basic auth
-# just works. Legs:
+# db.example.com is never touched by a test. The app bakes no
+# credentials: the scenario gives the container its own password and
+# enters it once through the app's on-device sync setup (Settings),
+# exactly as a user would. Legs:
 #   1 baseline   cold open with NO server docs: listing renders local state
 #                only (nothing blocks on the server) — 03 keeps its local
 #                2:00 hint, 01/02 show nothing
@@ -39,19 +40,18 @@ SHOW=/sdcard/sync/vids/folder_sync_show
 ASSETS="$(dirname "${BASH_SOURCE[0]}")/assets"
 PORT=15984
 CDB=couchdb-e2e-folder_sync
-FORGE_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 BASE="http://127.0.0.1:$PORT"
 
 fail() { echo "FAIL: $*" >&2; exit 1; }
 
 # --- throwaway CouchDB -------------------------------------------------------
-pw() { sops -d --extract '["couchdb"]["adminPassword"]' "$FORGE_ROOT/secrets.yaml"; }
-API() { curl -s -m 8 -u "connor:$(pw)" "$@"; }
+TESTPW='e2e-folder-sync-pw'
+API() { curl -s -m 8 -u "connor:$TESTPW" "$@"; }
 
 podman rm -f "$CDB" >/dev/null 2>&1 || true
 podman run -d --name "$CDB" --userns=keep-id \
     -p "127.0.0.1:$PORT:5984" \
-    -e COUCHDB_USER=connor -e COUCHDB_PASSWORD="$(pw)" \
+    -e COUCHDB_USER=connor -e COUCHDB_PASSWORD="$TESTPW" \
     docker.io/library/couchdb:3 >/dev/null || fail "couchdb container did not start"
 
 cleanup() {
@@ -224,6 +224,40 @@ back_to_list() { # leave the player; the folder is still open behind it
     done
     fail "never left the player"
 }
+
+# --- on-device sync setup -----------------------------------------------------
+# The sync URL is already in prefs (written above); the username/password
+# half of the once-only setup goes through the real Settings UI.
+adb_e shell am force-stop "$PKG"
+e2e_launch "$PKG"
+e2e_wait_text "Movie Player" 30
+e2e_dismiss_cling
+e2e_tap_text "Settings"
+e2e_wait_text "Playback sync" 15 || fail "settings did not open"
+scroll_to_field() { # TEXT — swipe Settings up until TEXT is on screen
+    local i sy
+    for i in 1 2 3 4 5 6 7 8; do
+        e2e_text_on_screen "$1" && return 0
+        case $((i % 3)) in
+            0) sy=2200 ;;
+            1) sy=1900 ;;
+            2) sy=1600 ;;
+        esac
+        adb_e shell input swipe 540 $sy 540 $((sy - 800)) 400
+        sleep 1
+    done
+    e2e_text_on_screen "$1"
+}
+scroll_to_field "Server username" || fail "username field never appeared"
+e2e_tap_text "Server username"
+sleep 1
+adb_e shell input text 'connor'
+scroll_to_field "Server password" || fail "password field never appeared"
+e2e_tap_text "Server password"
+sleep 1
+adb_e shell input text "$TESTPW"
+adb_e shell input keyevent KEYCODE_BACK
+sleep 1
 
 # First launch: grant the sync/vids folder through the SAF picker if needed.
 adb_e shell am force-stop "$PKG"

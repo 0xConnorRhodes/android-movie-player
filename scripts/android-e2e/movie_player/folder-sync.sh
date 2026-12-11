@@ -243,6 +243,12 @@ e2e_scroll_to_text "Server username" 24 || fail "username field never appeared"
 e2e_tap_text "Server username"
 sleep 1
 adb_e shell input text 'connor'
+# Dismiss the IME before scrolling on: with the keyboard up, a scroll
+# swipe can start on the keyboard and glide-type a word into the still
+# focused username field (one run stored the username as "connor to"
+# and every sync call then 401'd).
+adb_e shell input keyevent KEYCODE_BACK
+sleep 1
 e2e_scroll_to_text "Server password" 24 || fail "password field never appeared"
 e2e_tap_text "Server password"
 sleep 1
@@ -272,6 +278,7 @@ if e2e_text_on_screen "Sync is not set up yet"; then
     fail "sync setup did not persist across relaunch"
 fi
 e2e_text_on_screen "connor" || fail "username value missing after relaunch"
+e2e_dump | grep -q 'text="connor ' && fail "username value mangled (IME glide-typed into it)"
 adb_e shell "run-as $PKG cat shared_prefs/settings.xml" > "$E2E_OUT/settings-verified.xml" || true
 adb_e shell input keyevent KEYCODE_BACK
 sleep 1

@@ -242,6 +242,22 @@ e2e_scroll_to_text "Server password" 24 || fail "password field never appeared"
 e2e_tap_text "Server password"
 sleep 1
 adb_e shell input text "$TESTPW"
+sleep 2
+adb_e shell input keyevent KEYCODE_BACK
+sleep 1
+adb_e shell input keyevent KEYCODE_BACK
+sleep 1
+# Verify the setup persisted across a relaunch before relying on it: the
+# section's not-set-up note must be gone and the username value present.
+adb_e shell am force-stop "$PKG"
+e2e_launch "$PKG"
+e2e_wait_text "Movie Player" 30
+e2e_dismiss_cling
+e2e_tap_text "Settings"
+e2e_wait_text "Accent color" 15 || fail "settings did not reopen"
+e2e_scroll_to_text "Server username" 24 || fail "username field missing after relaunch"
+e2e_text_on_screen "Sync is not set up yet" && fail "sync setup did not persist across relaunch"
+e2e_text_on_screen "connor" || fail "username value missing after relaunch"
 adb_e shell input keyevent KEYCODE_BACK
 sleep 1
 

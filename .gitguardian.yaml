@@ -1,0 +1,14 @@
+version: 2
+# ggshield configuration for this repo.
+#
+# One ignored match: the generic Username Password detector flags
+# the synthetic credentials in SettingsStoreCredentialsTest.kt
+# (user "movie-player", password "pw-123" against db.example.com).
+# Those are unit-test fixtures, not real secrets: the real scoped
+# CouchDB password exists only in Forge sops and was never in this
+# repo. The ignore is keyed to that one match's hash, so any other
+# finding still fails the scan.
+secret:
+  ignored_matches:
+    - name: "SettingsStoreCredentialsTest synthetic fixture"
+      match: "57383374d3b56c0616dc953e729d3ffe4606f401ec69e7513dfb97da7afd2af3"

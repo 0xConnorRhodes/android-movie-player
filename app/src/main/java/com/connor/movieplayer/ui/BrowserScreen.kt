@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -35,10 +36,10 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -53,9 +54,11 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.documentfile.provider.DocumentFile
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.compose.foundation.text.KeyboardOptions
 import com.connor.movieplayer.App
 import com.connor.movieplayer.data.BrowseItem
+import com.connor.movieplayer.data.FolderCache
 import com.connor.movieplayer.data.FolderListing
 import com.connor.movieplayer.data.PositionStore
 import kotlin.coroutines.coroutineContext
@@ -76,60 +79,101 @@ fun FolderBrowser(
     onNavigateUp: () -> Unit,
     onOpenSubfolder: (name: String) -> Unit,
     onPlayFile: (uri: String, title: String) -> Unit,
+    isActive: Boolean = true,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     val positions = remember { App.get().positions }
+    val cache = remember { App.get().folderCache }
+    val cacheKey = remember(screen) {
+        FolderCache.key(screen.rootUri, screen.childPath)
+    }
 
     var refreshKey by remember { mutableStateOf(0) }
     var folderRef by remember { mutableStateOf<DocumentFile?>(null) }
 
-    val listing by produceState<List<BrowseItem>?>(
-        initialValue = null,
-        screen,
-        refreshKey,
-    ) {
+    // Cache-first: the last known listing renders on the first frame —
+    // including a cold start, since the cache is persisted — and the
+    // background refresh below swaps it only when the disk actually
+    // changed. Null (spinner) only for a folder never scanned before.
+    var listing by remember(screen) {
+        mutableStateOf<List<BrowseItem>?>(cache.peek(cacheKey))
+    }
+    val listState = rememberLazyListState()
+
+    // The pager keeps this page composed off-screen, so composition
+    // alone does not notice the user entering the Folders tab: watch
+    // the inactive -> active edge and refresh then.
+    var wasActive by remember { mutableStateOf(isActive) }
+    LaunchedEffect(isActive) {
+        if (isActive && !wasActive) refreshKey++
+        wasActive = isActive
+    }
+    // Returning to the foreground with this section composed refreshes
+    // too. The resume that follows first composition is skipped: the
+    // entry refresh already covers it.
+    var firstResume by remember { mutableStateOf(true) }
+    LifecycleResumeEffect(Unit) {
+        if (firstResume) firstResume = false else refreshKey++
+        onPauseOrDispose { }
+    }
+
+    LaunchedEffect(screen, refreshKey) {
         val started = android.os.SystemClock.elapsedRealtime()
-        val (resolved, items) = withContext(Dispatchers.IO) {
-            val doc = resolveFolder(context, screen)
-            val list = runCatching {
-                doc?.let {
-                    FolderListing.list(context, Uri.parse(screen.rootUri), it)
-                }
-            }.getOrDefault(emptyList())
-            doc to (list ?: emptyList())
+        val result = withContext(Dispatchers.IO) {
+            refreshFolderListing(context, screen, cache, cacheKey)
         }
-        folderRef = resolved
-        App.get().telemetry.event(
-            "folder_open",
-            mapOf(
-                "folder" to screen.displayName,
-                "path" to screen.childPath.joinToString("/"),
-                "resolved" to (resolved != null),
-                "childCount" to items.size,
-                "ms" to (android.os.SystemClock.elapsedRealtime() - started),
-            ),
-        )
-        value = items
-        // After the list is up, never before it: a probe per positioned video.
-        val converted = withContext(Dispatchers.IO) { finishPlayedOut(positions, items) }
-        if (converted > 0) {
+        folderRef = result.doc
+        if (result.scanned) {
             App.get().telemetry.event(
-                "legacy_finished",
+                "folder_open",
                 mapOf(
                     "folder" to screen.displayName,
                     "path" to screen.childPath.joinToString("/"),
-                    "count" to converted,
+                    "resolved" to (result.doc != null),
+                    "childCount" to (result.items?.size ?: 0),
+                    "ms" to (android.os.SystemClock.elapsedRealtime() - started),
                 ),
             )
+        }
+        App.get().telemetry.event(
+            "folder_refresh",
+            mapOf(
+                "folder" to screen.displayName,
+                "path" to screen.childPath.joinToString("/"),
+                "scanned" to result.scanned,
+                "changed" to result.changed,
+                "childCount" to (result.items?.size ?: -1),
+            ),
+        )
+        android.util.Log.i(
+            "FolderRefresh",
+            "path=${screen.childPath.joinToString("/")} " +
+                "scanned=${result.scanned} changed=${result.changed}",
+        )
+        val items = result.items
+        if (items != null && items != listing) listing = items
+        if (items != null) {
+            // After the list is up, never before it: a probe per positioned video.
+            val converted = withContext(Dispatchers.IO) { finishPlayedOut(positions, items) }
+            if (converted > 0) {
+                App.get().telemetry.event(
+                    "legacy_finished",
+                    mapOf(
+                        "folder" to screen.displayName,
+                        "path" to screen.childPath.joinToString("/"),
+                        "count" to converted,
+                    ),
+                )
+            }
         }
         // Folder-open reconcile (background): adopt newer server state for
         // this folder's files so rows show it without opening each one. Runs
         // after the list is already on screen and pulls only — sync off,
         // offline, or a fetch failure leaves the rows exactly as they are.
         // Rows re-render from PositionStore as adoptions land.
-        if (items.isNotEmpty()) {
+        if (!items.isNullOrEmpty()) {
             App.get().sync.reconcileFolderUris(
                 items.filterIsInstance<BrowseItem.Media>().map { it.uri }
             )
@@ -170,6 +214,7 @@ fun FolderBrowser(
                 } else {
                     LazyColumn(
                         modifier = Modifier.weight(1f),
+                        state = listState,
                         contentPadding = PaddingValues(vertical = 8.dp),
                     ) {
                         items(list, key = { it.name }) { item ->
@@ -687,6 +732,63 @@ internal fun formatTime(ms: Long): String {
     val m = (totalSeconds % 3600) / 60
     val s = totalSeconds % 60
     return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%d:%02d".format(m, s)
+}
+
+/** Outcome of one folder refresh; see [refreshFolderListing]. */
+internal data class FolderRefreshResult(
+    val doc: DocumentFile?,
+    val items: List<BrowseItem>?,
+    /** True when the full listing ran; false when the cached listing
+     *  was proven current by the cheap stamp check. */
+    val scanned: Boolean,
+    /** True when the resulting listing differs from the cached one. */
+    val changed: Boolean,
+)
+
+/**
+ * One refresh of [screen]'s folder, on the caller's IO context. The
+ * cheap check comes first: one stamp query against the cached stamps.
+ * Unchanged stamps mean the cached listing is still exact, so it is
+ * returned without the full listing (whose per-subfolder emptiness
+ * probes are the expensive part). Changed (or unprovable) stamps run
+ * the full listing and re-cache it with stamps taken after the scan,
+ * so a change landing mid-scan is caught by the next refresh instead
+ * of being stamped over.
+ */
+internal fun refreshFolderListing(
+    context: android.content.Context,
+    screen: BrowseTarget,
+    cache: FolderCache,
+    key: String,
+): FolderRefreshResult {
+    val doc = resolveFolder(context, screen)
+        ?: return FolderRefreshResult(
+            doc = null,
+            items = emptyList(),
+            scanned = true,
+            changed = true,
+        )
+    val treeUri = Uri.parse(screen.rootUri)
+    val cached = cache.entry(key)
+    val stamps = runCatching {
+        FolderListing.childStamps(context, treeUri, doc)
+    }.getOrNull()
+    if (cached != null && !FolderCache.shouldScan(cached.stamps, stamps)) {
+        return FolderRefreshResult(doc, cached.items, scanned = false, changed = false)
+    }
+    val items = runCatching {
+        FolderListing.list(context, treeUri, doc)
+    }.getOrDefault(emptyList())
+    val after = runCatching {
+        FolderListing.childStamps(context, treeUri, doc)
+    }.getOrNull()
+    cache.put(key, FolderCache.Entry(items, after ?: stamps))
+    return FolderRefreshResult(
+        doc = doc,
+        items = items,
+        scanned = true,
+        changed = cached == null || cached.items != items,
+    )
 }
 
 /** Walks the root tree uri along [childPath] to resolve the current folder. */

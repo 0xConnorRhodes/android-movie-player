@@ -1,6 +1,7 @@
 package com.connor.movieplayer
 
 import android.app.Application
+import com.connor.movieplayer.data.FolderCache
 import com.connor.movieplayer.data.LibraryStore
 import com.connor.movieplayer.data.PendingSyncStore
 import com.connor.movieplayer.data.PositionStore
@@ -25,6 +26,8 @@ class App : Application() {
 
     lateinit var library: LibraryStore
         private set
+    lateinit var folderCache: FolderCache
+        private set
     lateinit var positions: PositionStore
         private set
     lateinit var recents: RecentStore
@@ -46,6 +49,7 @@ class App : Application() {
         super.onCreate()
         instance = this
         library = LibraryStore(this)
+        folderCache = FolderCache(this)
         positions = PositionStore(this)
         recents = RecentStore(this)
         settings = SettingsStore(this)

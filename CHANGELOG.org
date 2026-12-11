@@ -1,4 +1,4 @@
-* Playback sync uses a scoped account; telemetry stays on the device
+* Playback sync uses a scoped account; telemetry stays on the device (v144)
 
 <2026-12-11 Fri>
 

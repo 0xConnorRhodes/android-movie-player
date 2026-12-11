@@ -17,8 +17,10 @@ import kotlinx.coroutines.flow.StateFlow
  * real reachability test is the API call itself; [PendingSyncStore] guarantees
  * eventual delivery regardless, so a false-positive here only costs one failed
  * request, never lost data.
+ *
+ * Open only so Robolectric tests can force the offline state.
  */
-class NetworkMonitor(context: Context) {
+open class NetworkMonitor(context: Context) {
     private val cm = context.applicationContext
         .getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
 
@@ -50,7 +52,7 @@ class NetworkMonitor(context: Context) {
         _online.value = isCurrentlyOnline()
     }
 
-    private fun isCurrentlyOnline(): Boolean {
+    protected open fun isCurrentlyOnline(): Boolean {
         val active = cm.activeNetwork ?: return false
         val caps = cm.getNetworkCapabilities(active) ?: return false
         return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)

@@ -42,9 +42,9 @@ data class ServerRecent(
  * (last-writer-wins on updatedAt, snapshots capped at 50, newest first).
  *
  * All calls are best-effort: failures return null/false so playback never
- * breaks on a network error.
+ * breaks on a network error. Open only so Robolectric tests can stub reads.
  */
-class PlaybackApi(baseOverride: String? = null) {
+open class PlaybackApi(baseOverride: String? = null) {
     private val base = (baseOverride ?: BuildConfig.COUCH_URL).trimEnd('/')
     private val dbPath = "$base/$DB_NAME"
     private val client = OkHttpClient.Builder()
@@ -114,7 +114,57 @@ class PlaybackApi(baseOverride: String? = null) {
      * lastSync so a later reconcile can tell "server moved because I pushed"
      * apart from "another device pushed".
      */
-    suspend fun put(
+    /**
+     * Server state for many relpaths in one request: a mango `_find` over the
+     * folder's relpaths (`$in`). Returns only the relpaths that have a doc.
+     * Used by the folder-open reconcile so a ~75-file folder costs one HTTP
+     * round-trip, not 75.
+     */
+    open suspend fun getMany(relpaths: List<String>): Map<String, PlaybackState> =
+        withContext(Dispatchers.IO) {
+            val rps = relpaths.map { it.trim().trim('/') }.filter { it.isNotEmpty() }.distinct()
+            if (rps.isEmpty()) return@withContext emptyMap()
+            try {
+                val selector = JSONObject().put(
+                    "relpath", JSONObject().put("${'$'}in", JSONArray(rps))
+                )
+                // Headroom for duplicate docs per relpath (see findByRelpath).
+                val body = JSONObject().put("selector", selector).put("limit", rps.size * 5)
+                val req = Request.Builder()
+                    .url("$dbPath/_find")
+                    .header("Authorization", authHeader)
+                    .header("Content-Type", "application/json")
+                    .post(body.toString().toRequestBody(JSON))
+                    .build()
+                client.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) return@use emptyMap()
+                    val docs = JSONObject(resp.body!!.string()).optJSONArray("docs")
+                        ?: return@use emptyMap()
+                    // Newest doc per relpath — the same newest-wins rule
+                    // findByRelpath applies for a single relpath (ties keep
+                    // the first-seen doc).
+                    val out = HashMap<String, PlaybackState>()
+                    val newestAt = HashMap<String, java.time.Instant>()
+                    for (i in 0 until docs.length()) {
+                        val d = docs.optJSONObject(i) ?: continue
+                        val rp = d.optString("relpath", "")
+                        if (rp.isEmpty()) continue
+                        val at = parseSyncTimestamp(d.optString("updatedAt", ""))
+                            ?: java.time.Instant.EPOCH
+                        val prev = newestAt[rp]
+                        if (prev == null || at.isAfter(prev)) {
+                            newestAt[rp] = at
+                            out[rp] = parse(d)
+                        }
+                    }
+                    out
+                }
+            } catch (_: Exception) {
+                emptyMap()
+            }
+        }
+
+    open suspend fun put(
         relpath: String,
         positionMs: Long,
         speed: Float,

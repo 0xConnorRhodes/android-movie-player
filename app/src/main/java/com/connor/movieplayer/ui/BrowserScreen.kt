@@ -124,6 +124,16 @@ fun FolderBrowser(
                 ),
             )
         }
+        // Folder-open reconcile (background): adopt newer server state for
+        // this folder's files so rows show it without opening each one. Runs
+        // after the list is already on screen and pulls only — sync off,
+        // offline, or a fetch failure leaves the rows exactly as they are.
+        // Rows re-render from PositionStore as adoptions land.
+        if (items.isNotEmpty()) {
+            App.get().sync.reconcileFolderUris(
+                items.filterIsInstance<BrowseItem.Media>().map { it.uri }
+            )
+        }
     }
 
     var pendingDelete by remember { mutableStateOf<String?>(null) }

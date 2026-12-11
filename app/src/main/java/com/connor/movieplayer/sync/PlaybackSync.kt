@@ -83,6 +83,43 @@ class PlaybackSync(
     }
 
     /**
+     * Folder-open reconcile: adopt each listed file's server state into
+     * [positions] when that state is newer than the file's local last-sync
+     * record (same newness discipline as [pull]-based player reconcile:
+     * isNewerTimestamp over lastSyncUpdatedAt, adoptServer semantics), so the
+     * folder list reflects what other clients wrote without opening each
+     * file. Pull-only — nothing here ever writes to the server. Best-effort
+     * and silent: sync off, offline, or a failed fetch leaves local state
+     * untouched and the folder renders exactly as before. Returns the number
+     * of files whose state was adopted.
+     */
+    suspend fun reconcileFolderUris(uris: List<String>): Int {
+        if (!settings.syncEnabled) return 0
+        if (!isOnline) return 0
+        val pairs = uris.mapNotNull { uri -> relpath(uri)?.let { uri to it } }
+        if (pairs.isEmpty()) return 0
+        val server = api.getMany(pairs.map { it.second })
+        if (server.isEmpty()) return 0
+        var adopted = 0
+        for ((uri, rp) in pairs) {
+            val state = server[rp] ?: continue
+            if (isNewerTimestamp(state.updatedAt, positions.lastSyncUpdatedAt(uri))) {
+                positions.adoptServer(uri, state.finished, state.positionMs)
+                adopted++
+            }
+            // Record what the server had, adopted or not, exactly like the
+            // player reconcile: monotonic in updatedAt, so the next reconcile
+            // (folder or player) never mistakes this same doc for newer.
+            positions.setLastSync(uri, state.positionMs, state.updatedAt)
+        }
+        App.get().telemetry.event(
+            "folder_reconcile",
+            mapOf("files" to server.size, "adopted" to adopted)
+        )
+        return adopted
+    }
+
+    /**
      * Record a position. Local-first: always writes to [pending] so the value
      * is never lost, then — only while online — attempts the immediate put and
      * clears the pending entry on success. While offline the call returns at

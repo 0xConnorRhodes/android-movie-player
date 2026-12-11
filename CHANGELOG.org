@@ -1,3 +1,29 @@
+* Playback sync uses a scoped account; telemetry stays on the device
+
+<2026-12-11 Fri>
+
+Split out of the Forge monorepo into this repo, with its full
+history back to 2026-07-01.
+
+Sync no longer ships with a CouchDB admin credential baked into
+the app. Movie Player now syncs as a scoped CouchDB user with
+access to the media-playback_history database only. The server
+address, username, and password are entered once in Settings and
+stored encrypted on the device; until that one-time setup is
+done, sync stays off and playback is unaffected. Positions
+recorded on other clients still arrive through the same sync
+once setup is complete.
+
+Telemetry is local-only. The diagnostics log and the crash
+record stay on the device, and a Settings toggle (default off)
+gates every write, the crash record included. Nothing is
+uploaded.
+
+Releases now come from this repo: bin/android-release in the home repo builds on
+the ThinkPad, verifies the signing certificate against the APK
+store's deployed build, and publishes the APK to this repo's
+GitHub Releases.
+
 * Folder list adopts server playback state on open (no open-first) (v141)
 <2026-12-10 Wed>
 

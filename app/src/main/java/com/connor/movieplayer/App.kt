@@ -59,7 +59,10 @@ class App : Application() {
         val browseRoot: () -> String? = { defaultBrowseTarget(library.roots())?.rootUri }
         sync = PlaybackSync(
             settings,
-            PlaybackApi(settings.apiBase),
+            PlaybackApi(
+                baseProvider = { settings.apiBase },
+                credentials = { settings.syncCredentials() },
+            ),
             PendingSyncStore(this),
             positions,
             network,
@@ -72,9 +75,7 @@ class App : Application() {
                 if (online) sync.flush()
             }
         }
-        telemetry = Telemetry(this).also {
-            it.ensureDb()
-            it.flushPendingCrash()
+        telemetry = Telemetry(this) { settings.loggingEnabled }.also {
             val roots = library.roots().map { uri ->
                 "uri=$uri | treeId=${treeIdOf(uri)} | syncShareRoot=${isSyncShareRoot(uri)}"
             }

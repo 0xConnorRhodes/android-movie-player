@@ -10,12 +10,14 @@ import androidx.core.content.edit
 import com.connor.movieplayer.GestureDefaults
 import com.connor.movieplayer.PlayerAction
 import com.connor.movieplayer.PlayerGesture
-import com.connor.movieplayer.net.PlaybackApi
 import com.connor.movieplayer.player.SkipSilenceTuning
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
-class SettingsStore(context: Context) {
+class SettingsStore(
+    context: Context,
+    private val cipher: SecretCipher = KeystoreCipher(),
+) {
     private val prefs = context.applicationContext
         .getSharedPreferences("settings", Context.MODE_PRIVATE)
     private val appContext = context.applicationContext
@@ -89,11 +91,35 @@ class SettingsStore(context: Context) {
     val deviceNameState =
         mutableStateOf(prefs.getString(KEY_DEVICE, null) ?: defaultDeviceName())
     val apiBaseState =
-        mutableStateOf(prefs.getString(KEY_API_BASE, null) ?: PlaybackApi.DEFAULT_BASE)
+        mutableStateOf(prefs.getString(KEY_API_BASE, null) ?: "")
+
+    // Once-only sync setup: the user enters the server URL (apiBase
+    // above), username, and password once; they persist across updates.
+    // The password is stored Keystore-encrypted, never in plain text.
+    val syncUsernameState =
+        mutableStateOf(prefs.getString(KEY_SYNC_USER, null) ?: "")
+    val syncPasswordState = mutableStateOf(loadSyncPassword())
 
     val syncEnabled: Boolean get() = syncEnabledState.value
     val deviceName: String get() = deviceNameState.value
     val apiBase: String get() = apiBaseState.value
+    val syncUsername: String get() = syncUsernameState.value
+    val syncPassword: String get() = syncPasswordState.value
+
+    /** The full sync configuration, or null until the once-only setup
+     *  has been completed (URL, username, and password all present).
+     *  PlaybackApi no-ops while this is null. */
+    fun syncCredentials(): SyncCredentials? {
+        val user = syncUsername.trim()
+        val pass = syncPassword
+        if (apiBase.isBlank() || user.isEmpty() || pass.isEmpty()) return null
+        return SyncCredentials(user, pass)
+    }
+
+    private fun loadSyncPassword(): String {
+        val stored = prefs.getString(KEY_SYNC_PASSWORD_ENC, null) ?: return ""
+        return runCatching { cipher.decrypt(stored) }.getOrDefault("")
+    }
 
     fun setSyncEnabled(enabled: Boolean) {
         prefs.edit { putBoolean(KEY_SYNC_ENABLED, enabled) }
@@ -108,6 +134,33 @@ class SettingsStore(context: Context) {
     fun setApiBase(base: String) {
         prefs.edit { putString(KEY_API_BASE, base) }
         apiBaseState.value = base
+    }
+
+    fun setSyncUsername(user: String) {
+        prefs.edit { putString(KEY_SYNC_USER, user) }
+        syncUsernameState.value = user
+    }
+
+    fun setSyncPassword(password: String) {
+        if (password.isEmpty()) {
+            prefs.edit { remove(KEY_SYNC_PASSWORD_ENC) }
+        } else {
+            prefs.edit { putString(KEY_SYNC_PASSWORD_ENC, cipher.encrypt(password)) }
+        }
+        syncPasswordState.value = password
+    }
+
+    // --- Diagnostics logging (local-only telemetry) ---
+
+    /** Gates everything the telemetry/logging code writes to disk
+     *  (events file and crash file). Default OFF: while off, that code
+     *  writes nothing at all. The files never leave the device. */
+    val loggingEnabledState = mutableStateOf(prefs.getBoolean(KEY_LOGGING_ENABLED, false))
+    val loggingEnabled: Boolean get() = loggingEnabledState.value
+
+    fun setLoggingEnabled(on: Boolean) {
+        prefs.edit { putBoolean(KEY_LOGGING_ENABLED, on) }
+        loggingEnabledState.value = on
     }
 
     // --- Clips ---
@@ -167,7 +220,10 @@ class SettingsStore(context: Context) {
         private const val KEY_SYNC_ENABLED = "sync_enabled"
         private const val KEY_DEVICE = "device_name"
         private const val KEY_API_BASE = "api_base"
+        private const val KEY_SYNC_USER = "sync_user"
+        private const val KEY_SYNC_PASSWORD_ENC = "sync_password_enc"
         private const val KEY_CLIPS_TREE = "clips_tree"
+        private const val KEY_LOGGING_ENABLED = "logging_enabled"
         private const val KEY_SKIP_SILENCE = "skipSilence"
         private const val KEY_SKIP_SILENCE_KEPT = "skipSilenceKeptSeconds"
         private const val KEY_SKIP_SILENCE_SHORTEST = "skipSilenceShortestSeconds"

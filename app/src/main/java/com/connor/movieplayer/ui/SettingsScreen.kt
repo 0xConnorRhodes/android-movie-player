@@ -47,6 +47,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -140,6 +141,12 @@ fun SettingsScreen(onBack: () -> Unit) {
             Spacer(Modifier.height(24.dp))
 
             PlaybackSyncSection(settings)
+
+            Spacer(Modifier.height(24.dp))
+            HorizontalDivider()
+            Spacer(Modifier.height(24.dp))
+
+            LoggingSection(settings)
 
             Spacer(Modifier.height(24.dp))
             HorizontalDivider()
@@ -253,6 +260,8 @@ private fun PlaybackSyncSection(settings: SettingsStore) {
     var enabled by settings.syncEnabledState
     var device by settings.deviceNameState
     var apiBase by settings.apiBaseState
+    var username by settings.syncUsernameState
+    var password by settings.syncPasswordState
     var showAdvanced by remember { mutableStateOf(false) }
 
     Text("Playback sync", style = MaterialTheme.typography.titleMedium)
@@ -277,7 +286,7 @@ private fun PlaybackSyncSection(settings: SettingsStore) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
-        Switch(checked = enabled, onCheckedChange = { enabled = it })
+        Switch(checked = enabled, onCheckedChange = { settings.setSyncEnabled(it) })
     }
 
     if (enabled) {
@@ -292,11 +301,41 @@ private fun PlaybackSyncSection(settings: SettingsStore) {
         Spacer(Modifier.height(16.dp))
         OutlinedTextField(
             value = device,
-            onValueChange = { device = it.take(40) },
+            onValueChange = { settings.setDeviceName(it.take(40)) },
             label = { Text("Device name") },
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
         )
+
+        Spacer(Modifier.height(16.dp))
+        OutlinedTextField(
+            value = username,
+            onValueChange = { settings.setSyncUsername(it.trim()) },
+            label = { Text("Server username") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        Spacer(Modifier.height(8.dp))
+        OutlinedTextField(
+            value = password,
+            onValueChange = { settings.setSyncPassword(it) },
+            label = { Text("Server password") },
+            singleLine = true,
+            visualTransformation = PasswordVisualTransformation(),
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        if (settings.syncCredentials() == null) {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "Sync is not set up yet: enter the server URL (under " +
+                    "Advanced below), your username, and your password. " +
+                    "You only do this once; it is stored on this device only.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
 
         Spacer(Modifier.height(8.dp))
         Text(
@@ -309,12 +348,44 @@ private fun PlaybackSyncSection(settings: SettingsStore) {
             Spacer(Modifier.height(8.dp))
             OutlinedTextField(
                 value = apiBase,
-                onValueChange = { apiBase = it.trim() },
+                onValueChange = { settings.setApiBase(it.trim()) },
                 label = { Text("Server URL") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
         }
+    }
+}
+
+@Composable
+private fun LoggingSection(settings: SettingsStore) {
+    var enabled by settings.loggingEnabledState
+
+    Text("Diagnostic logging", style = MaterialTheme.typography.titleMedium)
+    Spacer(Modifier.height(4.dp))
+    Text(
+        "Writes playback diagnostics and crash records to files on this " +
+            "device only. Nothing is sent anywhere; the files stay in the " +
+            "app's private storage for manual retrieval. Off by default: " +
+            "while off, nothing is written at all.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+    Spacer(Modifier.height(12.dp))
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text("Enable logging", fontWeight = FontWeight.Medium)
+            Text(
+                if (enabled) "On" else "Off",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Switch(checked = enabled, onCheckedChange = { settings.setLoggingEnabled(it) })
     }
 }
 

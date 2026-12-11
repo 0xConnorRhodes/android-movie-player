@@ -251,6 +251,9 @@ if ! e2e_text_on_screen "folder_sync_show"; then
     e2e_wait_text "folder_sync_show" 20 || fail "sync/vids grant did not land"
 fi
 
+# Cold relaunch with the grant in place; from here every open is open_show.
+open_show
+
 # --- leg 1: baseline — the listing renders local state only -------------------
 # No server docs exist yet, so this open's reconcile fetches nothing: rows
 # show exactly the local state, and the list never waited on the server.

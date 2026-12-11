@@ -262,7 +262,11 @@ e2e_dismiss_cling
 e2e_tap_text "Settings"
 e2e_wait_text "Accent color" 15 || fail "settings did not reopen"
 e2e_scroll_to_text "Server username" 24 || fail "username field missing after relaunch"
-e2e_text_on_screen "Sync is not set up yet" && fail "sync setup did not persist across relaunch"
+if e2e_text_on_screen "Sync is not set up yet"; then
+    adb_e shell "run-as $PKG cat shared_prefs/settings.xml" > "$E2E_OUT/settings-after-relaunch.xml" || true
+    adb_e logcat -d -t 400 > "$E2E_OUT/logcat-after-relaunch.txt" || true
+    fail "sync setup did not persist across relaunch"
+fi
 e2e_text_on_screen "connor" || fail "username value missing after relaunch"
 adb_e shell input keyevent KEYCODE_BACK
 sleep 1

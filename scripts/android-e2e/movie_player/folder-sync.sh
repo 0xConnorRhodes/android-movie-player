@@ -235,18 +235,20 @@ if ! e2e_text_on_screen "folder_sync_show"; then
     e2e_tap_text "Add folder"
     sleep 2
     e2e_wait_text "USE THIS FOLDER" 20 || fail "folder picker did not open"
+    # Grant the sync/vids TREE itself (the app's browse target), not the
+    # fixture folder: navigate the picker into vids, confirm the fixture is
+    # visible there, then USE THIS FOLDER on the current folder.
     if ! e2e_text_on_screen "folder_sync_show"; then
         e2e_scroll_to_text "sync" 6 || fail "picker lists no 'sync'"
         e2e_tap_text "sync"; sleep 1.5
         e2e_scroll_to_text "vids" 6 || fail "picker lists no 'vids'"
         e2e_tap_text "vids"; sleep 1.5
-        e2e_wait_text "folder_sync_show" 15
+        e2e_wait_text "folder_sync_show" 15 || fail "fixture folder not in vids"
     fi
-    e2e_tap_text "folder_sync_show"; sleep 1.5
     e2e_tap_text "USE THIS FOLDER"
     e2e_wait_text "ALLOW" 10
     e2e_tap_text "ALLOW"
-    e2e_wait_text "01-e2e-finished.mp4" 20
+    e2e_wait_text "folder_sync_show" 20 || fail "sync/vids grant did not land"
 fi
 
 # --- leg 1: baseline — the listing renders local state only -------------------

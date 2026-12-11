@@ -1,3 +1,38 @@
+* Folder list adopts server playback state on open (no open-first)
+<2026-12-10 Wed>
+
+Watched state in the Folders tab came only from the local PositionStore;
+server writes from other clients (movies web app, mpv) showed nothing
+until each file was opened once. The 2026-12-10 case: 12 course episodes
+finished server-side, folder list showed all unwatched.
+
+Fix: when a folder is listed, BrowserScreen hands its files to
+PlaybackSync.reconcileFolderUris, which fetches the folder's server docs
+in one mango `_find` request (new PlaybackApi.getMany, `$in` over the
+relpaths, newest doc per relpath by parsed updatedAt) and adopts each
+file whose updatedAt is newer than the local last-sync record — same
+discipline as the player reconcile (isNewerTimestamp over
+lastSyncUpdatedAt, adoptServer semantics, last-sync recorded). Pull-only;
+silent no-op when sync is off, offline, or the fetch fails, so browsing
+never blocks (the listing renders local state first, the fetch trails).
+Rows re-render from PositionStore as adoptions land. The per-file player
+reconcile is untouched; a later open still pulls and never re-adopts
+(lastSync now matches).
+
+Telemetry: new folder_reconcile event (files/adopted) per folder open
+with a fetch.
+
+Tests: FolderReconcileTest (Robolectric, stubbed PlaybackApi + forced-
+offline NetworkMonitor — both classes opened for it) covers adopt-newer,
+skip-older, no-push, offline/sync-off fetch nothing, outside-root
+ignored. New e2e scenario scripts/android-e2e/movie_player/folder-sync.sh
+seeds a throwaway CouchDB podman container (--userns=keep-id — the
+default userns can't exec the Debian image on this host) and points the
+app's Server URL at it via 10.0.2.2; needs the new debug-only cleartext
+exemption (app/src/debug networkSecurityConfig, 10.0.2.2 only) — the
+platform default silently blocked the app's http:// calls to the host
+loopback, which looked like a feature bug and wasn't.
+
 * Bottom toolbar: preamp, clip and PiP dead again on the Fold (v138)
 <2026-12-09 Tue>
 

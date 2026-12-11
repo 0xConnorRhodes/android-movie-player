@@ -6,8 +6,8 @@
 # never regress a newer local position.
 #
 # Fixtures under folder_sync_show/: 01-e2e-finished.mp4 (server: finished),
-# 02-e2e-resume.mp4 (server: in progress at 4:00), 03-e2e-local-newer.mp4
-# (local in progress at 15:00 with a NEWER last-sync than the server's old
+# 02-e2e-resume.mp4 (server: in progress at 2:30), 03-e2e-local-newer.mp4
+# (local in progress at 2:00 with a NEWER last-sync than the server's old
 # 4:00 doc — the no-regression case).
 #
 # Server state lives in a throwaway CouchDB container on the build host
@@ -19,12 +19,12 @@
 # just works. Legs:
 #   1 baseline   cold open with NO server docs: listing renders local state
 #                only (nothing blocks on the server) — 03 keeps its local
-#                15:00 hint, 01/02 show nothing
+#                2:00 hint, 01/02 show nothing
 #   2 adopted    seed the three server docs, relaunch, reopen the folder:
 #                seconds later, without touching anything, 01 is dimmed with
-#                no hint, 02 shows "Resume at 4:00", 03 still "Resume at
-#                15:00" (the older server doc is ignored)
-#   3 playback   opening 02 resumes from the adopted ~4:00, not 0:00
+#                no hint, 02 shows "Resume at 2:30", 03 still "Resume at
+#                2:00" (the older server doc is ignored)
+#   3 playback   opening 02 resumes from the adopted ~2:30, not 0:00
 #   4 restart    force-stop + relaunch: adoption survived, 01 still dimmed,
 #                03 still unregressed
 #   5 unfolded, dark 2076x2152 @480 night mode: same states
@@ -101,8 +101,10 @@ adb_e push "$ASSETS/e2e-testsrc.mp4" "$SHOW/03-e2e-local-newer.mp4" >/dev/null
 adb_e shell am force-stop "$PKG"
 # Server URL at the throwaway CouchDB (10.0.2.2 = host loopback from the AVD);
 # 03's local state is NEWER than its (later-seeded) server doc: watched to
-# 15:00, last-sync 2030-06-01 > the doc's 2030-01-01. A buggy reconcile would
-# rewind the row to 4:00.
+# 2:00, last-sync 2030-06-01 > the doc's 2030-01-01. A buggy reconcile would
+# rewind the row to the doc's 4:00 (mid-file values on purpose: a position at
+# or past the 4:00 end is finished by design — see played-gray leg 6 — and
+# would read as a finish, not a regression).
 adb_e shell "run-as $PKG sh -c 'mkdir -p shared_prefs && cat > shared_prefs/settings.xml'" <<XML
 <?xml version='1.0' encoding='utf-8' standalone='yes' ?>
 <map>
@@ -113,8 +115,8 @@ XML
 adb_e shell "run-as $PKG sh -c 'mkdir -p shared_prefs && cat > shared_prefs/movie_positions.xml'" <<XML
 <?xml version='1.0' encoding='utf-8' standalone='yes' ?>
 <map>
-    <long name="pos:$U3" value="900000" />
-    <long name="syp:$U3" value="900000" />
+    <long name="pos:$U3" value="120000" />
+    <long name="syp:$U3" value="120000" />
     <string name="syn:$U3">2030-06-01T00:00:00Z</string>
 </map>
 XML
@@ -259,25 +261,25 @@ open_show
 # show exactly the local state, and the list never waited on the server.
 assert_hint "01-e2e-finished.mp4" empty
 assert_hint "02-e2e-resume.mp4" empty
-assert_hint "03-e2e-local-newer.mp4" "Resume at 15:00"
+assert_hint "03-e2e-local-newer.mp4" "Resume at 2:00"
 shot 01-baseline
 assert_full "01-e2e-finished.mp4" "03-e2e-local-newer.mp4"
 echo "ok: baseline renders local state only"
 
 # --- leg 2: adopted — server state lands in the rows, no file opened ----------
 seed "$R1" 0      true  "2030-01-02T00:00:00Z"
-seed "$R2" 240000 false "2030-01-02T00:00:01Z"
+seed "$R2" 150000 false "2030-01-02T00:00:01Z"
 # 03's server doc is deliberately OLD: the device's last-sync is newer.
-seed "$R3" 240000 false "2030-01-01T00:00:00Z"
+seed "$R3" 240000 false "2030-01-01T00:00:00Z"  # 4:00, old
 
 open_show
-wait_hint "02-e2e-resume.mp4" "Resume at 4:00" 25 \
+wait_hint "02-e2e-resume.mp4" "Resume at 2:30" 25 \
     || fail "folder reconcile never adopted the server resume position"
 sleep 1
 shot 02-adopted
 assert_hint "01-e2e-finished.mp4" empty
-assert_hint "02-e2e-resume.mp4" "Resume at 4:00"
-assert_hint "03-e2e-local-newer.mp4" "Resume at 15:00"
+assert_hint "02-e2e-resume.mp4" "Resume at 2:30"
+assert_hint "03-e2e-local-newer.mp4" "Resume at 2:00"
 assert_dimmed "01-e2e-finished.mp4" "03-e2e-local-newer.mp4"
 assert_full "03-e2e-local-newer.mp4" "02-e2e-resume.mp4"
 
@@ -285,12 +287,12 @@ assert_full "03-e2e-local-newer.mp4" "02-e2e-resume.mp4"
 e2e_tap_text "02-e2e-resume.mp4" || fail "02 not tappable"
 e2e_session_wait PLAYING 20 || fail "02 never started playing"
 back_to_list
-# Resume from ~4:00 plus a few played seconds; a no-adopt build would sit near 0:00.
+# Resume from ~2:30 plus a few played seconds; a no-adopt build would sit near 0:00.
 h=$(row_hint "02-e2e-resume.mp4") || fail "02's row vanished"
 [ -n "$h" ] || fail "02 lost its resume hint after resuming"
 secs=$(hint_seconds "$h")
-[ "$secs" -ge 240 ] && [ "$secs" -le 285 ] \
-    || fail "02 resumed at ${secs}s — the adopted 4:00 was not honored"
+[ "$secs" -ge 150 ] && [ "$secs" -le 195 ] \
+    || fail "02 resumed at ${secs}s — the adopted 2:30 was not honored"
 echo "ok: 02 resumed from the adopted position (${secs}s)"
 
 # --- leg 4: restart — adoption is durable, no regression -----------------------
@@ -298,7 +300,7 @@ open_show
 shot 03-restart
 assert_hint "01-e2e-finished.mp4" empty
 assert_dimmed "01-e2e-finished.mp4" "03-e2e-local-newer.mp4"
-assert_hint "03-e2e-local-newer.mp4" "Resume at 15:00"
+assert_hint "03-e2e-local-newer.mp4" "Resume at 2:00"
 # 02 now carries the position leg 3 produced locally; just confirm the row.
 row_hint "02-e2e-resume.mp4" >/dev/null || fail "02's row missing after restart"
 
@@ -320,7 +322,7 @@ shot 04-unfolded-dark
 assert_hint "01-e2e-finished.mp4" empty
 h=$(row_hint "02-e2e-resume.mp4") || fail "02's row missing (unfolded)"
 case "$h" in "Resume at "*) ;; *) fail "02 has no resume hint (unfolded): '$h'";; esac
-assert_hint "03-e2e-local-newer.mp4" "Resume at 15:00"
+assert_hint "03-e2e-local-newer.mp4" "Resume at 2:00"
 assert_dimmed "01-e2e-finished.mp4" "03-e2e-local-newer.mp4"
 
 adb_e shell wm size reset

@@ -233,7 +233,7 @@ e2e_launch "$PKG"
 e2e_wait_text "Movie Player" 30
 e2e_dismiss_cling
 e2e_tap_text "Settings"
-e2e_wait_text "Playback sync" 15 || fail "settings did not open"
+e2e_wait_text "Accent color" 15 || fail "settings did not open"
 scroll_to_field() { # TEXT — swipe Settings up until TEXT is on screen
     local i sy
     for i in 1 2 3 4 5 6 7 8; do

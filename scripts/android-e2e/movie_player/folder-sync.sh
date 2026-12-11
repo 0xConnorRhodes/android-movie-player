@@ -234,25 +234,11 @@ e2e_wait_text "Movie Player" 30
 e2e_dismiss_cling
 e2e_tap_text "Settings"
 e2e_wait_text "Accent color" 15 || fail "settings did not open"
-scroll_to_field() { # TEXT — swipe Settings up until TEXT is on screen
-    local i sy
-    for i in 1 2 3 4 5 6 7 8; do
-        e2e_text_on_screen "$1" && return 0
-        case $((i % 3)) in
-            0) sy=2200 ;;
-            1) sy=1900 ;;
-            2) sy=1600 ;;
-        esac
-        adb_e shell input swipe 540 $sy 540 $((sy - 800)) 400
-        sleep 1
-    done
-    e2e_text_on_screen "$1"
-}
-scroll_to_field "Server username" || fail "username field never appeared"
+e2e_scroll_to_text "Server username" 24 || fail "username field never appeared"
 e2e_tap_text "Server username"
 sleep 1
 adb_e shell input text 'connor'
-scroll_to_field "Server password" || fail "password field never appeared"
+e2e_scroll_to_text "Server password" 24 || fail "password field never appeared"
 e2e_tap_text "Server password"
 sleep 1
 adb_e shell input text "$TESTPW"

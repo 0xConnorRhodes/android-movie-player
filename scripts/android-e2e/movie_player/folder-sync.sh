@@ -56,6 +56,7 @@ podman run -d --name "$CDB" --userns=keep-id \
 
 cleanup() {
     podman logs "$CDB" > "$E2E_OUT/couchdb.log" 2>&1 || true
+    adb_e shell "run-as $PKG cat files/telemetry/events.jsonl" > "$E2E_OUT/telemetry-events.jsonl" 2>/dev/null || true
     podman rm -f "$CDB" >/dev/null 2>&1 || true
     adb_e shell am force-stop "$PKG" >/dev/null 2>&1 || true
     # A leftover Server URL would send other scenarios' best-effort sync at a
@@ -110,6 +111,7 @@ adb_e shell "run-as $PKG sh -c 'mkdir -p shared_prefs && cat > shared_prefs/sett
 <?xml version='1.0' encoding='utf-8' standalone='yes' ?>
 <map>
     <boolean name="sync_enabled" value="true" />
+    <boolean name="logging_enabled" value="true" />
     <string name="api_base">http://10.0.2.2:$PORT</string>
 </map>
 XML

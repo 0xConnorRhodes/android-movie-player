@@ -14,13 +14,6 @@ val versionProps = Properties().apply {
     if (f.isFile) f.inputStream().use { load(it) }
 }
 
-
-apply(from = rootProject.file("../forge-secrets.gradle"))
-
-fun forgeSecret(property: String, extract: String): String =
-    (extra["forgeSecretLiteral"] as groovy.lang.Closure<*>).call(property, extract) as String
-
-
 android {
     namespace = "com.connor.movieplayer"
     compileSdk = 35
@@ -33,21 +26,6 @@ android {
         versionCode = (versionProps.getProperty("versionCode") ?: "1").toInt()
         versionName = versionProps.getProperty("versionName") ?: "1.0"
         vectorDrawables { useSupportLibrary = true }
-        buildConfigField(
-            "String",
-            "COUCH_URL",
-            "\"https://db.example.com\""
-        )
-        buildConfigField(
-            "String",
-            "COUCH_USER",
-            "\"connor\""
-        )
-        buildConfigField(
-            "String",
-            "COUCH_PASSWORD",
-            forgeSecret("couchPassword", """["couchdb"]["adminPassword"]""")
-        )
         // Content hash of the app source, passed by scripts/android-release as
         // -Papp.sourceHash. Baked into the APK so the release script can verify
         // the built APK matches the source it was invoked against (see
@@ -95,7 +73,7 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
     implementation("androidx.documentfile:documentfile:1.0.1")
 
-    // HTTP client for direct CouchDB (db.example.com) playback sync
+    // HTTP client for direct CouchDB playback sync
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
 
     implementation("androidx.compose.ui:ui")

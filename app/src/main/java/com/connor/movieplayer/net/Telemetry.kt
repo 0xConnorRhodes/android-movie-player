@@ -2,6 +2,7 @@ package com.connor.movieplayer.net
 
 import android.content.Context
 import android.util.Log
+import androidx.annotation.VisibleForTesting
 import com.connor.movieplayer.BuildConfig
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
@@ -9,12 +10,6 @@ import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import okhttp3.Credentials
-import okhttp3.Dispatcher
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -22,53 +17,50 @@ import java.security.SecureRandom
 import java.time.Instant
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.Executors
-import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Best-effort telemetry + crash reporting into `telemetry-movie_player_android`.
+ * Local-only diagnostic logging: events and the crash record, written to
+ * files in the app's private storage. Nothing is ever sent anywhere by
+ * this code; there is no network path in it at all. The files exist so a
+ * failure reproducible away from adb still leaves evidence on the device
+ * for manual retrieval.
  *
- * [event] only enqueues on the caller — including the pinch/pan gesture path —
- * so JSON + CouchDB `_bulk_docs` never run on the UI thread or steal
+ * Everything this class writes is gated by the user's logging toggle
+ * ([enabled], wired to SettingsStore.loggingEnabled, default OFF). While
+ * the toggle is off, [event] is a no-op and [reportCrash] writes nothing:
+ * no events file, no crash file, nothing on disk from this code. While
+ * on, events are buffered and appended on the dedicated telemetry thread
+ * to `telemetry/events.jsonl` (rotated by [TelemetryLogWriter], ~5 MB
+ * per file, at most two files), and a crash writes `last_crash.json`,
+ * which stays on the device.
+ *
+ * [event] only enqueues on the caller — including the pinch/pan gesture
+ * path — so JSON + file appends never run on the UI thread or steal
  * Dispatchers.IO from playback sync.
  */
-class Telemetry(context: Context) {
+class Telemetry(
+    context: Context,
+    private val enabled: () -> Boolean = { false },
+) {
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
     private val rng = SecureRandom()
     private val queue = ConcurrentLinkedQueue<PendingEvent>()
     private val wake = Channel<Unit>(Channel.CONFLATED)
     private val workerStarted = AtomicBoolean(false)
 
-    private val endpoint = "${BuildConfig.COUCH_URL.trimEnd('/')}/$DB_NAME"
-    private val auth = Credentials.basic(BuildConfig.COUCH_USER, BuildConfig.COUCH_PASSWORD)
     private val device: String = android.os.Build.MODEL ?: "android-device"
     private val session: String = newId()
     private val filesDir: File = context.applicationContext.filesDir
     private val sourceHash: String = BuildConfig.SOURCE_HASH
-
-    private val client by lazy {
-        OkHttpClient.Builder()
-            .connectTimeout(4, TimeUnit.SECONDS)
-            .readTimeout(6, TimeUnit.SECONDS)
-            .writeTimeout(6, TimeUnit.SECONDS)
-            .dispatcher(
-                Dispatcher().apply {
-                    maxRequests = 2
-                    maxRequestsPerHost = 2
-                },
-            )
-            .build()
-    }
+    private val writer = TelemetryLogWriter(File(filesDir, "telemetry"))
 
     init {
         startWorker()
     }
 
-    fun ensureDb() {
-        scope.launch { ensureDbBlocking() }
-    }
-
     fun event(type: String, payload: Map<String, Any?> = emptyMap()) {
+        if (!enabled()) return
         queue.add(
             PendingEvent(
                 type = type,
@@ -80,36 +72,21 @@ class Telemetry(context: Context) {
     }
 
     fun reportCrash(thread: Thread, throwable: Throwable) {
-        val payload = JSONObject().apply {
-            put("thread", thread.name)
-            put("exception", throwable.javaClass.name)
-            put("message", throwable.message ?: "")
-            put("stack", throwable.stackTraceToString())
-        }
-        val doc = baseDoc("crash", Instant.now().toString(), payload).apply {
-            put("_id", "crash-${System.currentTimeMillis()}-${newId()}")
-        }
-        runCatching {
-            val f = File(filesDir, CRASH_FILE)
-            f.parentFile?.mkdirs()
-            f.writeText(doc.toString())
-        }
-        val id = doc.optString("_id")
-        runCatching { putDoc("$endpoint/${enc(id)}", doc) }
-        Log.e(TAG, "crash on ${thread.name}: $throwable")
-    }
-
-    fun flushPendingCrash() {
-        scope.launch {
-            val f = File(filesDir, CRASH_FILE)
-            if (!f.exists()) return@launch
-            runCatching {
-                val doc = JSONObject(f.readText())
-                val id = doc.optString("_id", "crash-${newId()}")
-                putDoc("$endpoint/${enc(id)}", doc)
+        if (enabled()) {
+            val payload = JSONObject().apply {
+                put("thread", thread.name)
+                put("exception", throwable.javaClass.name)
+                put("message", throwable.message ?: "")
+                put("stack", throwable.stackTraceToString())
             }
-            runCatching { f.delete() }
+            val doc = baseDoc("crash", Instant.now().toString(), payload)
+            runCatching {
+                val f = File(filesDir, CRASH_FILE)
+                f.parentFile?.mkdirs()
+                f.writeText(doc.toString())
+            }
         }
+        Log.e(TAG, "crash on ${thread.name}: $throwable")
     }
 
     private fun startWorker() {
@@ -130,21 +107,13 @@ class Telemetry(context: Context) {
                 batch.add(next)
             }
             if (batch.isEmpty()) return
-            if (!postBulk(batch)) {
-                for (e in batch) post(docFrom(e))
-            }
+            runCatching { writer.append(batch.map { docFrom(it).toString() }) }
         }
     }
 
-    private fun ensureDbBlocking() {
-        runCatching {
-            val req = Request.Builder().url(endpoint)
-                .header("Authorization", auth)
-                .put(EMPTY_BODY.toRequestBody(JSON))
-                .build()
-            client.newCall(req).execute().close()
-        }
-    }
+    /** Drain the queue synchronously; for unit tests only. */
+    @VisibleForTesting
+    internal fun flushNow() = flushQueue()
 
     private fun docFrom(event: PendingEvent): JSONObject =
         baseDoc(event.type, event.ts, toJson(event.payload).takeIf { event.payload.isNotEmpty() })
@@ -174,53 +143,11 @@ class Telemetry(context: Context) {
         return o
     }
 
-    private fun postBulk(batch: List<PendingEvent>): Boolean {
-        val docs = JSONArray()
-        for (e in batch) docs.put(docFrom(e))
-        val body = JSONObject().put("docs", docs)
-        var code = httpPost("$endpoint/_bulk_docs", body) ?: return false
-        if (code == 404) {
-            ensureDbBlocking()
-            code = httpPost("$endpoint/_bulk_docs", body) ?: return false
-        }
-        return code in 200..299
-    }
-
-    private fun post(doc: JSONObject) {
-        var code = httpPost(endpoint, doc) ?: return
-        if (code == 404) {
-            ensureDbBlocking()
-            httpPost(endpoint, doc)
-        }
-    }
-
-    private fun httpPost(url: String, doc: JSONObject): Int? = runCatching {
-        val req = Request.Builder().url(url)
-            .header("Authorization", auth)
-            .header("Content-Type", "application/json; charset=utf-8")
-            .post(doc.toString().toRequestBody(JSON))
-            .build()
-        client.newCall(req).execute().use { it.code }
-    }.getOrNull()
-
-    private fun putDoc(url: String, doc: JSONObject) {
-        runCatching {
-            val req = Request.Builder().url(url)
-                .header("Authorization", auth)
-                .header("Content-Type", "application/json; charset=utf-8")
-                .put(doc.toString().toRequestBody(JSON))
-                .build()
-            client.newCall(req).execute().close()
-        }
-    }
-
     private fun newId(): String {
         val bytes = ByteArray(8)
         rng.nextBytes(bytes)
         return bytes.joinToString("") { "%02x".format(it) }
     }
-
-    private fun enc(s: String) = java.net.URLEncoder.encode(s, "UTF-8")
 
     private data class PendingEvent(
         val type: String,
@@ -230,12 +157,9 @@ class Telemetry(context: Context) {
 
     private companion object {
         const val TAG = "Telemetry"
-        const val DB_NAME = "telemetry-movie_player_android"
         const val CRASH_FILE = "last_crash.json"
         const val COALESCE_MS = 75L
         const val MAX_BATCH = 64
-        const val EMPTY_BODY = ""
-        val JSON = "application/json; charset=utf-8".toMediaType()
         val dispatcher = Executors.newSingleThreadExecutor { r ->
             Thread(r, "telemetry").apply {
                 isDaemon = true

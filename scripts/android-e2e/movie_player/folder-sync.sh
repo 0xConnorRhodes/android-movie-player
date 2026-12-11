@@ -248,6 +248,11 @@ adb_e shell input keyevent KEYCODE_BACK
 sleep 1
 adb_e shell input keyevent KEYCODE_BACK
 sleep 1
+# Background the app before any force-stop: SharedPreferences apply()
+# writes flush deterministically when the activity stops (QueuedWork),
+# while a kill can race the async disk write and lose the setup.
+adb_e shell input keyevent KEYCODE_HOME
+sleep 2
 # Verify the setup persisted across a relaunch before relying on it: the
 # section's not-set-up note must be gone and the username value present.
 adb_e shell am force-stop "$PKG"

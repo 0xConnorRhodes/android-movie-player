@@ -1,3 +1,25 @@
+* Clips from HEVC + Opus files save instead of failing on the muxer
+<2026-12-07 Mon>
+
+Bug (Connor, 2026-12-07): making a clip from ai-hero-1.mp4 (HEVC video
+with Opus audio in an MP4) failed in the New clip screen with "Failed
+to add the track to the muxer".
+
+Root cause: ClipExporter picked the output container from the audio
+mime as well as the video mime, so an Opus track forced the WebM
+muxer. The video track is added first, and the WebM muxer rejects the
+HEVC format, which is the error above. (Opus is valid WebM audio; the
+HEVC video was the track it refused.) Android's MP4 muxer has the
+opposite gap: it cannot take an Opus track at all.
+
+Fix: the video codec alone picks the container. An MP4 whose audio is
+not AAC keeps the video as a stream copy and transcodes only the audio
+to AAC (MediaCodec decode/encode pump interleaved by presentation
+time, rebased onto the first video sample, cut at the clip end), so
+these files now produce a playable MP4 clip with audio. Files the
+muxer already accepts keep the pure stream-copy path, and WebM files
+keep the existing behavior. Raw errors still surface unchanged.
+
 * Folders tab refreshes in place: new folders appear without a restart
 <2026-12-07 Mon>
 

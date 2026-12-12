@@ -5,8 +5,8 @@ import android.provider.DocumentsContract
 
 /**
  * Computes the path of a SAF document relative to a sync-root SAF tree, so the
- * same file is identified identically on every device and in the server's
- * video library (which lives under `/server/phone/sync/vids`).
+ * same file is identified identically on every device and in the synced
+ * document store.
  *
  * SAF document ids look like `primary:Movies/Sub/x.mkv`; the relative path is
  * simply the file's document id with the root's document id prefix removed.

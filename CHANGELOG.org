@@ -1,3 +1,29 @@
+* Playback speed and preamp pills hold their width while the label changes
+<2026-12-12 Sat>
+
+Bug (Connor, 2026-12-12, with a screen recording): in the player's
+bottom control bar, the speed pill changed width every time its label
+did — "1x" is narrower than "1.15x" — so every control to its right
+(the dB readout, the clip button, picture-in-picture) shifted
+sideways, and the whole bar jiggled while the speed slider was
+dragged. The dB pill has the same flaw: "0dB" is narrower than
+"-12dB".
+
+Both pills now reserve the width of the widest label their range can
+produce ("1.95x" for speed, "-25dB" for the preamp) and centre the
+current label inside it. The pills never change size, so the controls
+around them stay put through any speed or gain change — including
+during a drag, when the label changes fastest. Nothing else about the
+bar moved: the reserved width is exactly the width the pill already
+reached at its widest label today.
+
+Verified on the fold AVD in both postures (folded cover, unfolded
+inner display): the scenario steps the speed through 1x, 1.15x, 1.35x
+and 2x and compares the on-screen position of every control in the
+bar against its position at 1x — identical at every speed, pixel
+identical in the screenshots. The same run against the previous build
+shows the old +57px shift, so the check really tests this.
+
 * Settings: gestures get their own page; Server URL joins the main sync fields; Test connection button
 <2026-12-12 Sat>
 

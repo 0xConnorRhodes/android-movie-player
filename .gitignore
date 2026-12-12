@@ -2,6 +2,7 @@
 build/
 app/build/
 .gradle/
+.kotlin/
 captures/
 
 # Local config

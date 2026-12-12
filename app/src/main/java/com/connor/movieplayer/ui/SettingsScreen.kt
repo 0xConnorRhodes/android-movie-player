@@ -17,12 +17,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -37,6 +39,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.material3.Slider
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
@@ -56,11 +59,14 @@ import com.connor.movieplayer.App
 import com.connor.movieplayer.PlayerAction
 import com.connor.movieplayer.PlayerGesture
 import com.connor.movieplayer.data.SettingsStore
+import com.connor.movieplayer.net.ConnectionTestResult
+import com.connor.movieplayer.net.PlaybackApi
 import com.connor.movieplayer.ui.theme.contentOn
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(onBack: () -> Unit) {
+fun SettingsScreen(onBack: () -> Unit, onOpenGestures: () -> Unit) {
     val settings = App.get().settings
     val selected = settings.accentState.value
 
@@ -133,8 +139,9 @@ fun SettingsScreen(onBack: () -> Unit) {
 
             Spacer(Modifier.height(24.dp))
             HorizontalDivider()
+            Spacer(Modifier.height(24.dp))
 
-            GestureSection(settings)
+            GesturesEntry(onOpen = onOpenGestures)
 
             Spacer(Modifier.height(24.dp))
             HorizontalDivider()
@@ -153,6 +160,63 @@ fun SettingsScreen(onBack: () -> Unit) {
             Spacer(Modifier.height(24.dp))
 
             ClipsSection(settings)
+        }
+    }
+}
+
+/** Settings row that opens the Gestures page; the assignments
+ *  themselves live there so this page stays short. */
+@Composable
+private fun GesturesEntry(onOpen: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onOpen() },
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text("Gestures", fontWeight = FontWeight.Medium)
+            Text(
+                "Which gestures trigger each player action.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Text(
+            "Edit",
+            color = MaterialTheme.colorScheme.primary,
+            fontWeight = FontWeight.Medium,
+            modifier = Modifier.padding(12.dp)
+        )
+    }
+}
+
+/** The Gestures page: every gesture assignment, nothing else. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun GesturesScreen(onBack: () -> Unit) {
+    val settings = App.get().settings
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("Gestures") },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                    }
+                }
+            )
+        }
+    ) { padding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .padding(16.dp)
+                .verticalScroll(rememberScrollState())
+        ) {
+            GestureSection(settings)
         }
     }
 }
@@ -262,7 +326,9 @@ private fun PlaybackSyncSection(settings: SettingsStore) {
     var apiBase by settings.apiBaseState
     var username by settings.syncUsernameState
     var password by settings.syncPasswordState
-    var showAdvanced by remember { mutableStateOf(false) }
+    var testResult by remember { mutableStateOf<ConnectionTestResult?>(null) }
+    var testing by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
 
     Text("Playback sync", style = MaterialTheme.typography.titleMedium)
     Spacer(Modifier.height(4.dp))
@@ -309,6 +375,15 @@ private fun PlaybackSyncSection(settings: SettingsStore) {
 
         Spacer(Modifier.height(16.dp))
         OutlinedTextField(
+            value = apiBase,
+            onValueChange = { settings.setApiBase(it.trim()) },
+            label = { Text("Server URL") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        Spacer(Modifier.height(16.dp))
+        OutlinedTextField(
             value = username,
             onValueChange = { settings.setSyncUsername(it.trim()) },
             label = { Text("Server username") },
@@ -329,30 +404,54 @@ private fun PlaybackSyncSection(settings: SettingsStore) {
         if (settings.syncCredentials() == null) {
             Spacer(Modifier.height(8.dp))
             Text(
-                "Sync is not set up yet: enter the server URL (under " +
-                    "Advanced below), your username, and your password. " +
-                    "You only do this once; it is stored on this device only.",
+                "Sync is not set up yet: enter the server URL, your " +
+                    "username, and your password. You only do this once; " +
+                    "it is stored on this device only.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
 
-        Spacer(Modifier.height(8.dp))
-        Text(
-            "Advanced",
-            color = MaterialTheme.colorScheme.primary,
-            style = MaterialTheme.typography.bodySmall,
-            modifier = Modifier.clickable { showAdvanced = !showAdvanced }
-        )
-        if (showAdvanced) {
-            Spacer(Modifier.height(8.dp))
-            OutlinedTextField(
-                value = apiBase,
-                onValueChange = { settings.setApiBase(it.trim()) },
-                label = { Text("Server URL") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
+        Spacer(Modifier.height(16.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Button(
+                onClick = {
+                    if (testing) return@Button
+                    testing = true
+                    testResult = null
+                    scope.launch {
+                        // Tests the values as typed, saved or not: the
+                        // fields persist on every keystroke, but the call
+                        // reads the field state directly either way.
+                        val result = PlaybackApi().testConnection(
+                            apiBase, username.trim(), password
+                        )
+                        testResult = result
+                        testing = false
+                    }
+                },
+                enabled = !testing
+            ) {
+                Text(if (testing) "Testing…" else "Test connection")
+            }
+            testResult?.let { result ->
+                Spacer(Modifier.width(12.dp))
+                Text(
+                    when (result) {
+                        is ConnectionTestResult.Success -> "OK (HTTP ${result.code})"
+                        is ConnectionTestResult.Failure -> result.message
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = when (result) {
+                        is ConnectionTestResult.Success -> MaterialTheme.colorScheme.primary
+                        is ConnectionTestResult.Failure -> MaterialTheme.colorScheme.error
+                    },
+                    modifier = Modifier.weight(1f)
+                )
+            }
         }
     }
 }

@@ -28,6 +28,7 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.core.content.ContextCompat
 import androidx.media3.common.VideoSize
 import com.connor.movieplayer.player.PipDismissal
+import com.connor.movieplayer.ui.GesturesScreen
 import com.connor.movieplayer.ui.HomeScreen
 import com.connor.movieplayer.ui.PlayerScreen
 import com.connor.movieplayer.ui.Screen
@@ -251,6 +252,11 @@ private fun AppRoot() {
         }
 
         is Screen.Settings -> SettingsScreen(
+            onBack = { backStack.removeAt(backStack.lastIndex) },
+            onOpenGestures = { backStack.add(Screen.Gestures) }
+        )
+
+        is Screen.Gestures -> GesturesScreen(
             onBack = { backStack.removeAt(backStack.lastIndex) }
         )
     }

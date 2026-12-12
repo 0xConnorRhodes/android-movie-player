@@ -229,8 +229,10 @@ open_player() { # from Home: open the test video, leave it PAUSED with OSD up
     settle_paused
 }
 
-open_gesture_settings() { # from Home
+open_gesture_settings() { # from Home: Settings → Gestures row → the page
     tap_exact "Settings"
+    e2e_wait_text "Gestures" 10
+    tap_exact "Gestures"
     e2e_wait_text "Player gestures" 10
     local i sy
     for i in 1 2 3 4 5 6; do

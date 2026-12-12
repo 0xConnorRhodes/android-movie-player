@@ -70,6 +70,35 @@ open class PlaybackApi(
     private val authHeader: String?
         get() = credentials()?.let { Credentials.basic(it.username, it.password) }
 
+    /**
+     * One-shot connectivity probe for the Settings screen: GET
+     * {base}/media-playback_history with the credentials as typed in
+     * the fields (saved or not). Read-only — it writes nothing to the
+     * database. Unlike the sync calls it does not swallow failures:
+     * the raw HTTP status or exception text comes back so the user
+     * can see exactly what went wrong.
+     */
+    suspend fun testConnection(
+        base: String,
+        username: String,
+        password: String,
+    ): ConnectionTestResult = withContext(Dispatchers.IO) {
+        val url = base.trim().trimEnd('/') + "/" + DB_NAME
+        try {
+            val req = Request.Builder()
+                .url(url)
+                .header("Authorization", Credentials.basic(username, password))
+                .get()
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (resp.isSuccessful) ConnectionTestResult.Success(resp.code)
+                else ConnectionTestResult.Failure("HTTP ${resp.code} ${resp.message}".trim())
+            }
+        } catch (e: Exception) {
+            ConnectionTestResult.Failure(e.toString())
+        }
+    }
+
     suspend fun recent(limit: Int = 50): List<ServerRecent> = withContext(Dispatchers.IO) {
         try {
             val auth = authHeader ?: return@withContext emptyList()
@@ -360,4 +389,12 @@ open class PlaybackApi(
         private const val SNAPSHOT_LIMIT = 50
         private val VALID_KINDS = setOf("seek", "pause", "stop")
     }
+}
+
+/** Result of [PlaybackApi.testConnection]: the raw outcome, shown as-is
+ *  in Settings. Failure carries the HTTP status line or the exception
+ *  text verbatim — no sanitizing. */
+sealed interface ConnectionTestResult {
+    data class Success(val code: Int) : ConnectionTestResult
+    data class Failure(val message: String) : ConnectionTestResult
 }

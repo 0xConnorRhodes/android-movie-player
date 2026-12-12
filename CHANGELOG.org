@@ -1,3 +1,31 @@
+* Settings: gestures get their own page; Server URL joins the main sync fields; Test connection button
+<2026-12-12 Sat>
+
+Three changes to the Settings page (Connor, 2026-12-12, after using
+v145 on the phone).
+
+The gesture assignments were a wall of chips rendered inline on the
+Settings page and made it very long. They now live on a dedicated
+Gestures page, opened from a single "Gestures" row where the wall
+used to be. The page shows the assignments and nothing else, it
+scrolls, and back returns to Settings. Assignment behavior is
+unchanged: same chips, same selection state, same persistence.
+
+The Server URL field came out of the "Advanced" expander into the
+main sync setup group, with Device name, Server username, and Server
+password, always visible. It is a required part of sync setup and
+hiding it made a fresh setup look complete when it was not. Nothing
+else remained under Advanced, so the expander is gone, and the setup
+hint no longer points under it.
+
+A "Test connection" button sits below the sync fields. Tapping it
+makes one authenticated request against the sync database (a GET on
+=media-playback_history=) with the credentials as typed in the
+fields, saved or not. The result shows inline next to the button:
+"OK (HTTP 200)" on success; the raw HTTP status or exception text on
+failure. The test is one-shot and read-only: it writes nothing to
+the database, changes no settings, and runs off the playback path.
+
 * No default folder: the app starts empty until a folder is picked (v145)
 <2026-12-12 Fri>
 

@@ -120,14 +120,18 @@ fun HomeScreen(
                 mapOf(
                     "uri" to uriStr,
                     "treeId" to treeIdOf(uriStr),
-                    "syncShareRoot" to isSyncShareRoot(uriStr),
                 ),
             )
         }
     }
 
     val roots = remember(rootsVersion) { library.roots() }
-    val browseRoot = remember(roots) { defaultBrowseTarget(roots) }
+    // The browse target is the folder the user picked (the first granted
+    // root). No default, no hardcoding: until something is granted the
+    // empty states below offer the picker.
+    val browseRoot = remember(roots) {
+        roots.firstOrNull()?.let { BrowseTarget(it, rootDisplayName(it)) }
+    }
 
     // Saveable so the open folder survives Home leaving composition (it's
     // unmounted while Player/Settings is on top) — backing out of the player
@@ -176,10 +180,10 @@ fun HomeScreen(
             }
         },
         floatingActionButton = {
-            // Offer "add folder" while on the Folders page and the
-            // sync/vids folder isn't granted yet.
+            // Offer "add folder" while on the Folders page and nothing is
+            // granted yet.
             if (pagerState.currentPage == foldersPage && browseRoot == null) {
-                FloatingActionButton(onClick = { pickFolder.launch(DEFAULT_ROOT_URI) }) {
+                FloatingActionButton(onClick = { pickFolder.launch(null) }) {
                     Icon(Icons.Filled.Add, contentDescription = "Add folder")
                 }
             }
@@ -200,7 +204,7 @@ fun HomeScreen(
                 )
                 1 -> NewPage(
                     target = browseRoot,
-                    onAddFolder = { pickFolder.launch(DEFAULT_ROOT_URI) },
+                    onAddFolder = { pickFolder.launch(null) },
                     onPlay = onPlay,
                 )
                 2 -> FoldersPage(
@@ -208,7 +212,7 @@ fun HomeScreen(
                     childPath = folderChildPath,
                     onChildPathChange = { folderChildPath = it },
                     isActive = pagerState.currentPage == foldersPage,
-                    onAddFolder = { pickFolder.launch(DEFAULT_ROOT_URI) },
+                    onAddFolder = { pickFolder.launch(null) },
                     onPlay = onPlay,
                 )
             }
@@ -748,7 +752,7 @@ private fun EmptyLibrary(modifier: Modifier = Modifier, onAdd: () -> Unit) {
         Text("Videos folder needed", style = MaterialTheme.typography.titleMedium)
         Spacer(Modifier.height(8.dp))
         Text(
-            "Grant access to the sync/vids folder on this device.\nThe app reads /storage/emulated/0/sync/vids.",
+            "Grant access to a folder with your videos on this device.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center

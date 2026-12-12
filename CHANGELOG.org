@@ -1,3 +1,22 @@
+* No default folder: the app starts empty until a folder is picked
+<2026-12-12 Fri>
+
+The app shipped with a hardcoded default folder (the device's
+sync/vids location): the picker opened there, and when that folder
+was granted the app browsed it (or descended into =vids= from a
+share-root grant) without asking. The assumption is gone.
+
+Now the app assumes nothing. Until the user grants a folder through
+the system picker, the Folders tab shows an empty state with the
+picker; the granted folder becomes the library (browse target and
+sync root alike; the first granted root when several are picked).
+The picker no longer opens at a preset location.
+
+Existing installs keep working with no re-pick: a folder picked
+before this change is still granted and stays the browse target
+after the update. Grants persist across app updates; they are tied
+to the app's signing key, which release builds never change.
+
 * Clips from HEVC + Opus files save instead of failing on the muxer
 <2026-12-07 Mon>
 
@@ -1581,14 +1600,15 @@ brightness in 12.5% steps with a transient center-screen level pill
 * Default folder is now sync/vids (was Movies/vidsync)
 <2026-10-12 Mon>
 
-The video library moved into the sync Sync share on the server
-(/server/phone/sync/vids), so on-device it lives at
-/storage/emulated/0/sync/vids instead of Movies/vidsync. DefaultFolder.kt
+The video library moved on-device to /storage/emulated/0/sync/vids
+instead of Movies/vidsync. DefaultFolder.kt
 now matches tree id =primary:sync/vids= (browsed as-is when granted
  directly) with a =primary:sync= fallback descending into =vids=; old
 grants (=primary:Movies/vidsync=, =primary:sync/movies=) are ignored, so
 re-grant sync/vids once after updating. Telemetry keys renamed
-=moviesRoot= → =syncShareRoot= (isSyncShareRoot matches =primary:sync=).
+=moviesRoot= → =syncShareRoot=. (The server-side layout this change
+mirrored is private; the default itself was removed entirely in the
+no-default-folder entry above.)
 
 * Emacs→phone progress sync broken: mixed updatedAt formats + paused pushes clobbered newer server state
 <2026-10-11 Sun>

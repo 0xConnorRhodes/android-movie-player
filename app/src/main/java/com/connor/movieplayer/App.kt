@@ -13,8 +13,6 @@ import com.connor.movieplayer.net.PlaybackApi
 import com.connor.movieplayer.net.Telemetry
 import com.connor.movieplayer.player.PlayerConnection
 import com.connor.movieplayer.sync.PlaybackSync
-import com.connor.movieplayer.ui.defaultBrowseTarget
-import com.connor.movieplayer.ui.isSyncShareRoot
 import com.connor.movieplayer.ui.treeIdOf
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -54,13 +52,13 @@ class App : Application() {
         recents = RecentStore(this)
         settings = SettingsStore(this)
         network = NetworkMonitor(this).also { it.register() }
-        // The sync root is auto-derived, never persisted: it's the granted
-        // folder that mirrors the video library (/server/phone/sync/vids) — the same
-        // folder we browse (defaultBrowseTarget). Resolved live so it stays
-        // locked to where the user actually browses/plays, can't drift out of
-        // sync with the browse root, and a folder granted mid-session (e.g. on
-        // first run) takes effect without a restart.
-        val browseRoot: () -> String? = { defaultBrowseTarget(library.roots())?.rootUri }
+        // The sync root is auto-derived, never persisted: it's the first
+        // folder the user granted through the picker — the same folder the
+        // app browses. Resolved live so it stays locked to where the user
+        // actually browses/plays, can't drift out of sync with the browse
+        // root, and a folder granted mid-session (e.g. on first run) takes
+        // effect without a restart.
+        val browseRoot: () -> String? = { library.roots().firstOrNull() }
         sync = PlaybackSync(
             settings,
             PlaybackApi(
@@ -81,7 +79,7 @@ class App : Application() {
         }
         telemetry = Telemetry(this) { settings.loggingEnabled }.also {
             val roots = library.roots().map { uri ->
-                "uri=$uri | treeId=${treeIdOf(uri)} | syncShareRoot=${isSyncShareRoot(uri)}"
+                "uri=$uri | treeId=${treeIdOf(uri)}"
             }
             val root = browseRoot()
             it.event(

@@ -11,6 +11,9 @@ sealed class Screen {
     data class Player(val uri: String, val title: String) : Screen()
 
     data object Settings : Screen()
+
+    /** Gesture assignments, pushed from Settings. */
+    data object Gestures : Screen()
 }
 
 /**

@@ -80,6 +80,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.CircularProgressIndicator
@@ -125,7 +126,11 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -2554,6 +2559,24 @@ fun PlayerScreen(
                     // clip / PiP, both layouts. (The wide layout puts the
                     // fold-sensitive toggles ahead of it, see below.)
                     val chromeTail: @Composable () -> Unit = {
+                        // Both text pills pin their labels to the width of
+                        // the widest label their range can produce (measured
+                        // in the live text style): a label-sized pill would
+                        // resize on every speed step ("1x" → "1.15x") and
+                        // shift the clip and PiP controls with it.
+                        val speedLabelWidth = rememberWidestLabelWidth(
+                            // The slider and the gestures quantize to 0.05x,
+                            // but stored or synced speeds can land anywhere
+                            // in the range — measure the whole two-decimal
+                            // space.
+                            ((PlayerConfig.MinPlaybackSpeed * 100).toInt()
+                                ..(PlayerConfig.MaxPlaybackSpeed * 100).toInt())
+                                .map { MediaSupport.speedLabel(it / 100f) }
+                        )
+                        // Preamp readouts are integers in -25..25 dB (both
+                        // stores coerce to that range).
+                        val gainLabelWidth =
+                            rememberWidestLabelWidth((-25..25).map { "${it}dB" })
                         Row(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(50))
@@ -2592,10 +2615,17 @@ fun PlayerScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(Icons.Filled.Speed, contentDescription = "Speed", tint = Color.White, modifier = Modifier.size(18.dp))
+                            // Fixed-width, centred: the pill keeps one
+                            // width through every speed change, so the
+                            // controls to its right never move.
                             Text(
                                 MediaSupport.speedLabel(speed),
                                 color = Color.White,
-                                modifier = Modifier.padding(start = 4.dp)
+                                textAlign = TextAlign.Center,
+                                maxLines = 1,
+                                modifier = Modifier
+                                    .padding(start = 4.dp)
+                                    .width(speedLabelWidth)
                             )
                         }
                         Row(
@@ -2615,10 +2645,15 @@ fun PlayerScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(Icons.Filled.GraphicEq, contentDescription = "Preamp", tint = Color.White, modifier = Modifier.size(18.dp))
+                            // Same fixed-width treatment as the speed pill.
                             Text(
                                 "${gainValue.toInt()}dB",
                                 color = Color.White,
-                                modifier = Modifier.padding(start = 4.dp)
+                                textAlign = TextAlign.Center,
+                                maxLines = 1,
+                                modifier = Modifier
+                                    .padding(start = 4.dp)
+                                    .width(gainLabelWidth)
                             )
                         }
                         if (duration > 0 && uri != null) {
@@ -3023,6 +3058,23 @@ private class GestureTrace {
         const val SAMPLE_MS = 40L
         const val CAP = 80
     }
+}
+
+/**
+ * Width of the widest string in [labels] as rendered in the ambient text
+ * style, measured once per [labels] change. Readouts whose text changes
+ * with state (speed "1x" ↔ "1.95x", gain "0dB" ↔ "-25dB") use this as a
+ * fixed Text width so the swap never resizes the control or shifts its
+ * neighbours; the text is centred inside the width.
+ */
+@Composable
+internal fun rememberWidestLabelWidth(labels: List<String>): Dp {
+    val measurer = rememberTextMeasurer()
+    val style = LocalTextStyle.current
+    val maxWidthPx = remember(labels) {
+        labels.maxOf { measurer.measure(AnnotatedString(it), style).size.width }
+    }
+    return with(LocalDensity.current) { maxWidthPx.toDp() }
 }
 
 /**

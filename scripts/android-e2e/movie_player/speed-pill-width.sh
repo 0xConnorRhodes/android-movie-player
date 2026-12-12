@@ -150,11 +150,13 @@ park_speed_min() {
 }
 
 # --- chrome-row bounds capture + comparison -------------------------------
-# One dump → sorted "kind=value|bounds" lines for every chrome-row node:
-# the icon descs (Brightness, Speed, Preamp, Make a clip, Picture in
-# picture) plus every pill-shaped readout text ("1x", "0dB", "-25dB").
+# One dump → sorted "kind|bounds" lines for every chrome-row node: the
+# icon descs (Brightness, Speed, Preamp, Make a clip, Picture in picture)
+# plus every pill-shaped readout text ("1x", "0dB", "-25dB"). Readout text
+# lines key on KIND ONLY, not the label: the label is supposed to change
+# (that is the speed changing); only its bounds may not.
 # The swipe HUD adds its own Speed node, so captures happen only after it
-# clears (wait_for_hud).
+# clears (the sleeps before each capture).
 chrome_bounds() {
     e2e_dump | E2E_TARGETS="Brightness|Speed|Preamp|Make a clip|Picture in picture" python3 -c '
 import os, re, sys
@@ -174,7 +176,7 @@ for node in re.finditer(r"<node [^>]*>", xml):
     elif tm:
         t = tm.group(1)
         if re.fullmatch(r"-?\d+(\.\d+)?x", t) or re.fullmatch(r"-?\d+dB", t):
-            rows.append("text=%s|%s" % (t, b))
+            rows.append("text|%s" % b)
 missing = [d for d in descs if not any(r.startswith("desc=" + d + "|") for r in rows)]
 if missing:
     sys.exit("missing chrome nodes: %s" % missing)
@@ -194,17 +196,19 @@ capture_chrome() { # — dumps and prints chrome bounds; retries while the OSD s
     return 1
 }
 
-# Baseline after parking at 1x; asserts the pill really reads 1x.
+# Baseline after parking at 1x; asserts the readout texts were captured
+# (the pill label itself is value-checked by park_speed_min/speed_retry).
 baseline_chrome() { # POSTURE
-    local posture="$1" i base
+    local posture="$1" i base ntext
     sleep 2.5   # let the swipe HUD clear: it adds its own Speed node
     for i in 1 2 3; do
         base=$(capture_chrome) && break
         sleep 1
     done
     [ -n "$base" ] || { echo "e2e: FAIL — $posture: no chrome bounds capture"; exit 1; }
-    printf '%s\n' "$base" | grep -q '^text=1x|' \
-        || { echo "e2e: FAIL — $posture: baseline pill does not read 1x"; exit 1; }
+    ntext=$(printf '%s\n' "$base" | grep -c '^text|')
+    [ "$ntext" -ge 2 ] \
+        || { echo "e2e: FAIL — $posture: pill readouts missing from capture ($ntext text nodes)"; exit 1; }
     printf '%s\n' "$base"
 }
 

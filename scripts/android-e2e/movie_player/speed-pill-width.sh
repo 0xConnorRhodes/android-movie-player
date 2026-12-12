@@ -2,12 +2,13 @@
 # movie_player speed-pill-width — the chrome row's speed pill must keep ONE
 # width across every speed label ("1x" … "2x"): a label-sized pill resizes
 # on each speed step and shifts the preamp readout, clip and PiP controls
-# to its right (the bar jiggles during speed drags). Parks at 1x with the
-# tap-swipe speed gesture, then steps through 1.15x / 1.35x / 2x and diffs
-# the uiautomator bounds of every chrome-row node (brightness, speed icon
-# and label, preamp icon and readout, clip, PiP) against the 1x baseline;
-# every bound must be identical at every speed. Screenshots each speed for
-# the visual record, both fold postures (cover first, then inner display).
+# to its right (the bar jiggles during speed drags). Opens the OSD speed
+# slider panel, then steps through 1x / 1.15x / 1.35x / 2x by tapping the
+# slider's quantized 0.05x ticks and diffs the uiautomator bounds of every
+# chrome-row node (brightness, speed icon and label, preamp icon and
+# readout, clip, PiP) against the 1x baseline; every bound must be
+# identical at every speed. Screenshots each speed for the visual record,
+# both fold postures (cover first, then inner display).
 #
 # Needs the real-device-profile fold AVD:
 #   scripts/bin/android-e2e movie_player speed-pill-width --device-class fold
@@ -20,8 +21,6 @@ note() { echo "scenario: $*" >&2; }
 mkdir -p "$E2E_OUT"
 
 PKG="${E2E_PKG:?}"
-MT_SH="CLASSPATH=/data/local/tmp/mtinject.dex app_process /system/bin MT"
-TAP_Y_FRAC=45   # swipe height, % of display height (clear of OSD chrome)
 
 adb_e shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS >/dev/null 2>&1 || true
 # Clean start: a prior failed run may leave overrides stuck.
@@ -35,20 +34,6 @@ if [ -z "$STATE" ]; then
     exit 0
 fi
 
-# --- build + push the multi-pointer injector (same as tap-swipe-speed.sh) ---
-build_mt() {
-    : "${ANDROID_HOME:?ANDROID_HOME not set}"
-    local w jar d8
-    w=$(mktemp -d)
-    jar="$ANDROID_HOME/platforms/android-35/android.jar"
-    d8=$(ls "$ANDROID_HOME"/build-tools/*/d8 | sort -V | tail -1)
-    javac --release 11 -cp "$jar" -d "$w" "$(dirname "${BASH_SOURCE[0]}")/MT.java" || return 1
-    "$d8" --lib "$jar" --release "$w"/MT.class --output "$w" || return 1
-    adb_e push "$w/classes.dex" /data/local/tmp/mtinject.dex >/dev/null || return 1
-}
-build_mt || { echo "mt injector build failed"; exit 1; }
-
-# --- helpers (same shapes as tap-swipe-speed-fold.sh) ---
 node_exact() { # EXACT_TEXT — prints "x y"
     e2e_dump | E2E_TARGET="$1" python3 -c '
 import os, re, sys
@@ -78,12 +63,28 @@ wm_size() { adb_e shell wm size | tr -dc '0-9x'; }
 screen_w() { wm_size | cut -dx -f1; }
 screen_h() { wm_size | cut -dx -f2; }
 
-speed_number() { # speed value from the pill or the OSD Speed chip
+speed_number() { # speed value from the pill, the panel readout or the HUD
     e2e_dump | grep -oE 'Speed [0-9.]+x|text="[0-9]+(\.[0-9]+)?x"' | head -1 | grep -oE '[0-9.]+' | head -1
 }
 speed_retry() {
     local i v
-    for i in 1 2 3; do v=$(speed_number) && { echo "$v"; return 0; }; sleep 0.3; done
+    for i in 1 2 3; do v=$(speed_number) && { echo "$v"; return 0; }; sleep 0.4; done
+    return 1
+}
+
+# Posture switch with a display-resize poll: `emu fold` can be silently
+# dropped right after boot (seen once on the pooled fold AVD —
+# device_state flipped to CLOSED but the display stayed at the inner
+# size), so re-send it until the size actually changes.
+wait_posture() { # FOLD|UNFOLD
+    local mode="$1" before i w
+    before=$(screen_w)
+    for i in $(seq 1 10); do
+        adb_e emu "$mode" >/dev/null 2>&1 || true
+        sleep 1.5
+        w=$(screen_w)
+        [ -n "$w" ] && [ "$w" != "$before" ] && return 0
+    done
     return 1
 }
 
@@ -95,7 +96,6 @@ play_state() {
     done
     return 1
 }
-osd_visible() { e2e_text_on_screen "Back 30s"; }
 
 dump_state() {
     local xml
@@ -137,16 +137,100 @@ settle_paused() {
     return 1
 }
 
-# speed 1x — repeat tap-swipe LEFT until the read floors at 1.
-park_speed_min() {
-    local i v W
-    W=$(screen_w)
-    for i in 1 2 3 4 5; do
-        adb_e shell "$MT_SH tapswipe $((W * 8 / 10)) $(( $(screen_h) * TAP_Y_FRAC / 100 )) -$(( W * 6 / 10 )) 0 150 250"
-        v=$(speed_retry) || return 1
-        [ "$v" = "1" ] && return 0
+# --- speed control: the OSD speed slider ----------------------------------
+# The panel's M3 Slider quantizes to 0.05x (19 steps), and a tap on the
+# track jumps straight to the tapped tick — deterministic across postures,
+# unlike the tap-swipe gesture whose sweep depends on width and density.
+# Thumb insets shift the mapping a little, so a mis-read tap is corrected
+# once from the tick delta (the mapping is linear mid-track).
+
+slider_node() { # — prints "x1 y1 x2 y2" of the speed slider
+    e2e_dump | python3 -c '
+import re, sys
+xml = sys.stdin.read()
+bars = []
+label = None
+for node in re.finditer(r"<node [^>]*>", xml):
+    tag = node.group(0)
+    cls = re.search(r"class=\"([^\"]*)\"", tag)
+    tm = re.search(r"text=\"([^\"]*)\"", tag)
+    bm = re.search(r"bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]\"", tag)
+    if not bm:
+        continue
+    x1, y1, x2, y2 = map(int, bm.groups())
+    if cls and ("SeekBar" in cls.group(1) or "ProgressBar" in cls.group(1)):
+        bars.append((x1, y1, x2, y2))
+    elif tm and tm.group(1) == "Speed":
+        label = (x1, y1, x2, y2)
+if bars:
+    if label:
+        ly = (label[1] + label[3]) // 2
+        bars.sort(key=lambda b: abs((b[1] + b[3]) // 2 - ly))
+    b = bars[0]
+    print(b[0], b[1], b[2], b[3]); sys.exit(0)
+if not label:
+    sys.exit(1)
+# Fallback: the slider spans from the "Speed" label to the readout text in
+# the same panel row.
+lx2, ly = label[2], (label[1] + label[3]) // 2
+best = None
+for node in re.finditer(r"<node [^>]*>", xml):
+    tag = node.group(0)
+    tm = re.search(r"text=\"([^\"]*)\"", tag)
+    bm = re.search(r"bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]\"", tag)
+    if not tm or not bm:
+        continue
+    if not re.fullmatch(r"-?\d+(\.\d+)?x", tm.group(1)):
+        continue
+    x1, y1, x2, y2 = map(int, bm.groups())
+    if abs((y1 + y2) // 2 - ly) > 60 or x1 <= lx2:
+        continue
+    best = (lx2 + 10, y1, x1 - 10, y2)
+if not best:
+    sys.exit(1)
+print(*best)
+'
+}
+
+slider_set() { # IDX WANT POSTURE — tap tick IDX (0.05x steps above 1x)
+    local idx="$1" want="$2" posture="$3"
+    local n x1 y1 x2 y2 w y f v ticks delta i
+    for i in 1 2 3; do
+        n=$(slider_node) || { echo "e2e: FAIL — $posture: speed slider not found"; exit 1; }
+        x1=$(echo "$n" | cut -d' ' -f1); y1=$(echo "$n" | cut -d' ' -f2)
+        x2=$(echo "$n" | cut -d' ' -f3); y2=$(echo "$n" | cut -d' ' -f4)
+        w=$((x2 - x1)); y=$(((y1 + y2) / 2))
+        # Thumb-inset-aware tick position: the track runs thumbRadius in
+        # from each edge (~24px at the AVD's ~2.4x density).
+        f=$(awk "BEGIN{printf \"%.4f\", ($idx / 20.0 * ($w - 48) + 24) / $w}")
+        X=$(awk "BEGIN{printf \"%.0f\", $x1 + $f * $w}")
+        adb_e shell input tap "$X" "$y"
+        sleep 0.8
+        v=$(speed_retry) || { echo "e2e: FAIL — $posture: no speed read after slider tap"; exit 1; }
+        [ "$v" = "$want" ] && return 0
+        # Correct once from the tick delta (a tick is (w-48)/20 px wide).
+        ticks=$(awk "BEGIN{printf \"%.0f\", ($want - 1) * 20}")
+        delta=$(awk "BEGIN{printf \"%.0f\", ($ticks - ($v - 1) * 20) * ($w - 48) / 20.0}")
+        note "$posture: slider tap read ${v}x, want ${want}x — nudging $delta px"
+        X=$((X + delta))
+        adb_e shell input tap "$X" "$y"
+        sleep 0.8
+        v=$(speed_retry) || { echo "e2e: FAIL — $posture: no speed read after nudge"; exit 1; }
+        [ "$v" = "$want" ] && return 0
     done
-    return 1
+    echo "e2e: FAIL — $posture: pill shows ${v}x, want ${want}x"
+    exit 1
+}
+
+open_speed_panel() { # POSTURE — tap the Speed pill; only the pill exists now
+    local posture="$1" i
+    for i in 1 2 3; do
+        tap_exact "Speed"
+        sleep 1.2   # the panel animates in and adds its row above the chrome
+        if [ -n "$(slider_node)" ]; then return 0; fi
+    done
+    echo "e2e: FAIL — $posture: speed slider panel did not open"
+    exit 1
 }
 
 # --- chrome-row bounds capture + comparison -------------------------------
@@ -155,8 +239,6 @@ park_speed_min() {
 # plus every pill-shaped readout text ("1x", "0dB", "-25dB"). Readout text
 # lines key on KIND ONLY, not the label: the label is supposed to change
 # (that is the speed changing); only its bounds may not.
-# The swipe HUD adds its own Speed node, so captures happen only after it
-# clears (the sleeps before each capture).
 chrome_bounds() {
     e2e_dump | E2E_TARGETS="Brightness|Speed|Preamp|Make a clip|Picture in picture" python3 -c '
 import os, re, sys
@@ -196,11 +278,9 @@ capture_chrome() { # — dumps and prints chrome bounds; retries while the OSD s
     return 1
 }
 
-# Baseline after parking at 1x; asserts the readout texts were captured
-# (the pill label itself is value-checked by park_speed_min/speed_retry).
+# Baseline with the panel open and the speed parked at 1x.
 baseline_chrome() { # POSTURE
     local posture="$1" i base ntext
-    sleep 2.5   # let the swipe HUD clear: it adds its own Speed node
     for i in 1 2 3; do
         base=$(capture_chrome) && break
         sleep 1
@@ -212,42 +292,12 @@ baseline_chrome() { # POSTURE
     printf '%s\n' "$base"
 }
 
-# One speed step: set IDX (0.05x index above 1x) with tap-swipe travel,
-# verify the pill label, and diff the chrome bounds against the baseline.
-speed_step() { # POSTURE SWEEP_PX IDX WANT LABEL SHOT
-    local posture="$1" sweep="$2" idx="$3" want="$4" label="$5" shot="$6"
-    local W H x0 dx v cap try
-    W=$(screen_w); H=$(screen_h)
-    x0=$((W * 7 / 100))
-    dx=$((idx * sweep / 20))
-    if [ $((x0 + dx)) -ge $((W - 20)) ]; then
-        # Full-range jump: split into two on-screen swipes (each anchors at
-        # the value under the finger, so travels add).
-        local d1=$((sweep * 11 / 20)) d2=$((dx - d1))
-        adb_e shell "$MT_SH tapswipe $x0 $((H * TAP_Y_FRAC / 100 )) $d1 0 150 250"
-        sleep 0.6
-        adb_e shell "$MT_SH tapswipe $x0 $((H * TAP_Y_FRAC / 100 )) $d2 0 150 250"
-    else
-        adb_e shell "$MT_SH tapswipe $x0 $((H * TAP_Y_FRAC / 100 )) $dx 0 150 250"
-    fi
-    for try in 1 2; do
-        v=$(speed_retry) || { echo "e2e: FAIL — $posture: no speed read after swipe to $want"; exit 1; }
-        if [ "$v" = "$want" ]; then break; fi
-        note "$posture: swipe to $want read ${v}x — re-parking and retrying"
-        park_speed_min || { echo "e2e: FAIL — $posture: re-park at 1x"; exit 1; }
-        sleep 2.5
-        if [ $((x0 + dx)) -ge $((W - 20)) ]; then
-            local d1=$((sweep * 11 / 20)) d2=$((dx - d1))
-            adb_e shell "$MT_SH tapswipe $x0 $((H * TAP_Y_FRAC / 100 )) $d1 0 150 250"
-            sleep 0.6
-            adb_e shell "$MT_SH tapswipe $x0 $((H * TAP_Y_FRAC / 100 )) $d2 0 150 250"
-        else
-            adb_e shell "$MT_SH tapswipe $x0 $((H * TAP_Y_FRAC / 100 )) $dx 0 150 250"
-        fi
-        [ "$try" = 2 ] && [ "$v" != "$want" ] \
-            && { echo "e2e: FAIL — $posture: pill shows ${v}x, want ${want}x"; exit 1; }
-    done
-    sleep 2.5   # HUD (its own Speed node) must clear before the bounds capture
+# One speed step: set the speed, verify the pill label, and diff the
+# chrome bounds against the baseline.
+speed_step() { # POSTURE IDX WANT LABEL SHOT
+    local posture="$1" idx="$2" want="$3" label="$4" shot="$5"
+    local cap
+    slider_set "$idx" "$want" "$posture"
     cap=$(capture_chrome) || { echo "e2e: FAIL — $posture: bounds capture at $want"; exit 1; }
     if [ "$cap" != "$BASE" ]; then
         sleep 1.5
@@ -341,34 +391,30 @@ tap_exact "e2e-testsrc.mp4"
 sleep 3
 
 # ------------------------------------------------------------------ FOLDED
-adb_e emu fold
-sleep 3
+wait_posture FOLD || { echo "e2e: FAIL — device did not fold"; exit 1; }
 STATE=$(adb_e shell cmd device_state print-state 2>/dev/null | tr -dc '0-9')
 [ "$STATE" = "0" ] || { echo "e2e: FAIL — device did not fold (state=${STATE:-none})"; exit 1; }
 note "folded: $(wm_size)"
 settle_paused || { echo "e2e: FAIL — no paused+OSD state while folded"; exit 1; }
-park_speed_min || { echo "e2e: FAIL — folded park at 1x"; exit 1; }
+open_speed_panel folded
+slider_set 0 1 folded
 BASE=$(baseline_chrome folded)
 e2e_screenshot_matching_display 01-folded-1x
-# folded: the sweep is the full cover width → travel = idx * W / 20
-SWEEP=$(screen_w)
-speed_step folded "$SWEEP" 3  1.15 1.15x 02-folded-1.15x
-speed_step folded "$SWEEP" 7  1.35 1.35x 03-folded-1.35x
-speed_step folded "$SWEEP" 20 2   2x    04-folded-2x
+speed_step folded 3  1.15 1.15x 02-folded-1.15x
+speed_step folded 7  1.35 1.35x 03-folded-1.35x
+speed_step folded 20 2   2x    04-folded-2x
 
 # ------------------------------------------------------------- UNFOLDED
-adb_e emu unfold
-sleep 3
+wait_posture UNFOLD || { echo "e2e: FAIL — device did not unfold"; exit 1; }
 note "unfolded: $(wm_size)"
 settle_paused || { echo "e2e: FAIL — no paused+OSD state after unfold"; exit 1; }
-park_speed_min || { echo "e2e: FAIL — unfolded park at 1x"; exit 1; }
+open_speed_panel unfolded
+slider_set 0 1 unfolded
 BASE=$(baseline_chrome unfolded)
 e2e_screenshot_matching_display 05-unfolded-1x
-# unfolded: the sweep is HALF the inner width → travel = idx * W / 40
-SWEEP=$(($(screen_w) / 2))
-speed_step unfolded "$SWEEP" 3  1.15 1.15x 06-unfolded-1.15x
-speed_step unfolded "$SWEEP" 7  1.35 1.35x 07-unfolded-1.35x
-speed_step unfolded "$SWEEP" 20 2   2x    08-unfolded-2x
+speed_step unfolded 3  1.15 1.15x 06-unfolded-1.15x
+speed_step unfolded 7  1.35 1.35x 07-unfolded-1.35x
+speed_step unfolded 20 2   2x    08-unfolded-2x
 
 adb_e logcat -d -b crash > "$E2E_OUT/crash.log" 2>&1 || true
 note "chrome row stable across all speeds in both postures; left the device unfolded"

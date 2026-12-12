@@ -1,4 +1,4 @@
-* No default folder: the app starts empty until a folder is picked
+* No default folder: the app starts empty until a folder is picked (v145)
 <2026-12-12 Fri>
 
 The app shipped with a hardcoded default folder (the device's

@@ -389,7 +389,7 @@ EOF
     adb_e shell input tap $(( (bx1 + bx2) / 2 )) $(( (by1 + by2) / 2 ))
     sleep 1
     # %s -> space (input text splits on raw spaces)
-    adb_e shell input text 'Sample%sbattle'
+    adb_e shell input text 'Sample%sMovie'
     sleep 1
     f=$(clip_name_field) || fail "[$tag] clip name EditText missing after typing"
     read -r _ _ _ _ txt <<<"$f"

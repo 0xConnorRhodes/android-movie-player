@@ -76,7 +76,7 @@ speed_retry() {
 # dropped right after boot (seen once on the pooled fold AVD —
 # device_state flipped to CLOSED but the display stayed at the inner
 # size), so re-send it until the size actually changes.
-wait_posture() { # FOLD|UNFOLD
+wait_posture() { # fold|unfold — console command is lowercase
     local mode="$1" before i w
     before=$(screen_w)
     for i in $(seq 1 10); do
@@ -391,7 +391,7 @@ tap_exact "e2e-testsrc.mp4"
 sleep 3
 
 # ------------------------------------------------------------------ FOLDED
-wait_posture FOLD || { echo "e2e: FAIL — device did not fold"; exit 1; }
+wait_posture fold || { echo "e2e: FAIL — device did not fold"; exit 1; }
 STATE=$(adb_e shell cmd device_state print-state 2>/dev/null | tr -dc '0-9')
 [ "$STATE" = "0" ] || { echo "e2e: FAIL — device did not fold (state=${STATE:-none})"; exit 1; }
 note "folded: $(wm_size)"
@@ -405,7 +405,7 @@ speed_step folded 7  1.35 1.35x 03-folded-1.35x
 speed_step folded 20 2   2x    04-folded-2x
 
 # ------------------------------------------------------------- UNFOLDED
-wait_posture UNFOLD || { echo "e2e: FAIL — device did not unfold"; exit 1; }
+wait_posture unfold || { echo "e2e: FAIL — device did not unfold"; exit 1; }
 note "unfolded: $(wm_size)"
 settle_paused || { echo "e2e: FAIL — no paused+OSD state after unfold"; exit 1; }
 open_speed_panel unfolded

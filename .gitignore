@@ -26,3 +26,6 @@ learnings/
 signing/
 .env
 .env.*
+
+# Added by ggshield
+.cache_ggshield

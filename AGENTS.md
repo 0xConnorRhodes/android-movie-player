@@ -14,8 +14,6 @@ documented in `docs/public-single-stage.md` in the home repo,
 hosts, no media names, no secrets in any tree or commit message; the
 development learnings live in the home repo
 (`apps/android/learnings/`, referenced here as `$home_repo` paths).
-Before starting work here, check the home repo for learnings, registry
-entries, and design notes relevant to this repo and task.
 
 ## Rules that matter here
 

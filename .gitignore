@@ -27,6 +27,16 @@ learnings/
 signing/
 .env
 .env.*
+*.mp4
+*.m4a
+*.mp3
+*.mov
+*.mkv
+*.webm
+*.wav
+*.avi
+*.flac
+*.ogg
 
 # Added by ggshield
 .cache_ggshield

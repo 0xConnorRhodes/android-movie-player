@@ -70,13 +70,10 @@ class App : Application() {
             network,
             browseRoot,
         )
-        // Offline-first replay: deliver any positions queued while offline as
-        // soon as there's a usable network (including right now, if online).
-        syncScope.launch {
-            network.online.collect { online ->
-                if (online) sync.flush()
-            }
-        }
+        // Telemetry is initialized before the flush collector below is
+        // launched: the collector runs on Dispatchers.IO and can reach
+        // flush() (and its telemetry call) immediately when the device is
+        // already online, which raced this assignment on slow hardware.
         telemetry = Telemetry(this) { settings.loggingEnabled }.also {
             val roots = library.roots().map { uri ->
                 "uri=$uri | treeId=${treeIdOf(uri)}"
@@ -94,6 +91,13 @@ class App : Application() {
                     "pending" to sync.pendingCount(),
                 ),
             )
+        }
+        // Offline-first replay: deliver any positions queued while offline as
+        // soon as there's a usable network (including right now, if online).
+        syncScope.launch {
+            network.online.collect { online ->
+                if (online) sync.flush()
+            }
         }
         installCrashHandler()
         recentsRepo = RecentsRepository(this, recents, positions, sync)

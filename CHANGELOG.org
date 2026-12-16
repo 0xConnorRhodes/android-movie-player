@@ -1,3 +1,30 @@
+* Portrait video no longer stretched before the decoder reports its size (v148)
+<2026-12-16 Wed>
+
+Bug (Connor, 2026-12-16): on the Alldocube iPlay 20, a 16:9 video
+opened in portrait filled the whole screen, stretched vertically,
+with no letterboxing. The same video letterboxed correctly on the
+phone.
+
+Cause: the player view sets its frame aspect only from the decoder's
+video-size report. On the tablet's slower decoder that report arrives
+seconds after the first frame, and a video opened paused at the
+start can sit stretched until playback has run long enough for the
+report to land. The phone's decoder reports instantly, so the flaw
+never showed there.
+
+The player screen now reads the current item's display aspect from
+the container metadata (width, height, rotation) as soon as the item
+is known, and pins the content frame to it. The decoder's report
+still wins whenever it is valid, and the pin re-applies if the report
+drops back to unknown. Nothing device-specific: any slow or silent
+decoder gets the same behaviour.
+
+Verified on the tablet: the reported video, cold-opened from Recent,
+renders at 1200x675 in portrait from the first observable frame. The
+previous build showed 1200x1920 (full screen) for the first seconds
+after opening.
+
 * Playback speed and preamp pills hold their width while the label changes (v147)
 <2026-12-12 Sat>
 

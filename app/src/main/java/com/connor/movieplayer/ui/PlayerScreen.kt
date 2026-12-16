@@ -7,6 +7,8 @@ import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.database.ContentObserver
 import android.media.AudioManager
+import android.media.MediaMetadataRetriever
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -137,6 +139,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
+import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.connor.movieplayer.App
 import com.connor.movieplayer.BuildConfig
@@ -151,8 +154,10 @@ import com.connor.movieplayer.R
 import com.connor.movieplayer.data.MediaSupport
 import com.connor.movieplayer.player.seekInCurrentItem
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.coroutines.coroutineContext
 import kotlin.math.abs
 import kotlin.math.hypot
@@ -177,6 +182,14 @@ fun PlayerScreen(
     var duration by remember { mutableLongStateOf(0L) }
     var isPlaying by remember { mutableStateOf(false) }
     var videoSize by remember { mutableStateOf(VideoSize.UNKNOWN) }
+    // Display aspect of the current item read from the container
+    // metadata. The player view sets its frame aspect only from the
+    // decoder's video-size report; on slow decoders that report can
+    // lag seconds behind the first frame, and a video opened paused
+    // may never trigger it, so the picture fills the screen,
+    // stretched, until the report lands. The metadata is available
+    // as soon as the item is known.
+    var metadataAspect by remember { mutableStateOf(0f) }
     var ended by remember { mutableStateOf(false) }
     // True while the activity is floating in system picture-in-picture —
     // the OSD, HUD pills, and gestures all stand down so the window is
@@ -533,6 +546,61 @@ fun PlayerScreen(
         v.scaleY = zoom
         v.translationX = panX
         v.translationY = panY
+    }
+
+    // Read the current item's display aspect from its container
+    // metadata (decoder-independent) whenever the item changes.
+    LaunchedEffect(uri) {
+        metadataAspect = 0f
+        val u = uri?.takeIf { it.isNotEmpty() } ?: return@LaunchedEffect
+        metadataAspect = withContext(Dispatchers.IO) {
+            runCatching {
+                val r = MediaMetadataRetriever()
+                try {
+                    r.setDataSource(context, Uri.parse(u))
+                    val w = r.extractMetadata(
+                        MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH
+                    )?.toFloatOrNull() ?: 0f
+                    val h = r.extractMetadata(
+                        MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT
+                    )?.toFloatOrNull() ?: 0f
+                    val rot = r.extractMetadata(
+                        MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION
+                    )?.toIntOrNull() ?: 0
+                    if (w > 0f && h > 0f) {
+                        if (rot % 180 == 0) w / h else h / w
+                    } else {
+                        0f
+                    }
+                } finally {
+                    r.release()
+                }
+            }.getOrDefault(0f)
+        }
+    }
+
+    // Pin the content frame's aspect to the best known display
+    // aspect: the decoder's report when it is valid, the container
+    // metadata until then (and whenever the report drops back to
+    // unknown). Keyed on videoSize as well so a decoder report that
+    // resets the frame to no-aspect gets re-pinned from the same
+    // values.
+    val reportedAspect =
+        if (videoSize.width > 0 && videoSize.height > 0) {
+            videoSize.width * videoSize.pixelWidthHeightRatio /
+                videoSize.height
+        } else {
+            0f
+        }
+    val frameAspect = if (reportedAspect > 0f) reportedAspect
+        else metadataAspect
+    LaunchedEffect(frameAspect, playerView, videoSize) {
+        val v = playerView ?: return@LaunchedEffect
+        if (frameAspect > 0f) {
+            v.findViewById<AspectRatioFrameLayout>(
+                androidx.media3.ui.R.id.exo_content_frame
+            )?.setAspectRatio(frameAspect)
+        }
     }
 
     // --- Configurable gesture bindings ---

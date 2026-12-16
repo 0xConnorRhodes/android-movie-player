@@ -1,4 +1,4 @@
-* Playback speed and preamp pills hold their width while the label changes
+* Playback speed and preamp pills hold their width while the label changes (v147)
 <2026-12-12 Sat>
 
 Bug (Connor, 2026-12-12, with a screen recording): in the player's

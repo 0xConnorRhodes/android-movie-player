@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Debug-build overlay: permit cleartext to the emulator host alias so e2e
-     scenarios can point the Server URL at a throwaway CouchDB on the host
-     (see res/xml/e2e_cleartext.xml). Release builds are untouched. -->
+<!-- Debug-build overlay: permit cleartext to the emulator host alias and
+     loopback so e2e scenarios can point the sync/upload/send settings at a
+     throwaway server on the host (see res/xml/e2e_cleartext.xml). Release
+     builds are untouched. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <application android:networkSecurityConfig="@xml/e2e_cleartext" />
 </manifest>

@@ -1,3 +1,32 @@
+* Ask Winter: snowflake on the player toolbar messages Winter with the
+  frame, position, and file (v149)
+<2026-12-17 Wed>
+
+Feature (Connor, 2026-12-17): a snowflake joins the player's chrome
+row. Tapping it pauses playback, captures the exact frame at the
+current position (MediaMetadataRetriever OPTION_CLOSEST, scaled to a
+1920px long edge, JPEG compressed under the 2 MiB gadget cap), and
+opens a fixed composer showing the frame thumbnail, the file name,
+and the position beside the message field. Send posts the
+=movie_player= source to the notes/send endpoint (the same one the
+Notes app's Send to Agent uses) with the video path, title, and
+position; the endpoint attaches the frame as a real image in the
+main chat. A failed send keeps the composer open with the raw
+server error shown verbatim and the draft intact for a retry.
+Cancel or send resumes playback only if it was running at tap time.
+
+Settings gains an Ask Winter section: endpoint URL plus a token
+stored Keystore-encrypted (token commits on Done or focus loss).
+Nothing is baked into the app; the feature is off until configured.
+
+Verified end to end: the winter-send e2e scenario drives the toolbar
+and composer on the fold AVD (folded and unfolded screenshots),
+asserts the full multipart at a local receiver, and exercises the
+raw-error display on a 401; a live leg sends a marked test message
+through the real endpoint (200, composer closes). The endpoint side
+landed in the forge repo: /notes/send now accepts source=movie_player
+with video context and a frame image, delivered to the main chat.
+
 * Portrait video no longer stretched before the decoder reports its size (v148)
 <2026-12-16 Wed>
 

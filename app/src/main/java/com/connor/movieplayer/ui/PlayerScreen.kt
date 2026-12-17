@@ -10,6 +10,7 @@ import android.media.AudioManager
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Handler
+import android.widget.Toast
 import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
@@ -152,6 +153,7 @@ import com.connor.movieplayer.PlayerConfig
 import com.connor.movieplayer.PlayerGesture
 import com.connor.movieplayer.R
 import com.connor.movieplayer.data.MediaSupport
+import com.connor.movieplayer.data.captureWinterFrame
 import com.connor.movieplayer.player.seekInCurrentItem
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.Dispatchers
@@ -247,6 +249,19 @@ fun PlayerScreen(
     // stand down and the OSD chrome is hidden — the overlay owns the screen.
     var showTrim by remember { mutableStateOf(false) }
     BackHandler(enabled = showTrim) { showTrim = false }
+
+    // Ask Winter (snowflake): the captured frame + context of one
+    // composer session. wasPlaying resumes on dismiss: the tap pauses
+    // playback to freeze the frame the message is about, and a
+    // cancel/send should put the video back the way it was.
+    var winterFrame by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
+    var winterPath by remember { mutableStateOf("") }
+    var winterTitle by remember { mutableStateOf("") }
+    var winterPositionMs by remember { mutableLongStateOf(0L) }
+    var winterWasPlaying by remember { mutableStateOf(false) }
+    var showWinter by remember { mutableStateOf(false) }
+    var winterCapturing by remember { mutableStateOf(false) }
+    BackHandler(enabled = showWinter) { showWinter = false }
 
     var locked by remember { mutableStateOf(false) }
     val holdProgress = remember { Animatable(0f) }
@@ -2754,6 +2769,59 @@ fun PlayerScreen(
                                 )
                             }
                         }
+                        // Ask Winter: pause to freeze the frame, capture it
+                        // at the current position, open the composer. While
+                        // capturing the icon swaps to a spinner (a fraction
+                        // of a second on a short video; up to a couple of
+                        // seconds on a long one — OPTION_CLOSEST decodes
+                        // from the previous keyframe).
+                        if (uri != null) {
+                            IconButton(onClick = {
+                                controlsActivity++
+                                telemetry.event("toolbar_click", mapOf("control" to "winter"))
+                                val ctrl = c ?: return@IconButton
+                                if (winterCapturing) return@IconButton
+                                winterCapturing = true
+                                winterWasPlaying = isPlaying
+                                val pos = ctrl.currentPosition
+                                winterPositionMs = pos
+                                winterPath = uri
+                                winterTitle = displayTitle
+                                ctrl.pause()
+                                scope.launch {
+                                    val frame = captureWinterFrame(context, uri, pos)
+                                    winterFrame = frame?.let {
+                                        android.graphics.BitmapFactory.decodeFile(it.absolutePath)
+                                    }
+                                    winterCapturing = false
+                                    if (winterFrame == null) {
+                                        Toast.makeText(
+                                            context,
+                                            "Could not capture the video frame",
+                                            Toast.LENGTH_LONG
+                                        ).show()
+                                    } else {
+                                        showWinter = true
+                                    }
+                                }
+                            }) {
+                                if (winterCapturing) {
+                                    CircularProgressIndicator(
+                                        color = Color.White,
+                                        strokeWidth = 2.dp,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                } else {
+                                    Icon(
+                                        painter = androidx.compose.ui.res.painterResource(
+                                            com.connor.movieplayer.R.drawable.ic_snowflake
+                                        ),
+                                        contentDescription = "Ask Winter",
+                                        tint = Color.White
+                                    )
+                                }
+                            }
+                        }
                     }
                     // Chrome head — history + lock, both layouts.
                     val chromeHead: @Composable () -> Unit = {
@@ -2898,6 +2966,31 @@ fun PlayerScreen(
                 onDismiss = {
                     showTrim = false
                     controlsVisible = true
+                },
+            )
+        }
+
+        // Ask Winter composer: a fixed panel over the paused video.
+        // Dismissing resumes only if playback was running at tap time.
+        if (showWinter) {
+            val app = App.get()
+            WinterComposer(
+                frameBitmap = winterFrame,
+                fileName = winterTitle,
+                videoPath = winterPath,
+                videoTitle = winterTitle,
+                positionMs = winterPositionMs,
+                onDismiss = {
+                    showWinter = false
+                    winterFrame = null
+                    if (winterWasPlaying) c?.play()
+                },
+                send = { payload ->
+                    com.connor.movieplayer.data.sendToWinter(
+                        app.settings.winterUrl,
+                        app.settings.winterToken,
+                        payload,
+                    )
                 },
             )
         }

@@ -30,6 +30,12 @@ progress consistent between devices through your own document database.
   with a per-file override.
 - **Autoplay next.** Optionally plays the next video in the folder when one
   ends. Never spans folders and never wraps.
+- **Ask Winter.** A snowflake on the player toolbar captures the current
+  frame, pauses playback, and opens a message composer pre-loaded with the
+  file, your position, and the frame image. Sending delivers the message
+  through the agent endpoint you enter in Settings (the same one the Notes
+  app's Send to Agent uses); the frame arrives as a real image Winter can
+  view. Off until configured; nothing is baked into the app.
 - **Local-only logging.** A diagnostic log and a crash record, written only
   while the Logging switch (off by default) is on, kept in the app's private
   storage. Nothing is uploaded anywhere.

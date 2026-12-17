@@ -54,6 +54,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.documentfile.provider.DocumentFile
 import com.connor.movieplayer.App
 import com.connor.movieplayer.PlayerAction
@@ -148,6 +149,12 @@ fun SettingsScreen(onBack: () -> Unit, onOpenGestures: () -> Unit) {
             Spacer(Modifier.height(24.dp))
 
             PlaybackSyncSection(settings)
+
+            Spacer(Modifier.height(24.dp))
+            HorizontalDivider()
+            Spacer(Modifier.height(24.dp))
+
+            WinterSection(settings)
 
             Spacer(Modifier.height(24.dp))
             HorizontalDivider()
@@ -454,6 +461,67 @@ private fun PlaybackSyncSection(settings: SettingsStore) {
             }
         }
     }
+}
+
+/**
+ * Ask Winter: the snowflake on the player toolbar sends Winter a
+ * message about the video you are watching — file, position, and the
+ * current frame as an image — to the endpoint and token entered
+ * here. Same endpoint and token the Notes app's Send to Agent uses;
+ * nothing is baked into the app.
+ */
+@Composable
+private fun WinterSection(settings: SettingsStore) {
+    var url by settings.winterUrlState
+    var token by settings.winterTokenState
+    var tokenField by remember(token.isNotEmpty()) { mutableStateOf("") }
+    var tokenFocused by remember { mutableStateOf(false) }
+    val configured = url.isNotBlank() && token.isNotEmpty()
+
+    Text("Ask Winter", style = MaterialTheme.typography.titleMedium)
+    Spacer(Modifier.height(4.dp))
+    Text(
+        "The snowflake on the player toolbar sends Winter a message " +
+            "about the video you are watching: the file, your position, " +
+            "and the current frame as an image. Off until an endpoint " +
+            "URL and token are set here.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+    Spacer(Modifier.height(12.dp))
+
+    OutlinedTextField(
+        value = url,
+        onValueChange = { settings.setWinterUrl(it) },
+        label = { Text("Agent endpoint URL") },
+        singleLine = true,
+        modifier = Modifier.fillMaxWidth()
+    )
+
+    Spacer(Modifier.height(12.dp))
+    OutlinedTextField(
+        value = tokenField,
+        onValueChange = { tokenField = it },
+        label = { Text(if (token.isEmpty()) "Agent token (not set)" else "Agent token (set — type to replace)") },
+        singleLine = true,
+        visualTransformation = PasswordVisualTransformation(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .onFocusChanged {
+                if (tokenFocused && !it.isFocused && tokenField.isNotEmpty()) {
+                    settings.setWinterToken(tokenField)
+                    tokenField = ""
+                }
+                tokenFocused = it.isFocused
+            },
+        supportingText = {
+            Text(
+                if (configured) "Ask Winter is configured. Changes apply on the next send."
+                else "Both fields are needed; the token is stored encrypted on this device.",
+                style = MaterialTheme.typography.bodySmall
+            )
+        },
+    )
 }
 
 @Composable

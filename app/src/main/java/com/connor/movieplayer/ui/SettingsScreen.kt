@@ -51,6 +51,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -505,6 +508,14 @@ private fun WinterSection(settings: SettingsStore) {
         label = { Text(if (token.isEmpty()) "Agent token (not set)" else "Agent token (set — type to replace)") },
         singleLine = true,
         visualTransformation = PasswordVisualTransformation(),
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+        keyboardActions = KeyboardActions(onDone = {
+            val v = tokenField
+            if (v.isNotEmpty()) {
+                settings.setWinterToken(v)
+                tokenField = ""
+            }
+        }),
         modifier = Modifier
             .fillMaxWidth()
             .onFocusChanged {

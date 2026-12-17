@@ -150,6 +150,37 @@ class SettingsStore(
         syncPasswordState.value = password
     }
 
+    // --- Ask Winter (snowflake: message Winter from the player) ---
+
+    // Once-only setup, same shape as the sync section: endpoint URL
+    // typed in plain, token stored Keystore-encrypted. Both empty =
+    // the composer's Send explains what is missing (nothing is baked
+    // into the app).
+    val winterUrlState = mutableStateOf(prefs.getString(KEY_WINTER_URL, null) ?: "")
+    val winterTokenState = mutableStateOf(loadWinterToken())
+
+    val winterUrl: String get() = winterUrlState.value
+    val winterToken: String get() = winterTokenState.value
+
+    private fun loadWinterToken(): String {
+        val stored = prefs.getString(KEY_WINTER_TOKEN_ENC, null) ?: return ""
+        return runCatching { cipher.decrypt(stored) }.getOrDefault("")
+    }
+
+    fun setWinterUrl(url: String) {
+        prefs.edit { putString(KEY_WINTER_URL, url.trim()) }
+        winterUrlState.value = url.trim()
+    }
+
+    fun setWinterToken(token: String) {
+        if (token.isEmpty()) {
+            prefs.edit { remove(KEY_WINTER_TOKEN_ENC) }
+        } else {
+            prefs.edit { putString(KEY_WINTER_TOKEN_ENC, cipher.encrypt(token)) }
+        }
+        winterTokenState.value = token
+    }
+
     // --- Diagnostics logging (local-only telemetry) ---
 
     /** Gates everything the telemetry/logging code writes to disk
@@ -222,6 +253,8 @@ class SettingsStore(
         private const val KEY_API_BASE = "api_base"
         private const val KEY_SYNC_USER = "sync_user"
         private const val KEY_SYNC_PASSWORD_ENC = "sync_password_enc"
+        private const val KEY_WINTER_URL = "winter_url"
+        private const val KEY_WINTER_TOKEN_ENC = "winter_token_enc"
         private const val KEY_CLIPS_TREE = "clips_tree"
         private const val KEY_LOGGING_ENABLED = "logging_enabled"
         private const val KEY_SKIP_SILENCE = "skipSilence"

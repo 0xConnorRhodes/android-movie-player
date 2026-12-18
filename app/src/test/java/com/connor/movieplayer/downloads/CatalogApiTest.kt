@@ -11,8 +11,11 @@ import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
 import java.io.IOException
 
+@RunWith(RobolectricTestRunner::class)
 class CatalogApiTest {
     private lateinit var server: MockWebServer
     private lateinit var api: CatalogApi

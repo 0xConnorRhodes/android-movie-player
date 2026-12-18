@@ -181,7 +181,7 @@ type_token_raw() { # VALUE [EXPECTED_DOTS] — EXPECTED_DOTS: the masked
     # field renders one bullet per character; when given, the leg waits
     # for exactly that many bullets (the wrong-token leg overwrites an
     # already-set token, so the pref key cannot discriminate).
-    local value="$1" dots="$2" i
+    local value="$1" dots="${2:-}" i
     for i in 1 2 3; do
         ime_close
         e2e_tap_text_substring "Agent token" || {

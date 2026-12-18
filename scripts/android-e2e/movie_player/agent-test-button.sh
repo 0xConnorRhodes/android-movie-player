@@ -206,33 +206,16 @@ type_token_raw() { # VALUE [EXPECTED_DOTS] — EXPECTED_DOTS: the masked
 
 # tap_agent_test — tap the Ask agent section's Test connection button.
 # Three sections have a "Test connection" button (sync, downloads,
-# agent). The agent section's button sits below its "Agent token"
-# field: accept only nodes BELOW that label's y, scrolling down until
-# one is on screen.
+# agent); the guard (tap_agent_test.py) accepts only the node below
+# the section's "Agent token" label. Scroll down until one qualifies.
 tap_agent_test() {
-    local i c
+    local i c dir
+    dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
     for i in 1 2 3 4 5 6; do
-        c=$(e2e_dump | python3 -c '
-import re, sys
-xml = sys.stdin.read()
-token_y = None
-best = None
-for node in re.finditer(r"<node [^>]*>", xml):
-    tag = node.group(0)
-    m = re.search(r"text=\"([^\"]*)\"", tag)
-    b = re.search(r"bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\"", tag)
-    if not b:
-        continue
-    y = (int(b.group(2)) + int(b.group(4))) // 2
-    x = (int(b.group(1)) + int(b.group(3))) // 2
-    if m and "Agent token" in m.group(1) and token_y is None:
-        token_y = y
-    if m and "Test connection" in m.group(1):
-        if best is None or y > best[1]:
-            best = (x, y)
-if best and token_y is not None and best[1] > token_y:
-    print(best[0], best[1])
-') && adb_e shell input tap $c && return 0
+        c=$(e2e_dump | python3 "$dir/tap_agent_test.py")
+        if [ -n "$c" ]; then
+            adb_e shell input tap $c && return 0
+        fi
         adb_e shell input swipe 540 1600 540 800 400; sleep 1
     done
     return 1
@@ -370,18 +353,8 @@ tap_snowflake() {
     local i xml c
     for i in 1 2 3 4 5 6 7 8; do
         xml=$(e2e_dump) || xml=""
-        c=$(printf '%s' "$xml" | python3 -c '
-import re, sys
-xml = sys.stdin.read()
-for node in re.finditer(r"<node [^>]*>", xml):
-    tag = node.group(0)
-    if "Ask agent" in tag:
-        m = re.search(r"bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\"", tag)
-        if m:
-            print((int(m.group(1)) + int(m.group(3))) // 2, (int(m.group(2)) + int(m.group(4))) // 2)
-            sys.exit(0)
-sys.exit(1)
-') && [ -n "$c" ] && { adb_e shell input tap $c; return 0; }
+        c=$(_e2e_center_from "$xml" "Ask agent")
+        [ -n "$c" ] && { adb_e shell input tap $c; return 0; }
         adb_e shell input swipe 980 1500 120 1500 400; sleep 1
         adb_e shell input tap 400 400; sleep 1
     done

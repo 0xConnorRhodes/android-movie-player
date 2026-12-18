@@ -13,9 +13,9 @@ class CatalogTest {
     @Test
     fun parseCatalogReadsItems() {
         val items = parseCatalog(
-            """{"items":[
+            """{"movies":[
               {"relpath":"Shows/Example One.mp4","size":1000,
-               "durationMs":60000,"thumbnail":true},
+               "durationMs":60000,"thumb":true},
               {"relpath":"Example Two.mkv","size":2000,"duration":90.5}
             ]}"""
         )

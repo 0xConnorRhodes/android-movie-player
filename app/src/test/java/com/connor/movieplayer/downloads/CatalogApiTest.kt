@@ -1,6 +1,7 @@
 package com.connor.movieplayer.downloads
 
 import kotlinx.coroutines.runBlocking
+import okhttp3.Credentials
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.After
@@ -25,7 +26,9 @@ class CatalogApiTest {
         server = MockWebServer()
         server.start()
         val base = server.url("/").toString().trimEnd('/')
-        api = CatalogApi(config = { CatalogConfig(base, "test-key") })
+        api = CatalogApi(
+            config = { CatalogConfig(base, "movie-player", "test-pass") }
+        )
     }
 
     @After
@@ -37,17 +40,27 @@ class CatalogApiTest {
     fun fetchCatalogParsesAndAuthenticates() = runBlocking {
         server.enqueue(
             MockResponse().setBody(
-                """{"items":[{"relpath":"Shows/Example.mp4","size":10,
-                   "durationMs":1000,"thumbnail":true}]}"""
+                """{"generatedAt":"2026-01-01T00:00:00Z","probing":1,
+                   "movies":[{"relpath":"Shows/Example.mp4","size":10,
+                   "durationMs":1000,"thumb":true},
+                   {"relpath":"Other.mp4","size":5,
+                   "durationMs":null,"thumb":false}]}"""
             )
         )
         val items = api.fetchCatalog()
-        assertEquals(1, items.size)
-        assertEquals("Shows/Example.mp4", items[0].relpath)
+        assertEquals(2, items.size)
+        val example = items.first { it.relpath == "Shows/Example.mp4" }
+        assertEquals(1000L, example.durationMs)
+        assertTrue(example.hasThumbnail)
+        val other = items.first { it.relpath == "Other.mp4" }
+        assertEquals(0L, other.durationMs)
+        assertFalse(other.hasThumbnail)
         val request = server.takeRequest()
-        assertEquals("/api/catalog", request.path)
-        assertEquals("Bearer test-key", request.getHeader("Authorization"))
-        assertEquals("test-key", request.getHeader("X-Api-Key"))
+        assertEquals("/api/app/catalog", request.path)
+        assertEquals(
+            Credentials.basic("movie-player", "test-pass"),
+            request.getHeader("Authorization")
+        )
     }
 
     @Test
@@ -76,7 +89,7 @@ class CatalogApiTest {
         }
         val request = server.takeRequest()
         assertEquals("bytes=4-", request.getHeader("Range"))
-        assertTrue(request.path!!.startsWith("/api/download?relpath="))
+        assertTrue(request.path!!.startsWith("/api/app/download?path="))
     }
 
     @Test
@@ -89,17 +102,20 @@ class CatalogApiTest {
     }
 
     @Test
-    fun deleteTreatsMissingAsDone() = runBlocking {
+    fun deletePostsRelpathAndTreatsMissingAsDone() = runBlocking {
         server.enqueue(MockResponse().setResponseCode(404))
         api.deleteFile("gone.mp4")
         val request = server.takeRequest()
-        assertEquals("DELETE", request.method)
-        assertTrue(request.path!!.startsWith("/api/file?relpath="))
+        assertEquals("POST", request.method)
+        assertEquals("/api/app/delete", request.path)
+        assertTrue(request.body.readUtf8().contains("\"gone.mp4\""))
     }
 
     @Test
     fun thumbnailMissingIsNull() = runBlocking {
         server.enqueue(MockResponse().setResponseCode(404))
         assertNull(api.fetchThumbnail("none.mp4"))
+        val request = server.takeRequest()
+        assertTrue(request.path!!.startsWith("/api/app/thumb?path="))
     }
 }

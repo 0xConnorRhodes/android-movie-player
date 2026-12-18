@@ -4,9 +4,14 @@ import com.connor.movieplayer.data.BrowseItem
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** Catalog server setup entered in Settings. [key] is plaintext in
- *  memory only; at rest it is stored Keystore-encrypted. */
-data class CatalogConfig(val baseUrl: String, val key: String)
+/** Catalog server setup: the server URL from Settings plus the
+ *  sync username and password the app already stores, sent as HTTP
+ *  Basic auth (the server validates them against its sync store). */
+data class CatalogConfig(
+    val baseUrl: String,
+    val username: String,
+    val password: String,
+)
 
 /** One video in the server catalog. [relpath] is relative to the
  *  library root, the same keying progress sync uses. */
@@ -20,16 +25,20 @@ data class CatalogItem(
     val folder: String get() = relpath.substringBeforeLast('/', "")
 }
 
-/** Parse a catalog response body. Accepts {"items": [...]} or a bare
- *  array; each item needs relpath (or path) and size, durationMs (or
- *  duration in seconds) and thumbnail are optional. Items without a
- *  usable relpath are dropped. Throws on a body that is not JSON. */
+/** Parse a catalog response body: {"movies": [...]} from the server
+ *  (a bare array or {"items": [...]} is also accepted). Each item
+ *  needs relpath and size; durationMs may be null until the server
+ *  probe fills it, and thumb says whether a thumbnail is cached.
+ *  Items without a usable relpath are dropped. Throws on a body
+ *  that is not JSON. */
 fun parseCatalog(body: String): List<CatalogItem> {
     val trimmed = body.trim()
     val arr: JSONArray = if (trimmed.startsWith("[")) {
         JSONArray(trimmed)
     } else {
-        JSONObject(trimmed).optJSONArray("items") ?: JSONArray()
+        JSONObject(trimmed).let {
+            it.optJSONArray("movies") ?: it.optJSONArray("items")
+        } ?: JSONArray()
     }
     val out = ArrayList<CatalogItem>(arr.length())
     for (i in 0 until arr.length()) {
@@ -47,7 +56,7 @@ fun parseCatalog(body: String): List<CatalogItem> {
             relpath = relpath,
             size = o.optLong("size"),
             durationMs = durationMs.coerceAtLeast(0L),
-            hasThumbnail = o.optBoolean("thumbnail", false),
+            hasThumbnail = o.optBoolean("thumb", o.optBoolean("thumbnail", false)),
         )
     }
     return out.sortedBy { it.relpath.lowercase() }

@@ -610,9 +610,6 @@ private fun DownloadsSection(settings: SettingsStore) {
     var showUndownloaded by settings.showUndownloadedState
     var wifiOnly by settings.wifiOnlyDownloadsState
     var url by settings.catalogUrlState
-    var key by settings.catalogKeyState
-    var keyField by remember(key.isNotEmpty()) { mutableStateOf("") }
-    var keyFocused by remember { mutableStateOf(false) }
     var testResult by remember { mutableStateOf<String?>(null) }
     var testing by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -663,40 +660,11 @@ private fun DownloadsSection(settings: SettingsStore) {
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
         )
-        Spacer(Modifier.height(12.dp))
-        OutlinedTextField(
-            value = keyField,
-            onValueChange = { keyField = it },
-            label = {
-                Text(
-                    if (key.isEmpty()) "Catalog API key (not set)"
-                    else "Catalog API key (set, type to replace)"
-                )
-            },
-            singleLine = true,
-            visualTransformation = PasswordVisualTransformation(),
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-            keyboardActions = KeyboardActions(onDone = {
-                if (keyField.isNotEmpty()) {
-                    settings.setCatalogKey(keyField)
-                    keyField = ""
-                }
-            }),
-            modifier = Modifier
-                .fillMaxWidth()
-                .onFocusChanged {
-                    if (keyFocused && !it.isFocused && keyField.isNotEmpty()) {
-                        settings.setCatalogKey(keyField)
-                        keyField = ""
-                    }
-                    keyFocused = it.isFocused
-                },
-            supportingText = {
-                Text(
-                    "Stored encrypted on this device. Entered once.",
-                    style = MaterialTheme.typography.bodySmall
-                )
-            },
+        Text(
+            "Uses your sync username and password above. Nothing " +
+                "else to enter.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         Spacer(Modifier.height(8.dp))
         Row(
@@ -711,7 +679,8 @@ private fun DownloadsSection(settings: SettingsStore) {
                     scope.launch {
                         testResult = App.get().catalogApi.testConnection(
                             url,
-                            keyField.ifEmpty { key },
+                            settings.syncUsername,
+                            settings.syncPassword,
                         )
                         testing = false
                     }

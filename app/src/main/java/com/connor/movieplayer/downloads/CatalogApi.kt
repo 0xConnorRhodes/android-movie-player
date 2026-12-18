@@ -2,7 +2,11 @@ package com.connor.movieplayer.downloads
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.Credentials
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONObject
 import okhttp3.Request
 import okhttp3.Response
 import java.io.IOException
@@ -10,20 +14,19 @@ import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 
 /**
- * Client for the catalog server API. The server URL and API key come
- * from Settings (entered once on device, key stored encrypted);
- * nothing is baked into the app.
+ * Client for the catalog server API. The server URL comes from
+ * Settings; auth is HTTP Basic with the sync username and password
+ * the app already stores. Nothing is baked into the app.
  *
- * Contract (the companion server session documents the final shapes;
- * this client is built against these):
- * - GET    {base}/api/catalog            -> {"items":[{relpath,size,
- *          durationMs,thumbnail}]}
- * - GET    {base}/api/thumbnail?relpath= -> image bytes
- * - GET    {base}/api/download?relpath=  -> file bytes, Range honored
- *          (206 with Content-Range) so downloads resume
- * - DELETE {base}/api/file?relpath=      -> deletes the server copy;
- *          a missing file is a clean 404
- * Auth on every call: Authorization: Bearer <key> and X-Api-Key: <key>.
+ * Contract (documented in the server repo README):
+ * - GET  {base}/api/app/catalog        -> {generatedAt, probing,
+ *        movies:[{relpath,size,durationMs,thumb,...}]}
+ * - GET  {base}/api/app/thumb?path=    -> thumbnail JPEG, or 404
+ *        while it is still generating
+ * - GET  {base}/api/app/download?path= -> file bytes, Range honored
+ *        (206 with Content-Range) so downloads resume
+ * - POST {base}/api/app/delete {"relpath": ...} -> deletes the
+ *        server copy; a missing file is a clean 404
  *
  * Failures throw with the raw HTTP status or exception text. Callers
  * show it verbatim; nothing is sanitized into a friendly message.
@@ -34,13 +37,12 @@ class CatalogApi(
 ) {
     private fun request(path: String): Request.Builder {
         val cfg = config() ?: throw IOException(
-            "Catalog server is not set up: enter the server URL and " +
-                "API key in Settings."
+            "Catalog server is not set up: enter the catalog server " +
+                "URL and your sync username and password in Settings."
         )
         return Request.Builder()
             .url(cfg.baseUrl.trimEnd('/') + path)
-            .header("Authorization", "Bearer ${cfg.key}")
-            .header("X-Api-Key", cfg.key)
+            .header("Authorization", Credentials.basic(cfg.username, cfg.password))
     }
 
     private fun relpathQuery(relpath: String): String =
@@ -50,7 +52,7 @@ class CatalogApi(
      *  never be mistaken for an empty catalog (the mirror rule keys
      *  deletions off a completed fetch only). */
     suspend fun fetchCatalog(): List<CatalogItem> = withContext(Dispatchers.IO) {
-        client.newCall(request("/api/catalog").get().build()).execute().use { resp ->
+        client.newCall(request("/api/app/catalog").get().build()).execute().use { resp ->
             if (!resp.isSuccessful) throw httpError(resp)
             parseCatalog(resp.body?.string() ?: throw IOException("Empty catalog response"))
         }
@@ -60,7 +62,7 @@ class CatalogApi(
      *  has none (404). Other failures throw. */
     suspend fun fetchThumbnail(relpath: String): ByteArray? =
         withContext(Dispatchers.IO) {
-            val req = request("/api/thumbnail?relpath=${relpathQuery(relpath)}")
+            val req = request("/api/app/thumb?path=${relpathQuery(relpath)}")
                 .get().build()
             client.newCall(req).execute().use { resp ->
                 when {
@@ -79,7 +81,7 @@ class CatalogApi(
      * returned [DownloadStream.restarted] says so).
      */
     fun openDownload(relpath: String, offset: Long): DownloadStream {
-        val builder = request("/api/download?relpath=${relpathQuery(relpath)}").get()
+        val builder = request("/api/app/download?path=${relpathQuery(relpath)}").get()
         if (offset > 0) builder.header("Range", "bytes=$offset-")
         val resp = client.newCall(builder.build()).execute()
         if (!resp.isSuccessful) {
@@ -103,21 +105,25 @@ class CatalogApi(
     /** Delete the server copy. A 404 (already gone) counts as done:
      *  Delete means everywhere, and everywhere already holds. */
     suspend fun deleteFile(relpath: String) = withContext(Dispatchers.IO) {
-        val req = request("/api/file?relpath=${relpathQuery(relpath)}")
-            .delete().build()
+        val body = JSONObject().put("relpath", relpath).toString()
+            .toRequestBody("application/json".toMediaType())
+        val req = request("/api/app/delete").post(body).build()
         client.newCall(req).execute().use { resp ->
             if (!resp.isSuccessful && resp.code != 404) throw httpError(resp)
         }
     }
 
     /** Settings probe with the values as typed, saved or not. */
-    suspend fun testConnection(baseUrl: String, key: String): String =
+    suspend fun testConnection(
+        baseUrl: String,
+        username: String,
+        password: String,
+    ): String =
         withContext(Dispatchers.IO) {
             try {
                 val req = Request.Builder()
-                    .url(baseUrl.trim().trimEnd('/') + "/api/catalog")
-                    .header("Authorization", "Bearer $key")
-                    .header("X-Api-Key", key)
+                    .url(baseUrl.trim().trimEnd('/') + "/api/app/catalog")
+                    .header("Authorization", Credentials.basic(username, password))
                     .get().build()
                 client.newCall(req).execute().use { resp ->
                     if (resp.isSuccessful) {

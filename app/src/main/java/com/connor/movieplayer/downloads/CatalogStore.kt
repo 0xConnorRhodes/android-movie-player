@@ -78,8 +78,9 @@ class CatalogStore(
         if (!settings.showUndownloaded) return 0
         if (settings.catalogConfig() == null) {
             _lastError.value =
-                "Catalog server is not set up: enter the server URL " +
-                    "and API key in Settings."
+                "Catalog server is not set up: enter the catalog " +
+                    "server URL and your sync username and password " +
+                    "in Settings."
             return -1
         }
         if (_refreshing.value) return 0

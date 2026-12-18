@@ -197,26 +197,22 @@ class SettingsStore(
         showUndownloadedState.value = on
     }
 
-    // Catalog server setup, same shape as the sections above: URL in
-    // plain, API key stored Keystore-encrypted. Both empty = the
-    // catalog features explain what is missing. Nothing is baked in.
+    // Catalog server URL. Auth reuses the sync username and password
+    // above (the server validates them against its sync store), so
+    // the URL is the only new thing to enter. Nothing is baked in.
     val catalogUrlState =
         mutableStateOf(prefs.getString(KEY_CATALOG_URL, null) ?: "")
-    val catalogKeyState = mutableStateOf(loadCatalogKey())
 
     val catalogUrl: String get() = catalogUrlState.value
-    val catalogKey: String get() = catalogKeyState.value
 
-    /** The catalog configuration, or null until URL and key are set. */
+    /** The catalog configuration, or null until the URL and the
+     *  sync credentials are set. */
     fun catalogConfig(): CatalogConfig? {
         val url = catalogUrl.trim().trimEnd('/')
-        if (url.isEmpty() || catalogKey.isEmpty()) return null
-        return CatalogConfig(url, catalogKey)
-    }
-
-    private fun loadCatalogKey(): String {
-        val stored = prefs.getString(KEY_CATALOG_KEY_ENC, null) ?: return ""
-        return runCatching { cipher.decrypt(stored) }.getOrDefault("")
+        if (url.isEmpty() || syncUsername.isBlank() || syncPassword.isEmpty()) {
+            return null
+        }
+        return CatalogConfig(url, syncUsername.trim(), syncPassword)
     }
 
     fun setCatalogUrl(url: String) {
@@ -224,14 +220,6 @@ class SettingsStore(
         catalogUrlState.value = url.trim()
     }
 
-    fun setCatalogKey(key: String) {
-        if (key.isEmpty()) {
-            prefs.edit { remove(KEY_CATALOG_KEY_ENC) }
-        } else {
-            prefs.edit { putString(KEY_CATALOG_KEY_ENC, cipher.encrypt(key)) }
-        }
-        catalogKeyState.value = key
-    }
 
     // Downloads wait for Wi-Fi (an unmetered network) unless the user
     // allows other networks here or overrides one download.
@@ -323,7 +311,6 @@ class SettingsStore(
         private const val KEY_AGENT_TOKEN_ENC = "winter_token_enc"
         private const val KEY_SHOW_UNDOWNLOADED = "show_undownloaded"
         private const val KEY_CATALOG_URL = "catalog_url"
-        private const val KEY_CATALOG_KEY_ENC = "catalog_key_enc"
         private const val KEY_WIFI_ONLY_DOWNLOADS = "wifi_only_downloads"
         private const val KEY_CLIPS_TREE = "clips_tree"
         private const val KEY_LOGGING_ENABLED = "logging_enabled"

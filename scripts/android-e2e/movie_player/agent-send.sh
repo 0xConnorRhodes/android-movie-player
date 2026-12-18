@@ -350,13 +350,39 @@ tap_snowflake() {
     return 1
 }
 
+# A TAP now starts a voice recording; the text composer is the
+# long-press path. Long-press = same-point swipe over the press
+# duration, aimed from a fresh dump.
+long_press_snowflake() {
+    local c
+    c=$(tap_snowflake_aim_only) || fail "Ask agent button never visible"
+    adb_e shell input swipe $c $c 1100
+}
+tap_snowflake_aim_only() {
+    local i xml c
+    for i in 1 2 3 4 5 6 7 8; do
+        xml=$(e2e_dump) || xml=""
+        c=$(_e2e_center_from "$xml" "Ask agent")
+        [ -n "$c" ] && { echo "$c"; return 0; }
+        if [ "$i" -ge 3 ]; then
+            chrome_row_scroll || adb_e shell input tap 400 400
+        else
+            adb_e shell input tap 400 400
+        fi
+        sleep 1.5
+    done
+    return 1
+}
+
 # ============================================================ success leg
 open_player
 pause_video || fail "could not pause the video"
-# Tap the snowflake (content-desc "Ask agent") with the toolbar
-# parked on screen (paused video: no auto-hide). Aim from ONE dump —
-# any re-dump between aim and tap is the osd-fold-layout trap. On
-# phone widths the button may need the chrome row scrolled first.
+# Long-press the snowflake (content-desc "Ask agent") with the
+# toolbar parked on screen (paused video: no auto-hide). A single
+# tap RECORDS now; the composer is the long-press path. Aim from
+# ONE dump — any re-dump between aim and tap is the osd-fold-layout
+# trap. On phone widths the button may need the chrome row scrolled
+# first.
 tap_snowflake_wake() {
     local i xml c
     for i in 1 2 3 4 5 6 7 8; do
@@ -376,7 +402,7 @@ tap_snowflake_wake() {
 }
 tap_snowflake_wake || fail "Ask agent button never visible on the toolbar"
 e2e_screenshot "agent-toolbar-folded"
-tap_snowflake || fail "Ask agent button never tappable"
+long_press_snowflake
 e2e_wait_text "Message your agent" 20 || {
     adb_e logcat -d > "$E2E_OUT/agent-logcat.txt" 2>/dev/null || true
     e2e_dump > "$E2E_OUT/composer-debug.xml" 2>/dev/null || true
@@ -415,7 +441,7 @@ PY
 echo deny > "$AGENT_MODE"
 ime_close
 pause_video || fail "player not paused for the error leg"
-tap_snowflake || fail "Ask agent not tappable for the error leg"
+long_press_snowflake || fail "Ask agent not tappable for the error leg"
 e2e_wait_text "Message your agent" 15 || fail "composer never opened (error leg)"
 adb_e shell "input text 'E2E TEST: wrong token leg'"
 sleep 1
@@ -434,7 +460,7 @@ if e2e_is_fold_avd; then
     pause_video 2>/dev/null || true
     tap_snowflake_wake || fail "Ask agent not visible unfolded"
     e2e_screenshot "agent-toolbar-unfolded"
-    tap_snowflake || fail "Ask agent not tappable unfolded"
+    long_press_snowflake || fail "Ask agent not tappable unfolded"
     e2e_wait_text "Message your agent" 15 || fail "composer never opened (unfolded)"
     e2e_screenshot "agent-composer-unfolded"
     tap_exact "Cancel"
@@ -465,7 +491,7 @@ if [ -n "${AGENT_LIVE_URL:-}" ] && [ -n "${AGENT_LIVE_TOKEN:-}" ]; then
     sleep 4
     if e2e_text_on_screen "Got it"; then tap_exact "Got it"; sleep 1.5; fi
     pause_video 2>/dev/null || true
-    tap_snowflake || fail "Ask agent not tappable (live leg)"
+    long_press_snowflake || fail "Ask agent not tappable (live leg)"
     e2e_wait_text "Message your agent" 15 || fail "composer never opened (live leg)"
     adb_e shell "input text 'TEST - ignore: Movie Player app live endpoint check, snowflake E2E'"
     sleep 1

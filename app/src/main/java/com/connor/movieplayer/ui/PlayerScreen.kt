@@ -298,7 +298,18 @@ fun PlayerScreen(
     // Voice-first Ask agent (snowflake): tap records, long-press opens
     // the text composer directly. The send lambda reads the endpoint
     // and token at call time, so the voice sheet and the composer
-    // always post to the same configured place.
+    // always post to the same configured place. The confirmation timer
+    // is overridden per test via a global setting (debug builds only).
+    val askConfirmMs =
+        if (com.connor.movieplayer.BuildConfig.DEBUG) {
+            Settings.Global.getLong(
+                context.contentResolver,
+                "movieplayer_debug_confirm_ms",
+                AGENT_CONFIRM_MS,
+            )
+        } else {
+            AGENT_CONFIRM_MS
+        }
     val ask = remember {
         AskAgentController(
             scope,
@@ -310,6 +321,7 @@ fun PlayerScreen(
                     payload,
                 )
             },
+            confirmMs = askConfirmMs,
         )
     }
     fun openAskComposer(captured: AgentCapture, initialError: String?) {

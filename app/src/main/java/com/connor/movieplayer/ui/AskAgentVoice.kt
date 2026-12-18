@@ -73,7 +73,10 @@ import kotlin.math.sin
 const val AGENT_MAX_RECORD_MS = 600_000L
 
 /** How long the sent confirmation (transcript + context) stays up
- *  before the sheet dismisses itself and playback resumes. */
+ *  before the sheet dismisses itself and playback resumes. Debug
+ *  builds may override per test via the global setting
+ *  movieplayer_debug_confirm_ms (the e2e's dumps are slower than 2s
+ *  under load); release builds always use this value. */
 const val AGENT_CONFIRM_MS = 2_000L
 
 /** Level-indicator poll interval. */
@@ -196,6 +199,7 @@ class AskAgentController(
     private val clock: () -> Long = System::currentTimeMillis,
     private val recorderFactory: () -> AgentClipRecorder,
     private val send: suspend (AgentSendPayload) -> AgentSendResult,
+    private val confirmMs: Long = AGENT_CONFIRM_MS,
 ) {
     var phase by mutableStateOf(AskAgentPhase.IDLE)
         private set
@@ -318,7 +322,7 @@ class AskAgentController(
                     transcript = result.transcript
                     level = 0f
                     phase = AskAgentPhase.SENT
-                    delay(AGENT_CONFIRM_MS)
+                    delay(confirmMs)
                     if (phase == AskAgentPhase.SENT) dismiss()
                 }
                 is AgentSendResult.Failure -> {

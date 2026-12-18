@@ -80,8 +80,7 @@ class CatalogTest {
             .associateBy { it.name }
         assertEquals(DownloadState.DOWNLOADING, media["root.mp4"]!!.state)
         assertEquals(0.25f, media["root.mp4"]!!.progress, 0.001f)
-        // A local file absent from the catalog still shows downloaded
-        // until the mirror rule removes it after a refresh.
+        // Local-only file: state stays DOWNLOADED pre-refresh.
         assertEquals(DownloadState.DOWNLOADED, media["hand-copied.mp4"]!!.state)
     }
 
@@ -106,7 +105,8 @@ class CatalogTest {
         val media = entries.filterIsInstance<LibraryEntry.Media>()
             .associateBy { it.name }
         assertEquals(DownloadState.DOWNLOADED, media["one.mp4"]!!.state)
-        assertEquals(DownloadState.WAITING_WIFI, media["two.mp4"]!!.state)
+        val twoState = media["two.mp4"]!!.state
+        assertEquals(DownloadState.WAITING_WIFI, twoState)
         assertEquals("Shows/two.mp4", media["two.mp4"]!!.relpath)
     }
 

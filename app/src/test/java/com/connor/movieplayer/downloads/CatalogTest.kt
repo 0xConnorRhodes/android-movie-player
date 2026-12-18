@@ -105,7 +105,8 @@ class CatalogTest {
         )
         val media = entries.filterIsInstance<LibraryEntry.Media>()
             .associateBy { it.name }
-        assertEquals(DownloadState.DOWNLOADED, media["one.mp4"]!!.state)
+        val one = media.getValue("one.mp4")
+        assertTrue(one.state == DownloadState.DOWNLOADED)
         val two = media.getValue("two.mp4")
         assertTrue(two.state == DownloadState.WAITING_WIFI)
         assertEquals("Shows/two.mp4", media["two.mp4"]!!.relpath)

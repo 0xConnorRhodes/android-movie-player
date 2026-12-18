@@ -193,7 +193,7 @@ type_token() { # VALUE
         sleep 1
         adb_e shell input keyevent 66   # ENTER = Done: commits the token
         sleep 1.5
-        if adb_e shell "run-as $PKG cat shared_prefs/settings.xml" 2>/dev/null | grep -q "agent_token_enc"; then
+        if adb_e shell "run-as $PKG cat shared_prefs/settings.xml" 2>/dev/null | grep -q "token_enc"; then
             return 0
         fi
         # Debug evidence before the retry / give-up: what the screen and

@@ -81,7 +81,8 @@ class CatalogTest {
         assertEquals(DownloadState.DOWNLOADING, media["root.mp4"]!!.state)
         assertEquals(0.25f, media["root.mp4"]!!.progress, 0.001f)
         // Local-only file: state stays DOWNLOADED pre-refresh.
-        assertEquals(DownloadState.DOWNLOADED, media["local-only.mp4"]!!.state)
+        val localOnly = media.getValue("local-only.mp4")
+        assertTrue(localOnly.state == DownloadState.DOWNLOADED)
     }
 
     @Test
@@ -105,7 +106,8 @@ class CatalogTest {
         val media = entries.filterIsInstance<LibraryEntry.Media>()
             .associateBy { it.name }
         assertEquals(DownloadState.DOWNLOADED, media["one.mp4"]!!.state)
-        assertTrue(media["two.mp4"]!!.state == DownloadState.WAITING_WIFI)
+        val two = media.getValue("two.mp4")
+        assertTrue(two.state == DownloadState.WAITING_WIFI)
         assertEquals("Shows/two.mp4", media["two.mp4"]!!.relpath)
     }
 

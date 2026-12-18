@@ -49,18 +49,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.documentfile.provider.DocumentFile
 import com.connor.movieplayer.App
 import com.connor.movieplayer.PlayerAction
 import com.connor.movieplayer.PlayerGesture
 import com.connor.movieplayer.data.SettingsStore
+import com.connor.movieplayer.data.testAgentConnection
 import com.connor.movieplayer.net.ConnectionTestResult
 import com.connor.movieplayer.net.PlaybackApi
 import com.connor.movieplayer.ui.theme.contentOn
@@ -478,12 +475,23 @@ private fun PlaybackSyncSection(settings: SettingsStore) {
  * nothing is baked into the app.
  */
 @Composable
-private fun AgentSection(settings: SettingsStore) {
+internal fun AgentSection(settings: SettingsStore) {
     var url by settings.agentUrlState
-    var token by settings.agentTokenState
-    var tokenField by remember(token.isNotEmpty()) { mutableStateOf("") }
-    var tokenFocused by remember { mutableStateOf(false) }
-    val configured = url.isNotBlank() && token.isNotEmpty()
+    // The token field is write-only: it holds what was typed this
+    // session and never echoes the stored token back. It persists on
+    // every keystroke, not on Done or focus loss: a paste followed by
+    // leaving this screen fires neither — the field leaves composition
+    // still focused, and no focus-loss callback runs on disposal. That
+    // exact path used to drop the token (v149 shipped it; the Send
+    // then reported the section unconfigured). Write-through matches
+    // every other field in this screen, so the store always holds
+    // exactly what the fields show, and Test connection reads the
+    // same values the send path does.
+    var tokenField by remember { mutableStateOf("") }
+    var testResult by remember { mutableStateOf<ConnectionTestResult?>(null) }
+    var testing by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val configured = url.isNotBlank() && settings.agentToken.isNotEmpty()
 
     Text("Ask agent", style = MaterialTheme.typography.titleMedium)
     Spacer(Modifier.height(4.dp))
@@ -508,27 +516,14 @@ private fun AgentSection(settings: SettingsStore) {
     Spacer(Modifier.height(12.dp))
     OutlinedTextField(
         value = tokenField,
-        onValueChange = { tokenField = it },
-        label = { Text(if (token.isEmpty()) "Agent token (not set)" else "Agent token (set — type to replace)") },
+        onValueChange = {
+            tokenField = it
+            settings.setAgentToken(it)
+        },
+        label = { Text(if (settings.agentToken.isEmpty()) "Agent token (not set)" else "Agent token (set — type to replace)") },
         singleLine = true,
         visualTransformation = PasswordVisualTransformation(),
-        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-        keyboardActions = KeyboardActions(onDone = {
-            val v = tokenField
-            if (v.isNotEmpty()) {
-                settings.setAgentToken(v)
-                tokenField = ""
-            }
-        }),
-        modifier = Modifier
-            .fillMaxWidth()
-            .onFocusChanged {
-                if (tokenFocused && !it.isFocused && tokenField.isNotEmpty()) {
-                    settings.setAgentToken(tokenField)
-                    tokenField = ""
-                }
-                tokenFocused = it.isFocused
-            },
+        modifier = Modifier.fillMaxWidth(),
         supportingText = {
             Text(
                 if (configured) "Ask agent is configured. Changes apply on the next send."
@@ -537,6 +532,49 @@ private fun AgentSection(settings: SettingsStore) {
             )
         },
     )
+
+    Spacer(Modifier.height(16.dp))
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Button(
+            onClick = {
+                if (testing) return@Button
+                testing = true
+                testResult = null
+                scope.launch {
+                    // The same values the send path reads: the store
+                    // fields Send receives (the token persists on
+                    // every change, so the store is exactly what is
+                    // on screen).
+                    val result = testAgentConnection(
+                        settings.agentUrl, settings.agentToken
+                    )
+                    testResult = result
+                    testing = false
+                }
+            },
+            enabled = !testing
+        ) {
+            Text(if (testing) "Testing…" else "Test connection")
+        }
+        testResult?.let { result ->
+            Spacer(Modifier.width(12.dp))
+            Text(
+                when (result) {
+                    is ConnectionTestResult.Success -> "OK (HTTP ${result.code})"
+                    is ConnectionTestResult.Failure -> result.message
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = when (result) {
+                    is ConnectionTestResult.Success -> MaterialTheme.colorScheme.primary
+                    is ConnectionTestResult.Failure -> MaterialTheme.colorScheme.error
+                },
+                modifier = Modifier.weight(1f)
+            )
+        }
+    }
 }
 
 @Composable

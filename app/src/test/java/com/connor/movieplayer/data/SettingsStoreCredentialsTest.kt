@@ -83,4 +83,35 @@ class SettingsStoreCredentialsTest {
         s.setSyncPassword("")
         assertNull(store().syncCredentials())
     }
+
+    // --- Ask agent config: same contract as the sync setup above ---
+
+    @Test
+    fun agentTokenPersistsAcrossInstancesAndIsEncryptedAtRest() {
+        val s = store()
+        assertEquals("", s.agentToken)
+        s.setAgentUrl("https://agent.example.com/notes/send")
+        s.setAgentToken("agent-token-value-123")
+
+        // A fresh store over the same preferences (app restart) sees
+        // the token without re-entry. This is the send path's read:
+        // PlayerScreen passes settings.agentUrl / settings.agentToken
+        // to sendToAgent at tap time.
+        val reopened = store()
+        assertEquals("https://agent.example.com/notes/send", reopened.agentUrl)
+        assertEquals("agent-token-value-123", reopened.agentToken)
+
+        val raw = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+            .getString("winter_token_enc", null)
+        assertFalse(raw.isNullOrEmpty())
+        assertFalse(raw!!.contains("agent-token-value-123"))
+    }
+
+    @Test
+    fun clearingAgentTokenStoresEmpty() {
+        val s = store()
+        s.setAgentToken("agent-token-value-123")
+        s.setAgentToken("")
+        assertEquals("", store().agentToken)
+    }
 }

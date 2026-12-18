@@ -6,6 +6,7 @@ import android.media.MediaMetadataRetriever
 import android.net.Uri
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import com.connor.movieplayer.net.ConnectionTestResult
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
@@ -101,6 +102,60 @@ suspend fun sendToAgent(
         }
     } catch (e: Exception) {
         AgentSendResult.Failure(null, "${e.javaClass.simpleName}: ${e.message}")
+    }
+}
+
+/**
+ * The Settings test probe: one POST through the same endpoint, token
+ * header, and multipart shape the send path uses, carrying a clearly
+ * labeled no-action message (the send endpoint is POST-only, so a GET
+ * probe would report a misleading 405 on a perfectly working pair).
+ * The point is timing: a bad endpoint URL or token shows up when the
+ * button is tapped, in Settings, not the first time the user tries to
+ * send. Success is the raw HTTP code; failure is the raw status plus
+ * response body, or the exception text. Nothing is sanitized. Blank
+ * fields fail without a request, naming what is missing.
+ */
+suspend fun testAgentConnection(
+    endpoint: String,
+    token: String,
+    client: OkHttpClient = OkHttpClient(),
+): ConnectionTestResult = withContext(Dispatchers.IO) {
+    if (endpoint.isBlank() || token.isBlank()) {
+        val missing = buildList {
+            if (endpoint.isBlank()) add("endpoint URL")
+            if (token.isBlank()) add("token")
+        }
+        return@withContext ConnectionTestResult.Failure(
+            "Not set: ${missing.joinToString(" and ")} blank. No request was sent."
+        )
+    }
+    try {
+        val body = MultipartBody.Builder().setType(MultipartBody.FORM)
+            .addFormDataPart("send_id", UUID.randomUUID().toString())
+            .addFormDataPart("message", "Connection test from Movie Player Settings. No action needed.")
+            .addFormDataPart("source", "movie_player")
+            .addFormDataPart("note_path", "connection-test")
+            .addFormDataPart("video_path", "connection-test")
+            .addFormDataPart("video_title", "Connection test")
+            .addFormDataPart("video_position_ms", "0")
+            .build()
+        val request = Request.Builder()
+            .url(endpoint)
+            .header("x-agent-token", token)
+            .post(body)
+            .build()
+        client.newCall(request).execute().use { resp ->
+            if (resp.isSuccessful) {
+                ConnectionTestResult.Success(resp.code)
+            } else {
+                val text = resp.body?.string()?.trim().orEmpty()
+                val status = "HTTP ${resp.code} ${resp.message}".trim()
+                ConnectionTestResult.Failure(if (text.isEmpty()) status else "$status: $text")
+            }
+        }
+    } catch (e: Exception) {
+        ConnectionTestResult.Failure(e.toString())
     }
 }
 

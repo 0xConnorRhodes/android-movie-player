@@ -130,7 +130,7 @@ object SafFiles {
             val uuid = volume?.uuid
             if (uuid != null) {
                 val allocatable = runCatching {
-                    sm.getAllocatableBytes(uuid)
+                    sm.getAllocatableBytes(java.util.UUID.fromString(uuid))
                 }.getOrDefault(-1L)
                 if (allocatable >= 0) return allocatable
             }

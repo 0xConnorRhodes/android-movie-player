@@ -96,7 +96,7 @@ class CatalogApi(
             restarted = offset > 0 && resp.code == 200,
             totalSize = contentRangeTotal(resp) ?: body.contentLength()
                 .takeIf { it > 0 }?.plus(if (resp.code == 206) offset else 0),
-            close = { resp.close() },
+            closeAction = { resp.close() },
         )
     }
 
@@ -158,7 +158,7 @@ class DownloadStream(
     /** True when the server ignored the Range and sent from zero. */
     val restarted: Boolean,
     val totalSize: Long?,
-    private val close: () -> Unit,
+    private val closeAction: () -> Unit,
 ) : java.io.Closeable {
-    override fun close() = close()
+    override fun close() = closeAction()
 }

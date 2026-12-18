@@ -36,7 +36,12 @@ note() { echo "scenario: $*" >&2; }
 adb_e shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS >/dev/null 2>&1 || true
 
 # --- local receiver ----------------------------------------------------------
+# A stale receiver from an interrupted run would hold the port and
+# serve (and log to) the wrong run: kill it before binding.
 AGENT_PORT=15987
+pkill -f "python3? - $AGENT_PORT " 2>/dev/null || true
+fuser -k "$AGENT_PORT"/tcp 2>/dev/null || true
+sleep 1
 AGENT_HITS="$E2E_OUT/agent-receiver-requests.txt"
 AGENT_MODE="$E2E_OUT/agent-receiver-mode"   # ok | deny
 echo ok > "$AGENT_MODE"
@@ -86,6 +91,21 @@ TOKEN_GOOD="e2e-test-button-token"
 TOKEN_BAD="e2e-wrong-token"
 
 # --- helpers (agent-send conventions) ----------------------------------------
+fail() { echo "e2e: $1" >&2; e2e_dump > "$E2E_OUT/fail-dump.xml" 2>/dev/null || true; e2e_screenshot "fail-screen" || true; exit 1; }
+
+node_exact() { # EXACT_TEXT -> "x y" from a fresh dump
+    e2e_dump | E2E_TARGET="$1" python3 -c '
+import os, re, sys
+xml = sys.stdin.read(); target = os.environ["E2E_TARGET"]
+for node in re.finditer(r"<node [^>]*>", xml):
+    tag = node.group(0)
+    tm = re.search(r"text=\"([^\"]*)\"", tag); dm = re.search(r"content-desc=\"([^\"]*)\"", tag)
+    if target not in (tm and tm.group(1), dm and dm.group(1)): continue
+    bm = re.search(r"bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]\"", tag)
+    if not bm: continue
+    x1,y1,x2,y2 = map(int, bm.groups()); print((x1+x2)//2,(y1+y2)//2); sys.exit(0)
+sys.exit(1)'
+}
 tap_exact() { local c; c=$(node_exact "$1") && adb_e shell input tap $c; }
 
 scroll_and_tap() { # TEXT MAX_SWIPES — scroll until TEXT is visible, tap it
@@ -111,15 +131,32 @@ ensure_row() { # ROW_LABEL_SUBSTRING — scroll the settings column until the la
     return 1
 }
 
+ensure_row_up() { # ROW_LABEL_SUBSTRING — same, scrolling back up
+    local text="$1" i
+    for i in 1 2 3 4 5 6; do
+        e2e_text_on_screen "$text" && return 0
+        adb_e shell input swipe 540 800 540 1600 400; sleep 1
+    done
+    return 1
+}
+
 ime_open() { adb_e shell dumpsys input_method 2>/dev/null | grep -q "mInputShown=true"; }
 ime_close() { ime_open && { adb_e shell input keyevent 4; sleep 1; } || true; }
 
 type_into() { # LABEL_SUBSTRING VALUE — tap the field labelled LABEL, clear it,
     # type VALUE, verify it landed (pooled-AVD IMEs drop characters; retry).
+    # The fallback scrolls DOWN then UP: the section can sit below or
+    # above the viewport when the tap lands.
     local label="$1" value="$2" i got
     for i in 1 2 3; do
         ime_close
-        e2e_tap_text_substring "$label" || { ensure_row "$label" || fail "$label row never on screen"; ime_close; e2e_tap_text_substring "$label" || fail "cannot tap $label"; }
+        e2e_tap_text_substring "$label" || {
+            ensure_row "$label" && ime_close && e2e_tap_text_substring "$label" || {
+                ensure_row_up "$label" || fail "$label row never on screen"
+                ime_close
+                e2e_tap_text_substring "$label" || fail "cannot tap $label"
+            }
+        }
         sleep 1
         adb_e shell input keyevent 123   # MOVE_END
         for _ in $(seq 1 60); do adb_e shell input keyevent 67; done  # DEL
@@ -136,20 +173,35 @@ type_into() { # LABEL_SUBSTRING VALUE — tap the field labelled LABEL, clear it
 # type_token_raw VALUE — the PASTE path: text lands in the focused
 # token field with NO Done press, NO ime_close, NO focus change. The
 # caller leaves the screen right after, exactly like paste-then-navigate.
-type_token_raw() { # VALUE
-    local value="$1" i got
+# The field is masked (the dump shows dots, never the value), so
+# verify through the encrypted pref instead: with the write-through
+# fix the token is in prefs the moment the text lands. On the shipped
+# v149 build this check fails here — that is the regression proof.
+type_token_raw() { # VALUE [EXPECTED_DOTS] — EXPECTED_DOTS: the masked
+    # field renders one bullet per character; when given, the leg waits
+    # for exactly that many bullets (the wrong-token leg overwrites an
+    # already-set token, so the pref key cannot discriminate).
+    local value="$1" dots="$2" i
     for i in 1 2 3; do
         ime_close
-        e2e_tap_text_substring "Agent token" || { ensure_row "Agent token" || fail "Agent token row never on screen"; ime_close; e2e_tap_text_substring "Agent token" || fail "cannot tap Agent token"; }
+        e2e_tap_text_substring "Agent token" || {
+            ensure_row "Agent token" && ime_close && e2e_tap_text_substring "Agent token" || {
+                ensure_row_up "Agent token" || fail "Agent token row never on screen"
+                ime_close
+                e2e_tap_text_substring "Agent token" || fail "cannot tap Agent token"
+            }
+        }
         sleep 1
         adb_e shell input keyevent 123   # MOVE_END
         for _ in $(seq 1 60); do adb_e shell input keyevent 67; done  # DEL
         adb_e shell "input text '$value'"
         sleep 1
-        got=$(e2e_dump | grep -c "text=\"$value\"" || true)
-        [ "$got" -ge 1 ] && return 0
+        if adb_e shell "run-as $PKG cat shared_prefs/settings.xml" 2>/dev/null | grep -q "winter_token_enc"; then
+            [ -z "$dots" ] && return 0
+            e2e_wait_text "$dots" 5 && return 0
+        fi
     done
-    fail "could not type the token raw"
+    fail "token never reached the encrypted pref on typing alone (paste path)"
 }
 
 # tap_agent_test — tap the Ask agent section's Test connection button.
@@ -188,6 +240,9 @@ e2e_wait_text "Playback sync" 20
 
 # ============================================================ leg A: persistence
 ensure_row "Ask agent" || fail "Ask agent section never on screen"
+# The heading sits at the viewport edge when ensure_row stops; the
+# fields render below it. One more scroll brings the URL field in.
+adb_e shell input swipe 540 1600 540 800 400; sleep 1
 type_into "Agent endpoint URL" "$AGENT_DEVICE_URL"
 type_token_raw "$TOKEN_GOOD"
 # Paste-then-navigate: leave the screen with the field still holding
@@ -220,7 +275,7 @@ e2e_assert_status_bar_legible "$E2E_OUT/agent-test-ok.png" "test ok leg" || true
 
 # ============================================================ leg C: wrong token
 echo deny > "$AGENT_MODE"
-type_token_raw "$TOKEN_BAD"
+type_token_raw "$TOKEN_BAD" "•••••••••••••••"
 ime_close
 tap_agent_test || fail "Test connection not tappable (wrong token leg)"
 e2e_wait_text "Invalid notes token" 15 || {

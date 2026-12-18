@@ -1,3 +1,50 @@
+* Player toolbar in portrait, search focus, downloaded-row thumbnails (v156)
+
+Three findings from a tablet pass (600dp smallest width, portrait).
+
+The player OSD at exactly 600dp smallest width chose the one-row
+bottom bar, and one row cannot hold it there: the chrome content
+overflows, the scroller arms, and the trailing controls sit
+off-screen behind the fixed transport — the Ask agent button was
+reachable only by discovering that the chrome row scrolls, and the
+transport clipped the preamp pill mid-label at the scroller's
+edge. The shared bar now starts at 690dp smallest width, the
+narrowest width where the full line verifiably fits (font scale
+1.3, the fold inner display's geometry); 600dp-class tablets fall
+back to the stacked two-row layout in both orientations —
+transport row on top, whole chrome row below — where every control
+including the Ask agent snowflake is visible, unclipped, and one
+tap away with no scrolling. Fold inner displays and phones keep
+their layouts.
+
+Opening Search from the library left the field unfocused: typing
+did nothing until the field was tapped. The field now takes focus
+and the keyboard raises on open.
+
+In a catalog folder, a row's thumbnail loader was disabled once the
+video counted as downloaded, so a downloaded video swapped the
+server thumbnail for a generic video-file icon while the same
+folder's undownloaded rows kept theirs. The loader now runs for
+every row whose catalog entry has a thumbnail; the generic icon
+stays the fallback for entries without art and for cache misses
+while offline.
+
+Verified on the 600dp tablet itself, installed over the deployed
+build: a portrait accessibility dump shows the stacked rows (the
+Back 30s band entirely above the Lock band), the preamp "0dB" pill
+fully inside the viewport, and the Ask agent node in bounds;
+tapping its dumped center with no scrolling runs the handler (the
+voice-first path: playback paused and the microphone prompt
+appeared, and denying it fell back to the text composer with the
+raw permission error, the shipped behavior). The same assertions
+pass in a
+forced-landscape dump and screenshots. Search opened from the
+library reports the field focused in the tree with the keyboard
+shown, and typed text filters results with no prior tap. In a
+mixed catalog folder, the downloaded row now renders the catalog
+thumbnail like its undownloaded neighbors (screenshot). Unit
+tests: all green on the build host.
+
 * Ask agent: voice first — the snowflake records your message (v155)
 
 Tapping the snowflake now pauses playback, captures the file,
@@ -30,7 +77,6 @@ Settings are unchanged: the same endpoint URL and token drive both
 paths, and the Test connection button (v154) probes the same pair.
 
 * Ask agent: Test connection button, and the token saves as typed (v154)
-
 Two flaws in the Ask agent settings section, one visible, one not.
 
 The section had no Test connection button (Connor's rule: every

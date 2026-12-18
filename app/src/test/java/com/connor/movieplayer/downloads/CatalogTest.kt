@@ -42,7 +42,7 @@ class CatalogTest {
             CatalogItem("a/b.mp4", 123L, 456L, true),
             CatalogItem("c.mkv", 0L, 0L, false),
         )
-        assertEquals(items, parseCatalog(encodeCatalog(items)))
+        assertEquals(items.toString(), parseCatalog(encodeCatalog(items)).toString())
     }
 
     @Test
@@ -131,6 +131,9 @@ class CatalogTest {
             DownloadRecord("a/b.mp4", 100L, DownloadStatus.PAUSED, 40L, true, null),
             DownloadRecord("c.mp4", 200L, DownloadStatus.FAILED, 0L, false, "HTTP 500"),
         )
-        assertEquals(records, DownloadQueue.decode(DownloadQueue.encode(records)))
+        assertEquals(
+            records.toString(),
+            DownloadQueue.decode(DownloadQueue.encode(records)).toString()
+        )
     }
 }

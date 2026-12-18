@@ -252,10 +252,10 @@ adb_e shell input swipe 540 1600 540 800 400; sleep 1
 e2e_wait_text "Agent token (set" 10 || {
     e2e_dump > "$E2E_OUT/persistence-debug.xml" 2>/dev/null || true
     e2e_screenshot "persistence-debug" || true
-    fail "token lost after navigate away and back (paste path)"
+    fail "token not restored after leaving settings and returning (paste path)"
 }
 adb_e shell "run-as $PKG cat shared_prefs/settings.xml" 2>/dev/null | grep -q "winter_token_enc" \
-    || fail "encrypted token pref missing after navigate away and back"
+    || fail "encrypted token pref absent after leaving settings and returning"
 e2e_screenshot "agent-token-persists"
 e2e_assert_status_bar_legible "$E2E_OUT/agent-token-persists.png" "persistence leg" || true
 

@@ -1,4 +1,4 @@
-* Ask agent: Test connection button, and the token saves as typed (v154)
+* Ask agent: Test connection button, and the token saves as typed (v155)
 
 Two flaws in the Ask agent settings section, one visible, one not.
 

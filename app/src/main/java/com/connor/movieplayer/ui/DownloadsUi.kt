@@ -208,7 +208,11 @@ fun UnifiedMediaRow(
     val watch = rememberUnifiedWatchState(positions, entry.localUri)
     val thumbnail = rememberThumbnail(
         entry.relpath,
-        enabled = entry.hasThumbnail && !entry.downloaded,
+        // The catalog thumbnail belongs to the video, not to where the
+        // bytes live: downloaded rows keep showing it. The generic icon
+        // stays the fallback for entries without catalog art and for
+        // cache misses while offline.
+        enabled = entry.hasThumbnail,
     )
     val dim = watch.finished && entry.downloaded && !isSelected
     Box {

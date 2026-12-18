@@ -145,16 +145,26 @@ object PlayerConfig {
 
     /** Smallest-screen-width (dp) at or above which the OSD puts transport
      * (Back 30s / play / Forward 30s) and chrome (history, lock, brightness,
-     * speed, preamp, clip, pip — plus the full-screen toggle, which on
-     * narrower screens rides with the transport row instead: the chrome row
-     * has no spare width there and one more 48dp button pushed the pip
-     * button off 411dp phones) on ONE shared bottom bar instead of two
-     * stacked rows. The stacked rows exist because one phone-width line
-     * can't hold both groups (the pip button used to sit on top of Back
-     * 30s); unfolded foldables and tablets (~852dp inner display on the
-     * Pixel 9 Pro Fold vs ~443dp folded) fit comfortably. Same 600dp
-     * breakpoint as the speed-swipe constant above. */
-    const val OsdSingleRowMinSmallestWidthDp = 600
+     * speed, preamp, clip, pip, the Ask agent button — plus the full-screen
+     * toggle, which on narrower screens rides with the transport row
+     * instead: the chrome row has no spare width there and one more 48dp
+     * button pushed the pip button off 411dp phones) on ONE shared bottom
+     * bar instead of two stacked rows. The stacked rows exist because one
+     * line can't hold both groups (the pip button used to sit on top of
+     * Back 30s).
+     *
+     * The bar is only shared where the whole row truly fits. The full
+     * single line — every chrome control, both text pills at their widest
+     * label, and the fixed transport — needs ~690dp at font scale 1.3
+     * (exactly the width where the v132 padding trims made it fit on the
+     * Pixel 9 Pro Fold inner display). Below that the row overflows, the
+     * scroller arms, the trailing controls sit off-screen behind the fixed
+     * transport, and the preamp pill clips mid-label at the viewport edge:
+     * a 600dp-class tablet could not show the Ask agent button at all.
+     * So the single bar starts at 690dp; small tablets take the stacked
+     * rows in both orientations, where every control is visible and one
+     * tap away with no scrolling. */
+    const val OsdSingleRowMinSmallestWidthDp = 690
 
     /**
      * How much the chrome row's content may exceed the row's width before

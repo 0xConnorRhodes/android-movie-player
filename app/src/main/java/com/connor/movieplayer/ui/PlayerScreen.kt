@@ -382,8 +382,10 @@ fun PlayerScreen(
     val portrait =
         configuration.orientation == Configuration.ORIENTATION_PORTRAIT
     // One shared OSD bottom bar (transport + chrome side by side) on wide
-    // screens — unfolded foldables and tablets; two stacked rows on
-    // phone-width screens, where a single line overlapped (see
+    // screens — fold inner displays and large tablets. Two stacked rows on
+    // phone-width screens (a single line overlapped there) and on 600dp-
+    // class tablets, where the single line cannot hold the whole chrome
+    // next to the fixed transport without a scroller hiding its tail (see
     // PlayerConfig.OsdSingleRowMinSmallestWidthDp).
     val osdSingleRow =
         configuration.smallestScreenWidthDp >=

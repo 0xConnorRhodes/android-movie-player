@@ -3,8 +3,9 @@
 # play / Forward 30s) and chrome group (history, lock, brightness, speed,
 # preamp, clip, pip) stack on TWO rows on phone-width screens (a single line
 # once overlapped: pip sat exactly on top of Back 30s), but share ONE bottom
-# bar on wide screens — unfolded foldables and tablets (smallest width >=
-# 600dp, PlayerConfig.OsdSingleRowMinSmallestWidthDp). Asserted via
+# bar on wide screens — fold inner displays and large tablets (smallest
+# width >= PlayerConfig.OsdSingleRowMinSmallestWidthDp; small tablets get
+# the stacked rows too). Asserted via
 # uiautomator bounds: folded => the Back 30s node sits entirely ABOVE the
 # Lock node; unfolded => they share one vertical band (same row). Both
 # states also drive a scrub slide and screenshot the seek delta overlay

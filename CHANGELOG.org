@@ -1,3 +1,37 @@
+* Ask agent: Test connection button, and the token saves as typed (v154)
+
+Two flaws in the Ask agent settings section, one visible, one not.
+
+The section had no Test connection button (Connor's rule: every
+server-connection settings section gets one, asked for repeatedly
+across apps; the sync and downloads sections here already have
+theirs). It now has the same button: a labeled no-action POST
+through the same endpoint, token header, and multipart shape the
+send path uses, reading the same store fields Send reads at tap
+time. The result sits next to the button: OK (HTTP code), or the
+raw server status plus response body, or the raw exception text for
+an unreachable endpoint. Blank fields fail without a request,
+naming what is missing.
+
+The invisible one: the token only committed on keyboard Done or
+focus loss. Pasting a token and leaving Settings fires neither (the
+field leaves composition still focused), so the paste was silently
+dropped and Send reported the section unconfigured even though the
+value was right there on screen. The token now persists on every
+change, like every other field on the screen. The app's own e2e had
+masked this for two releases: its helper pressed Done to commit, a
+path a human pasting never takes.
+
+Verified at every layer: the store test (token survives a fresh
+instance, encrypted at rest), a Robolectric UI test that types with
+no Done and navigates away (red against the shipped logic before
+the fix), a probe unit test (200, raw 401 body, unreachable,
+blank-fields), and the new agent-test-button e2e scenario: types the
+token with no Done, leaves Settings and returns with the label
+flipped to "set", exercises the button against a working pair, a
+wrong token, and an unreachable URL, then sends for real and checks
+the receiver saw both the labeled probe and the full multipart.
+
 * Selective downloads: unified library and download queue (v153)
 
 For a device without room for the whole library folder. A new

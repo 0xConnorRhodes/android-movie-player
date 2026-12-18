@@ -60,7 +60,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -636,6 +639,11 @@ fun SearchScreen(
 ) {
     val app = App.get()
     var query by remember { mutableStateOf("") }
+    // Focus the field and raise the keyboard as soon as the screen opens:
+    // a search screen whose field ignores typed input until it is tapped
+    // is two taps where one should be.
+    val searchFocus = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
     val catalog by app.catalog.items.collectAsState()
     val records by app.downloads.records.collectAsState()
     val online by app.network.online.collectAsState()
@@ -748,8 +756,13 @@ fun SearchScreen(
                 singleLine = true,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(16.dp),
+                    .padding(16.dp)
+                    .focusRequester(searchFocus),
             )
+            LaunchedEffect(Unit) {
+                searchFocus.requestFocus()
+                keyboard?.show()
+            }
             message?.let {
                 Text(
                     it,

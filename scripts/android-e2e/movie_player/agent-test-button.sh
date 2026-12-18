@@ -206,26 +206,36 @@ type_token_raw() { # VALUE [EXPECTED_DOTS] — EXPECTED_DOTS: the masked
 
 # tap_agent_test — tap the Ask agent section's Test connection button.
 # Three sections have a "Test connection" button (sync, downloads,
-# agent); take the LAST match in the dump: the agent section is the
-# lowest one in the column.
+# agent). The agent section's button sits below its "Agent token"
+# field: accept only nodes BELOW that label's y, scrolling down until
+# one is on screen.
 tap_agent_test() {
-    local c
-    c=$(e2e_dump | python3 -c '
+    local i c
+    for i in 1 2 3 4 5 6; do
+        c=$(e2e_dump | python3 -c '
 import re, sys
 xml = sys.stdin.read()
+token_y = None
 best = None
 for node in re.finditer(r"<node [^>]*>", xml):
     tag = node.group(0)
     m = re.search(r"text=\"([^\"]*)\"", tag)
+    b = re.search(r"bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\"", tag)
+    if not b:
+        continue
+    y = (int(b.group(2)) + int(b.group(4))) // 2
+    x = (int(b.group(1)) + int(b.group(3))) // 2
+    if m and "Agent token" in m.group(1) and token_y is None:
+        token_y = y
     if m and "Test connection" in m.group(1):
-        b = re.search(r"bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\"", tag)
-        if b:
-            y = (int(b.group(2)) + int(b.group(4))) // 2
-            x = (int(b.group(1)) + int(b.group(3))) // 2
-            if best is None or y > best[1]:
-                best = (x, y)
-if best: print(best[0], best[1])
-') && adb_e shell input tap $c
+        if best is None or y > best[1]:
+            best = (x, y)
+if best and token_y is not None and best[1] > token_y:
+    print(best[0], best[1])
+') && adb_e shell input tap $c && return 0
+        adb_e shell input swipe 540 1600 540 800 400; sleep 1
+    done
+    return 1
 }
 
 # --- configure (fresh prefs every run) ---------------------------------------
@@ -253,6 +263,9 @@ e2e_wait_text "Folders" 10 || fail "did not return to the folders list after lea
 tap_exact "Settings"
 e2e_wait_text "Playback sync" 20
 ensure_row "Ask agent" || fail "Ask agent section never on screen (return)"
+# Same viewport rule as leg A: the heading at the edge, the fields
+# below the fold. One more scroll puts the token label in the dump.
+adb_e shell input swipe 540 1600 540 800 400; sleep 1
 e2e_wait_text "Agent token (set" 10 || {
     e2e_dump > "$E2E_OUT/persistence-debug.xml" 2>/dev/null || true
     e2e_screenshot "persistence-debug" || true

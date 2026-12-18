@@ -9,8 +9,10 @@ import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.connor.movieplayer.data.AgentSendPayload
 import com.connor.movieplayer.data.AgentSendResult
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlin.coroutines.CoroutineContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -64,20 +66,26 @@ class AskAgentSheetTest {
             send = { _: AgentSendPayload -> result },
         )
 
+    /** A dispatcher that queues launches forever: the recording-state
+     *  layout test gets phase=RECORDING with no live ticker writing
+     *  state behind it, so every compose idle sync is instant. */
+    private object NeverDispatch : CoroutineDispatcher() {
+        override fun dispatch(context: CoroutineContext, block: Runnable) {}
+    }
+
     private fun setContent(controller: AskAgentController) {
         rule.setContent { Box { AskAgentSheetContent(controller) } }
     }
 
     @Test
     fun recordingShowsTimerLevelsAndActions() {
-        val controller = controller(AgentSendResult.Success(null))
+        val controller = AskAgentController(
+            CoroutineScope(NeverDispatch),
+            recorderFactory = { OkRecorder() },
+            send = { _: AgentSendPayload -> AgentSendResult.Success(null) },
+        )
         setContent(controller)
-        rule.runOnIdle {
-            controller.start(capture())
-            // Freeze the live ticker after the phase is reached: this
-            // test pins the layout, not the meter's movement.
-            controller.ticker?.cancel()
-        }
+        rule.runOnIdle { controller.start(capture()) }
         rule.onNodeWithTag("agent_elapsed").assertIsDisplayed()
         rule.onNodeWithTag("agent_levels").assertIsDisplayed()
         rule.onNodeWithTag("agent_stop_send").assertIsDisplayed()

@@ -97,9 +97,14 @@ android {
     kotlinOptions { jvmTarget = "17" }
 
     // Robolectric Compose UI tests (ClipNameRowTest) need resources + manifest.
+    // One JVM per test class: Robolectric sandboxes share global state
+    // (Espresso idling singletons, coroutines debug probes, the default
+    // dispatcher's executor) that a class can leave loaded for the next,
+    // which showed up as AppNotIdle cascades in full-suite runs.
     testOptions {
         unitTests {
             isIncludeAndroidResources = true
+            all { it.setForkEvery(1) }
         }
     }
 

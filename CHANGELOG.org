@@ -1,4 +1,14 @@
-* Ask Winter: snowflake on the player toolbar messages Winter with the (v149)
+* Ask agent: generic naming for the toolbar send feature
+
+The snowflake send feature is labeled Ask agent everywhere: the
+toolbar button, the composer, the Settings section, and the
+not-configured error. Public product language stays generic; the
+agent it messages is configuration (endpoint URL and token in
+Settings), not part of the app. Stored preference keys keep
+their existing names so a configured endpoint and token survive
+the upgrade.
+
+* Ask agent: snowflake on the player toolbar messages your agent with the (v149)
   frame, position, and file (v149)
 
 Feature (Connor, 2026-12-17): a snowflake joins the player's chrome
@@ -14,11 +24,11 @@ main chat. A failed send keeps the composer open with the raw
 server error shown verbatim and the draft intact for a retry.
 Cancel or send resumes playback only if it was running at tap time.
 
-Settings gains an Ask Winter section: endpoint URL plus a token
+Settings gains an Ask agent section: endpoint URL plus a token
 stored Keystore-encrypted (token commits on Done or focus loss).
 Nothing is baked into the app; the feature is off until configured.
 
-Verified end to end: the winter-send e2e scenario drives the toolbar
+Verified end to end: the agent-send e2e scenario drives the toolbar
 and composer on the fold AVD (folded and unfolded screenshots),
 asserts the full multipart at a local receiver, and exercises the
 raw-error display on a 401; a live leg sends a marked test message

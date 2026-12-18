@@ -19,17 +19,17 @@ import org.robolectric.annotation.Config
 import java.io.File
 
 /**
- * WinterSend: the multipart body carries every contract field (the
+ * AgentSend: the multipart body carries every contract field (the
  * movie source marker, video context, position, and the frame image);
  * the HTTP result keeps the RAW error text (never sanitized); frame
  * scaling never upscales; the compression loop stops at the cap.
  */
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [35])
-class WinterSendTest {
+class AgentSendTest {
 
     private fun payload(image: File? = null, message: String = "Transcribe the code") =
-        WinterSendPayload(
+        AgentSendPayload(
             sendId = "11111111-2222-3333-4444-555555555555",
             message = message,
             videoPath = "/storage/emulated/0/Movies/course.mp4",
@@ -47,7 +47,7 @@ class WinterSendTest {
         img.renameTo(named)
         named.writeBytes(ByteArray(10))
         named.deleteOnExit()
-        val body = winterRequestBody(payload(named))
+        val body = agentRequestBody(payload(named))
         val buf = okio.Buffer()
         body.writeTo(buf)
         val text = buf.readUtf8()
@@ -66,14 +66,14 @@ class WinterSendTest {
 
     @Test
     fun bodyWithoutImageOmitsImagePart() {
-        val body = winterRequestBody(payload(null))
+        val body = agentRequestBody(payload(null))
         val buf = okio.Buffer()
         body.writeTo(buf)
         val text = buf.readUtf8()
         assertFalse(text.contains("name=\"image\""))
     }
 
-    // --- sendToWinter ---------------------------------------------------------
+    // --- sendToAgent ---------------------------------------------------------
 
     @Test
     fun successOn2xx() {
@@ -82,12 +82,12 @@ class WinterSendTest {
         server.start()
         try {
             val result = runBlockingTest {
-                sendToWinter(
+                sendToAgent(
                     server.url("/notes/send").toString(), "tok", payload(),
                     client = OkHttpClient(),
                 )
             }
-            assertEquals(WinterSendResult.Success, result)
+            assertEquals(AgentSendResult.Success, result)
             val sent = server.takeRequest()
             assertEquals("tok", sent.getHeader("x-agent-token"))
             assertTrue(sent.getHeader("Content-Type")!!.startsWith("multipart/form-data"))
@@ -106,13 +106,13 @@ class WinterSendTest {
         server.start()
         try {
             val result = runBlockingTest {
-                sendToWinter(
+                sendToAgent(
                     server.url("/notes/send").toString(), "wrong", payload(),
                     client = OkHttpClient(),
                 )
             }
-            assertTrue(result is WinterSendResult.Failure)
-            result as WinterSendResult.Failure
+            assertTrue(result is AgentSendResult.Failure)
+            result as AgentSendResult.Failure
             assertEquals(401, result.httpCode)
             assertTrue(result.rawError.contains("Invalid notes token"))
         } finally {
@@ -124,10 +124,10 @@ class WinterSendTest {
     fun networkFailureCarriesExceptionText() {
         // Port 1: nothing listens there; the call fails synchronously.
         val result = runBlockingTest {
-            sendToWinter("http://127.0.0.1:1/notes/send", "tok", payload(), client = OkHttpClient())
+            sendToAgent("http://127.0.0.1:1/notes/send", "tok", payload(), client = OkHttpClient())
         }
-        assertTrue(result is WinterSendResult.Failure)
-        result as WinterSendResult.Failure
+        assertTrue(result is AgentSendResult.Failure)
+        result as AgentSendResult.Failure
         assertNull(result.httpCode)
         assertTrue(result.rawError.isNotBlank())
     }
@@ -135,10 +135,10 @@ class WinterSendTest {
     @Test
     fun unconfiguredEndpointFailsWithGuidance() {
         val result = runBlockingTest {
-            sendToWinter("", "", payload(), client = OkHttpClient())
+            sendToAgent("", "", payload(), client = OkHttpClient())
         }
-        assertTrue(result is WinterSendResult.Failure)
-        assertTrue((result as WinterSendResult.Failure).rawError.contains("not configured"))
+        assertTrue(result is AgentSendResult.Failure)
+        assertTrue((result as AgentSendResult.Failure).rawError.contains("not configured"))
     }
 
     // --- frame scaling / compression ------------------------------------------
@@ -174,9 +174,9 @@ class WinterSendTest {
         val result = compressUnderCap(bmp, out)
         assertNotNull(result)
         assertTrue(out.length() > 0)
-        assertTrue(out.length() <= WinterSendDefaults.MAX_IMAGE_BYTES)
+        assertTrue(out.length() <= AgentSendDefaults.MAX_IMAGE_BYTES)
     }
 
-    private fun runBlockingTest(block: suspend () -> WinterSendResult): WinterSendResult =
+    private fun runBlockingTest(block: suspend () -> AgentSendResult): AgentSendResult =
         kotlinx.coroutines.runBlocking { block() }
 }

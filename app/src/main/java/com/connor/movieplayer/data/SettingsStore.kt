@@ -150,35 +150,35 @@ class SettingsStore(
         syncPasswordState.value = password
     }
 
-    // --- Ask Winter (snowflake: message Winter from the player) ---
+    // --- Ask agent (snowflake: message your agent from the player) ---
 
     // Once-only setup, same shape as the sync section: endpoint URL
     // typed in plain, token stored Keystore-encrypted. Both empty =
     // the composer's Send explains what is missing (nothing is baked
     // into the app).
-    val winterUrlState = mutableStateOf(prefs.getString(KEY_WINTER_URL, null) ?: "")
-    val winterTokenState = mutableStateOf(loadWinterToken())
+    val agentUrlState = mutableStateOf(prefs.getString(KEY_AGENT_URL, null) ?: "")
+    val agentTokenState = mutableStateOf(loadAgentToken())
 
-    val winterUrl: String get() = winterUrlState.value
-    val winterToken: String get() = winterTokenState.value
+    val agentUrl: String get() = agentUrlState.value
+    val agentToken: String get() = agentTokenState.value
 
-    private fun loadWinterToken(): String {
-        val stored = prefs.getString(KEY_WINTER_TOKEN_ENC, null) ?: return ""
+    private fun loadAgentToken(): String {
+        val stored = prefs.getString(KEY_AGENT_TOKEN_ENC, null) ?: return ""
         return runCatching { cipher.decrypt(stored) }.getOrDefault("")
     }
 
-    fun setWinterUrl(url: String) {
-        prefs.edit { putString(KEY_WINTER_URL, url.trim()) }
-        winterUrlState.value = url.trim()
+    fun setAgentUrl(url: String) {
+        prefs.edit { putString(KEY_AGENT_URL, url.trim()) }
+        agentUrlState.value = url.trim()
     }
 
-    fun setWinterToken(token: String) {
+    fun setAgentToken(token: String) {
         if (token.isEmpty()) {
-            prefs.edit { remove(KEY_WINTER_TOKEN_ENC) }
+            prefs.edit { remove(KEY_AGENT_TOKEN_ENC) }
         } else {
-            prefs.edit { putString(KEY_WINTER_TOKEN_ENC, cipher.encrypt(token)) }
+            prefs.edit { putString(KEY_AGENT_TOKEN_ENC, cipher.encrypt(token)) }
         }
-        winterTokenState.value = token
+        agentTokenState.value = token
     }
 
     // --- Diagnostics logging (local-only telemetry) ---
@@ -253,8 +253,11 @@ class SettingsStore(
         private const val KEY_API_BASE = "api_base"
         private const val KEY_SYNC_USER = "sync_user"
         private const val KEY_SYNC_PASSWORD_ENC = "sync_password_enc"
-        private const val KEY_WINTER_URL = "winter_url"
-        private const val KEY_WINTER_TOKEN_ENC = "winter_token_enc"
+        // Stored key names predate the generic agent naming; renaming
+        // the values would orphan the configured endpoint and token
+        // on upgrade, so the values stay as they are.
+        private const val KEY_AGENT_URL = "winter_url"
+        private const val KEY_AGENT_TOKEN_ENC = "winter_token_enc"
         private const val KEY_CLIPS_TREE = "clips_tree"
         private const val KEY_LOGGING_ENABLED = "logging_enabled"
         private const val KEY_SKIP_SILENCE = "skipSilence"

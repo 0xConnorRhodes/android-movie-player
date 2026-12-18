@@ -153,7 +153,7 @@ import com.connor.movieplayer.PlayerConfig
 import com.connor.movieplayer.PlayerGesture
 import com.connor.movieplayer.R
 import com.connor.movieplayer.data.MediaSupport
-import com.connor.movieplayer.data.captureWinterFrame
+import com.connor.movieplayer.data.captureAgentFrame
 import com.connor.movieplayer.player.seekInCurrentItem
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.Dispatchers
@@ -250,18 +250,18 @@ fun PlayerScreen(
     var showTrim by remember { mutableStateOf(false) }
     BackHandler(enabled = showTrim) { showTrim = false }
 
-    // Ask Winter (snowflake): the captured frame + context of one
+    // Ask agent (snowflake): the captured frame + context of one
     // composer session. wasPlaying resumes on dismiss: the tap pauses
     // playback to freeze the frame the message is about, and a
     // cancel/send should put the video back the way it was.
-    var winterFrame by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
-    var winterPath by remember { mutableStateOf("") }
-    var winterTitle by remember { mutableStateOf("") }
-    var winterPositionMs by remember { mutableLongStateOf(0L) }
-    var winterWasPlaying by remember { mutableStateOf(false) }
-    var showWinter by remember { mutableStateOf(false) }
-    var winterCapturing by remember { mutableStateOf(false) }
-    BackHandler(enabled = showWinter) { showWinter = false }
+    var agentFrame by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
+    var agentPath by remember { mutableStateOf("") }
+    var agentTitle by remember { mutableStateOf("") }
+    var agentPositionMs by remember { mutableLongStateOf(0L) }
+    var agentWasPlaying by remember { mutableStateOf(false) }
+    var showAgent by remember { mutableStateOf(false) }
+    var agentCapturing by remember { mutableStateOf(false) }
+    BackHandler(enabled = showAgent) { showAgent = false }
 
     var locked by remember { mutableStateOf(false) }
     val holdProgress = remember { Animatable(0f) }
@@ -2769,7 +2769,7 @@ fun PlayerScreen(
                                 )
                             }
                         }
-                        // Ask Winter: pause to freeze the frame, capture it
+                        // Ask agent: pause to freeze the frame, capture it
                         // at the current position, open the composer. While
                         // capturing the icon swaps to a spinner (a fraction
                         // of a second on a short video; up to a couple of
@@ -2778,34 +2778,34 @@ fun PlayerScreen(
                         if (uri != null) {
                             IconButton(onClick = {
                                 controlsActivity++
-                                telemetry.event("toolbar_click", mapOf("control" to "winter"))
+                                telemetry.event("toolbar_click", mapOf("control" to "agent"))
                                 val ctrl = c ?: return@IconButton
-                                if (winterCapturing) return@IconButton
-                                winterCapturing = true
-                                winterWasPlaying = isPlaying
+                                if (agentCapturing) return@IconButton
+                                agentCapturing = true
+                                agentWasPlaying = isPlaying
                                 val pos = ctrl.currentPosition
-                                winterPositionMs = pos
-                                winterPath = uri
-                                winterTitle = displayTitle
+                                agentPositionMs = pos
+                                agentPath = uri
+                                agentTitle = displayTitle
                                 ctrl.pause()
                                 scope.launch {
-                                    val frame = captureWinterFrame(context, uri, pos)
-                                    winterFrame = frame?.let {
+                                    val frame = captureAgentFrame(context, uri, pos)
+                                    agentFrame = frame?.let {
                                         android.graphics.BitmapFactory.decodeFile(it.absolutePath)
                                     }
-                                    winterCapturing = false
-                                    if (winterFrame == null) {
+                                    agentCapturing = false
+                                    if (agentFrame == null) {
                                         Toast.makeText(
                                             context,
                                             "Could not capture the video frame",
                                             Toast.LENGTH_LONG
                                         ).show()
                                     } else {
-                                        showWinter = true
+                                        showAgent = true
                                     }
                                 }
                             }) {
-                                if (winterCapturing) {
+                                if (agentCapturing) {
                                     CircularProgressIndicator(
                                         color = Color.White,
                                         strokeWidth = 2.dp,
@@ -2816,7 +2816,7 @@ fun PlayerScreen(
                                         painter = androidx.compose.ui.res.painterResource(
                                             com.connor.movieplayer.R.drawable.ic_snowflake
                                         ),
-                                        contentDescription = "Ask Winter",
+                                        contentDescription = "Ask agent",
                                         tint = Color.White
                                     )
                                 }
@@ -2970,25 +2970,25 @@ fun PlayerScreen(
             )
         }
 
-        // Ask Winter composer: a fixed panel over the paused video.
+        // Ask agent composer: a fixed panel over the paused video.
         // Dismissing resumes only if playback was running at tap time.
-        if (showWinter) {
+        if (showAgent) {
             val app = App.get()
-            WinterComposer(
-                frameBitmap = winterFrame,
-                fileName = winterTitle,
-                videoPath = winterPath,
-                videoTitle = winterTitle,
-                positionMs = winterPositionMs,
+            AgentComposer(
+                frameBitmap = agentFrame,
+                fileName = agentTitle,
+                videoPath = agentPath,
+                videoTitle = agentTitle,
+                positionMs = agentPositionMs,
                 onDismiss = {
-                    showWinter = false
-                    winterFrame = null
-                    if (winterWasPlaying) c?.play()
+                    showAgent = false
+                    agentFrame = null
+                    if (agentWasPlaying) c?.play()
                 },
                 send = { payload ->
-                    com.connor.movieplayer.data.sendToWinter(
-                        app.settings.winterUrl,
-                        app.settings.winterToken,
+                    com.connor.movieplayer.data.sendToAgent(
+                        app.settings.agentUrl,
+                        app.settings.agentToken,
                         payload,
                     )
                 },

@@ -157,7 +157,7 @@ fun SettingsScreen(onBack: () -> Unit, onOpenGestures: () -> Unit) {
             HorizontalDivider()
             Spacer(Modifier.height(24.dp))
 
-            WinterSection(settings)
+            AgentSection(settings)
 
             Spacer(Modifier.height(24.dp))
             HorizontalDivider()
@@ -467,24 +467,24 @@ private fun PlaybackSyncSection(settings: SettingsStore) {
 }
 
 /**
- * Ask Winter: the snowflake on the player toolbar sends Winter a
+ * Ask agent: the snowflake on the player toolbar sends your agent a
  * message about the video you are watching — file, position, and the
  * current frame as an image — to the endpoint and token entered
  * here. Same endpoint and token the Notes app's Send to Agent uses;
  * nothing is baked into the app.
  */
 @Composable
-private fun WinterSection(settings: SettingsStore) {
-    var url by settings.winterUrlState
-    var token by settings.winterTokenState
+private fun AgentSection(settings: SettingsStore) {
+    var url by settings.agentUrlState
+    var token by settings.agentTokenState
     var tokenField by remember(token.isNotEmpty()) { mutableStateOf("") }
     var tokenFocused by remember { mutableStateOf(false) }
     val configured = url.isNotBlank() && token.isNotEmpty()
 
-    Text("Ask Winter", style = MaterialTheme.typography.titleMedium)
+    Text("Ask agent", style = MaterialTheme.typography.titleMedium)
     Spacer(Modifier.height(4.dp))
     Text(
-        "The snowflake on the player toolbar sends Winter a message " +
+        "The snowflake on the player toolbar sends your agent a message " +
             "about the video you are watching: the file, your position, " +
             "and the current frame as an image. Off until an endpoint " +
             "URL and token are set here.",
@@ -495,7 +495,7 @@ private fun WinterSection(settings: SettingsStore) {
 
     OutlinedTextField(
         value = url,
-        onValueChange = { settings.setWinterUrl(it) },
+        onValueChange = { settings.setAgentUrl(it) },
         label = { Text("Agent endpoint URL") },
         singleLine = true,
         modifier = Modifier.fillMaxWidth()
@@ -512,7 +512,7 @@ private fun WinterSection(settings: SettingsStore) {
         keyboardActions = KeyboardActions(onDone = {
             val v = tokenField
             if (v.isNotEmpty()) {
-                settings.setWinterToken(v)
+                settings.setAgentToken(v)
                 tokenField = ""
             }
         }),
@@ -520,14 +520,14 @@ private fun WinterSection(settings: SettingsStore) {
             .fillMaxWidth()
             .onFocusChanged {
                 if (tokenFocused && !it.isFocused && tokenField.isNotEmpty()) {
-                    settings.setWinterToken(tokenField)
+                    settings.setAgentToken(tokenField)
                     tokenField = ""
                 }
                 tokenFocused = it.isFocused
             },
         supportingText = {
             Text(
-                if (configured) "Ask Winter is configured. Changes apply on the next send."
+                if (configured) "Ask agent is configured. Changes apply on the next send."
                 else "Both fields are needed; the token is stored encrypted on this device.",
                 style = MaterialTheme.typography.bodySmall
             )

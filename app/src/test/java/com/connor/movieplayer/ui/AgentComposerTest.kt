@@ -11,8 +11,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.connor.movieplayer.data.WinterSendPayload
-import com.connor.movieplayer.data.WinterSendResult
+import com.connor.movieplayer.data.AgentSendPayload
+import com.connor.movieplayer.data.AgentSendResult
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -21,7 +21,7 @@ import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 
 /**
- * The Winter composer (rung 1): renders the video context (file name,
+ * The Agent composer (rung 1): renders the video context (file name,
  * position) beside the frame, requires a message before Send, and on
  * a failed send shows the RAW error and keeps the draft for a retry.
  * A successful send dismisses the panel.
@@ -30,21 +30,21 @@ import org.robolectric.annotation.Config
 // is injected; nothing from the app graph is touched).
 @RunWith(AndroidJUnit4::class)
 @Config(application = Application::class, sdk = [35])
-class WinterComposerTest {
+class AgentComposerTest {
 
     @get:Rule
     val rule = createComposeRule()
 
-    private val sent = mutableListOf<WinterSendPayload>()
+    private val sent = mutableListOf<AgentSendPayload>()
 
     private fun setContent(
-        result: WinterSendResult,
+        result: AgentSendResult,
         bitmap: Bitmap? = Bitmap.createBitmap(64, 36, Bitmap.Config.ARGB_8888),
     ) {
         val open = androidx.compose.runtime.mutableStateOf(true)
         rule.setContent {
             if (open.value) {
-                WinterComposer(
+                AgentComposer(
                     frameBitmap = bitmap,
                     fileName = "course-lesson-3.mp4",
                     videoPath = "/storage/emulated/0/Movies/course-lesson-3.mp4",
@@ -62,23 +62,23 @@ class WinterComposerTest {
 
     @Test
     fun rendersContextAndRequiresMessage() {
-        setContent(WinterSendResult.Success)
+        setContent(AgentSendResult.Success)
         rule.onNodeWithText("course-lesson-3.mp4").assertIsDisplayed()
         rule.onNodeWithText("Position: 1:15").assertIsDisplayed()
         rule.onNodeWithText("Send").assertIsNotEnabled()
-        rule.onNodeWithTag("winter_message_field").performTextInput("Transcribe the code")
+        rule.onNodeWithTag("agent_message_field").performTextInput("Transcribe the code")
         rule.onNodeWithText("Send").assertIsEnabled()
     }
 
     @Test
     fun failedSendShowsRawErrorAndKeepsDraft() {
         setContent(
-            WinterSendResult.Failure(401, "{\"detail\":\"Invalid notes token\"}")
+            AgentSendResult.Failure(401, "{\"detail\":\"Invalid notes token\"}")
         )
-        rule.onNodeWithTag("winter_message_field").performTextInput("Transcribe the code")
-        rule.onNodeWithTag("winter_send_button").performClick()
+        rule.onNodeWithTag("agent_message_field").performTextInput("Transcribe the code")
+        rule.onNodeWithTag("agent_send_button").performClick()
         // The RAW server body is on screen, nothing sanitized.
-        rule.onNodeWithTag("winter_error")
+        rule.onNodeWithTag("agent_error")
             .assertIsDisplayed()
         rule.onNodeWithText("Invalid notes token", substring = true).assertIsDisplayed()
         rule.onNodeWithText("Transcribe the code").assertIsDisplayed()
@@ -87,20 +87,20 @@ class WinterComposerTest {
 
     @Test
     fun successfulSendDismisses() {
-        setContent(WinterSendResult.Success)
-        rule.onNodeWithTag("winter_message_field").performTextInput("hello")
-        rule.onNodeWithTag("winter_send_button").performClick()
+        setContent(AgentSendResult.Success)
+        rule.onNodeWithTag("agent_message_field").performTextInput("hello")
+        rule.onNodeWithTag("agent_send_button").performClick()
         rule.waitUntil(5_000) { sent.isNotEmpty() }
-        rule.onNodeWithTag("winter_composer").assertDoesNotExist()
+        rule.onNodeWithTag("agent_composer").assertDoesNotExist()
         assertEquals(75_400L, sent.single().positionMs)
         assertTrue(sent.single().videoPath.endsWith("course-lesson-3.mp4"))
     }
 
     @Test
     fun payloadCarriesFileAndTitle() {
-        setContent(WinterSendResult.Success)
-        rule.onNodeWithTag("winter_message_field").performTextInput("hello")
-        rule.onNodeWithTag("winter_send_button").performClick()
+        setContent(AgentSendResult.Success)
+        rule.onNodeWithTag("agent_message_field").performTextInput("hello")
+        rule.onNodeWithTag("agent_send_button").performClick()
         rule.waitUntil(5_000) { sent.isNotEmpty() }
         val p = sent.single()
         assertEquals("course-lesson-3.mp4", p.videoTitle)

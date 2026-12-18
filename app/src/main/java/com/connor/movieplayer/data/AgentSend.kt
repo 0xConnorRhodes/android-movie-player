@@ -16,7 +16,7 @@ import java.io.File
 import java.util.UUID
 
 /**
- * "Ask Winter": capture the current video frame and send it to the
+ * "Ask agent": capture the current video frame and send it to the
  * assistant with the playback context, through the same notes/send
  * endpoint the Notes app's Send to Agent uses (source=movie_player).
  *
@@ -26,7 +26,7 @@ import java.util.UUID
  */
 
 /** Everything one send carries, captured at tap time. */
-data class WinterSendPayload(
+data class AgentSendPayload(
     val sendId: String,
     val message: String,
     val videoPath: String,
@@ -37,12 +37,12 @@ data class WinterSendPayload(
 
 /** One send attempt's outcome: 2xx done; anything else keeps the
  *  composer open with the raw error text shown. */
-sealed class WinterSendResult {
-    data object Success : WinterSendResult()
-    data class Failure(val httpCode: Int?, val rawError: String) : WinterSendResult()
+sealed class AgentSendResult {
+    data object Success : AgentSendResult()
+    data class Failure(val httpCode: Int?, val rawError: String) : AgentSendResult()
 }
 
-object WinterSendDefaults {
+object AgentSendDefaults {
     /** musegadget's --image cap; the endpoint enforces the same. */
     const val MAX_IMAGE_BYTES = 2 * 1024 * 1024
 
@@ -55,7 +55,7 @@ object WinterSendDefaults {
 
 /** Multipart body exactly as the endpoint's contract reads it. The
  *  notes fields ride along empty (source selects the movie path). */
-internal fun winterRequestBody(payload: WinterSendPayload): MultipartBody {
+internal fun agentRequestBody(payload: AgentSendPayload): MultipartBody {
     val body = MultipartBody.Builder().setType(MultipartBody.FORM)
         .addFormDataPart("send_id", payload.sendId)
         .addFormDataPart("message", payload.message)
@@ -73,54 +73,54 @@ internal fun winterRequestBody(payload: WinterSendPayload): MultipartBody {
 }
 
 /**
- * One POST to the configured endpoint. Returns [WinterSendResult.Failure]
+ * One POST to the configured endpoint. Returns [AgentSendResult.Failure]
  * with the RAW response body (or the exception text) on any failure —
  * the composer shows it verbatim, never a sanitized message.
  */
-suspend fun sendToWinter(
+suspend fun sendToAgent(
     endpoint: String,
     token: String,
-    payload: WinterSendPayload,
+    payload: AgentSendPayload,
     client: OkHttpClient = OkHttpClient(),
-): WinterSendResult = withContext(Dispatchers.IO) {
+): AgentSendResult = withContext(Dispatchers.IO) {
     if (endpoint.isBlank() || token.isBlank()) {
-        return@withContext WinterSendResult.Failure(
-            null, "Ask Winter is not configured: set the endpoint URL and token in Settings."
+        return@withContext AgentSendResult.Failure(
+            null, "Ask agent is not configured: set the endpoint URL and token in Settings."
         )
     }
     try {
         val request = Request.Builder()
             .url(endpoint)
             .header("x-agent-token", token)
-            .post(winterRequestBody(payload))
+            .post(agentRequestBody(payload))
             .build()
         client.newCall(request).execute().use { resp ->
-            if (resp.isSuccessful) WinterSendResult.Success
-            else WinterSendResult.Failure(resp.code, resp.body?.string()?.ifBlank { "HTTP ${resp.code}" }
+            if (resp.isSuccessful) AgentSendResult.Success
+            else AgentSendResult.Failure(resp.code, resp.body?.string()?.ifBlank { "HTTP ${resp.code}" }
                 ?: "HTTP ${resp.code}")
         }
     } catch (e: Exception) {
-        WinterSendResult.Failure(null, "${e.javaClass.simpleName}: ${e.message}")
+        AgentSendResult.Failure(null, "${e.javaClass.simpleName}: ${e.message}")
     }
 }
 
 /** The frame file lives in cacheDir for the life of one composer
  *  session; a new capture overwrites it. */
-fun winterFrameFile(context: Context): File =
-    File(context.cacheDir, "winter_frame.jpg")
+fun agentFrameFile(context: Context): File =
+    File(context.cacheDir, "agent_frame.jpg")
 
 /**
  * The video frame at [positionMs], exact (OPTION_CLOSEST — the frame
  * Connor is looking at, not the nearest keyframe), scaled to at most
- * [WinterSendDefaults.MAX_FRAME_EDGE] on the long edge and compressed
- * JPEG under [WinterSendDefaults.MAX_IMAGE_BYTES]. Returns null when
+ * [AgentSendDefaults.MAX_FRAME_EDGE] on the long edge and compressed
+ * JPEG under [AgentSendDefaults.MAX_IMAGE_BYTES]. Returns null when
  * no frame can be read (the caller surfaces that in the UI).
  */
-suspend fun captureWinterFrame(
+suspend fun captureAgentFrame(
     context: Context,
     videoUri: String,
     positionMs: Long,
-    outFile: File = winterFrameFile(context),
+    outFile: File = agentFrameFile(context),
 ): File? = withContext(Dispatchers.IO) {
     runCatching {
         val retriever = MediaMetadataRetriever()
@@ -133,7 +133,7 @@ suspend fun captureWinterFrame(
             val frame = retriever.getFrameAtTime(
                 positionMs * 1000, MediaMetadataRetriever.OPTION_CLOSEST
             ) ?: return@runCatching null
-            val scaled = scaleBitmap(frame, WinterSendDefaults.MAX_FRAME_EDGE)
+            val scaled = scaleBitmap(frame, AgentSendDefaults.MAX_FRAME_EDGE)
             compressUnderCap(scaled, outFile) ?: return@runCatching null
             outFile
         } finally {
@@ -157,11 +157,11 @@ internal fun scaleBitmap(src: Bitmap, maxEdge: Int): Bitmap {
 internal fun compressUnderCap(src: Bitmap, outFile: File): File? {
     var bmp = src
     for (round in 0 until 3) {
-        for (quality in WinterSendDefaults.JPEG_QUALITY_STEPS) {
+        for (quality in AgentSendDefaults.JPEG_QUALITY_STEPS) {
             outFile.outputStream().use { out ->
                 bmp.compress(Bitmap.CompressFormat.JPEG, quality, out)
             }
-            if (outFile.length() <= WinterSendDefaults.MAX_IMAGE_BYTES) return outFile
+            if (outFile.length() <= AgentSendDefaults.MAX_IMAGE_BYTES) return outFile
         }
         if (maxOf(bmp.width, bmp.height) <= 480) break
         bmp = scaleBitmap(bmp, maxOf(bmp.width, bmp.height) / 2)
@@ -170,4 +170,4 @@ internal fun compressUnderCap(src: Bitmap, outFile: File): File? {
 }
 
 /** A fresh send id, minted once per send (the endpoint dedupes on it). */
-fun newWinterSendId(): String = UUID.randomUUID().toString()
+fun newAgentSendId(): String = UUID.randomUUID().toString()

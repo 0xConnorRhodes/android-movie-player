@@ -37,13 +37,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import com.connor.movieplayer.data.WinterSendPayload
-import com.connor.movieplayer.data.WinterSendResult
-import com.connor.movieplayer.data.newWinterSendId
+import com.connor.movieplayer.data.AgentSendPayload
+import com.connor.movieplayer.data.AgentSendResult
+import com.connor.movieplayer.data.newAgentSendId
 import kotlinx.coroutines.launch
 
 /**
- * The Ask Winter composer: one fixed panel over the player, the
+ * The Ask agent composer: one fixed panel over the player, the
  * captured frame at the left, the video file and position beside it,
  * the message field below, and Cancel / Send. Sized to its content,
  * never scrollable. A failed send keeps the composer open with the
@@ -51,18 +51,18 @@ import kotlinx.coroutines.launch
  * intact, so Send can be retried as-is.
  *
  * [send] performs the actual POST (the player screen wires it to
- * [com.connor.movieplayer.data.sendToWinter] with the configured
+ * [com.connor.movieplayer.data.sendToAgent] with the configured
  * endpoint and token; tests pass a fake).
  */
 @Composable
-fun WinterComposer(
+fun AgentComposer(
     frameBitmap: android.graphics.Bitmap?,
     fileName: String,
     videoPath: String,
     videoTitle: String,
     positionMs: Long,
     onDismiss: () -> Unit,
-    send: suspend (WinterSendPayload) -> WinterSendResult,
+    send: suspend (AgentSendPayload) -> AgentSendResult,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -81,7 +81,7 @@ fun WinterComposer(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(16.dp)
-                .testTag("winter_composer"),
+                .testTag("agent_composer"),
         ) {
             Column(Modifier.padding(16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -127,10 +127,10 @@ fun WinterComposer(
                 OutlinedTextField(
                     value = draft,
                     onValueChange = { draft = it },
-                    label = { Text("Message to Winter") },
+                    label = { Text("Message your agent") },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .testTag("winter_message_field"),
+                        .testTag("agent_message_field"),
                 )
                 error?.let { e ->
                     Spacer(Modifier.height(6.dp))
@@ -140,7 +140,7 @@ fun WinterComposer(
                         style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .testTag("winter_error"),
+                            .testTag("agent_error"),
                     )
                 }
                 Spacer(Modifier.height(8.dp))
@@ -157,13 +157,13 @@ fun WinterComposer(
                     Button(
                         enabled = !sending && draft.isNotBlank(),
                         onClick = {
-                            val payload = WinterSendPayload(
-                                sendId = newWinterSendId(),
+                            val payload = AgentSendPayload(
+                                sendId = newAgentSendId(),
                                 message = draft.trim(),
                                 videoPath = videoPath,
                                 videoTitle = videoTitle,
                                 positionMs = positionMs,
-                                imageFile = com.connor.movieplayer.data.winterFrameFile(context)
+                                imageFile = com.connor.movieplayer.data.agentFrameFile(context)
                                     .takeIf { it.isFile && it.length() > 0 },
                             )
                             sending = true
@@ -172,12 +172,12 @@ fun WinterComposer(
                                 val result = send(payload)
                                 sending = false
                                 when (result) {
-                                    is WinterSendResult.Success -> onDismiss()
-                                    is WinterSendResult.Failure -> error = result.rawError
+                                    is AgentSendResult.Success -> onDismiss()
+                                    is AgentSendResult.Failure -> error = result.rawError
                                 }
                             }
                         },
-                        modifier = Modifier.testTag("winter_send_button"),
+                        modifier = Modifier.testTag("agent_send_button"),
                     ) { Text(if (sending) "Sending…" else "Send") }
                 }
             }

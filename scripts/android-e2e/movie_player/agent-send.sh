@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# movie_player winter-send — the Ask Winter snowflake on the player
+# movie_player agent-send — the Ask agent snowflake on the player
 # toolbar: pause + frame capture, the composer (frame, file name,
 # position, message field), a successful send whose multipart payload
 # the local receiver sees in full (movie_player source, video_path,
@@ -10,12 +10,12 @@
 # Delivery target: a throwaway HTTP receiver on the host (port 15986,
 # reached through adb reverse like the notes app's send-to-agent
 # scenario). The LIVE endpoint is verified separately (a real POST
-# against the configured agent endpoint); set WINTER_LIVE_URL +
-# WINTER_LIVE_TOKEN in the environment to also send one clearly-marked
+# against the configured agent endpoint); set AGENT_LIVE_URL +
+# AGENT_LIVE_TOKEN in the environment to also send one clearly-marked
 # test message through the real endpoint from the app itself.
 #
-#   scripts/bin/android-e2e movie_player winter-send
-#   scripts/bin/android-e2e movie_player winter-send \
+#   scripts/bin/android-e2e movie_player agent-send
+#   scripts/bin/android-e2e movie_player agent-send \
 #       --avd forge-test-movie_player-fold     # for the posture legs
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 
@@ -27,15 +27,15 @@ note() { echo "scenario: $*" >&2; }
 adb_e shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS >/dev/null 2>&1 || true
 
 # --- local receiver ----------------------------------------------------------
-WINTER_PORT=15986
-WINTER_HITS="$E2E_OUT/winter-receiver-requests.txt"
-WINTER_MODE="$E2E_OUT/winter-receiver-mode"   # ok | deny
-echo ok > "$WINTER_MODE"
-: > "$WINTER_HITS"
+AGENT_PORT=15986
+AGENT_HITS="$E2E_OUT/agent-receiver-requests.txt"
+AGENT_MODE="$E2E_OUT/agent-receiver-mode"   # ok | deny
+echo ok > "$AGENT_MODE"
+: > "$AGENT_HITS"
 
 receiver_up() {
-    adb_e reverse "tcp:$WINTER_PORT" "tcp:$WINTER_PORT" >/dev/null
-    python3 - "$WINTER_PORT" "$WINTER_HITS" "$WINTER_MODE" <<'PY' &
+    adb_e reverse "tcp:$AGENT_PORT" "tcp:$AGENT_PORT" >/dev/null
+    python3 - "$AGENT_PORT" "$AGENT_HITS" "$AGENT_MODE" <<'PY' &
 import sys
 from http.server import BaseHTTPRequestHandler, HTTPServer
 port, log, mode_path = int(sys.argv[1]), sys.argv[2], sys.argv[3]
@@ -69,13 +69,13 @@ PY
 }
 
 receiver_down() {
-    adb_e reverse --remove "tcp:$WINTER_PORT" >/dev/null 2>&1 || true
+    adb_e reverse --remove "tcp:$AGENT_PORT" >/dev/null 2>&1 || true
     [ -n "${RECEIVER_PID:-}" ] && kill "$RECEIVER_PID" 2>/dev/null || true
 }
 trap receiver_down EXIT
 receiver_up
 
-WINTER_DEVICE_URL="http://127.0.0.1:$WINTER_PORT/notes/send"
+AGENT_DEVICE_URL="http://127.0.0.1:$AGENT_PORT/notes/send"
 
 fail() { echo "e2e: $1" >&2; exit 1; }
 
@@ -193,7 +193,7 @@ type_token() { # VALUE
         sleep 1
         adb_e shell input keyevent 66   # ENTER = Done: commits the token
         sleep 1.5
-        if adb_e shell "run-as $PKG cat shared_prefs/settings.xml" 2>/dev/null | grep -q "winter_token_enc"; then
+        if adb_e shell "run-as $PKG cat shared_prefs/settings.xml" 2>/dev/null | grep -q "agent_token_enc"; then
             return 0
         fi
         # Debug evidence before the retry / give-up: what the screen and
@@ -208,8 +208,8 @@ type_token() { # VALUE
 }
 
 # --- seed the video ----------------------------------------------------------
-VID=/sdcard/sync/vids/e2e-winter.mp4
-ASSET="$(dirname "${BASH_SOURCE[0]}")/assets/e2e-winter.mp4"
+VID=/sdcard/sync/vids/e2e-agent.mp4
+ASSET="$(dirname "${BASH_SOURCE[0]}")/assets/e2e-agent.mp4"
 adb_e shell mkdir -p /sdcard/sync/vids
 if [ ! -f "$ASSET" ]; then
     note "generating $ASSET (ffmpeg)"
@@ -222,7 +222,7 @@ if ! adb_e shell "ls $VID" >/dev/null 2>&1; then
     adb_e push "$ASSET" "$VID" >/dev/null
 fi
 
-# --- configure the winter settings once (fresh prefs every run) ---------------
+# --- configure the agent settings once (fresh prefs every run) ---------------
 adb_e shell am force-stop "$PKG"
 adb_e shell "run-as $PKG rm shared_prefs/settings.xml" >/dev/null 2>&1 || true
 e2e_launch "$PKG"
@@ -231,10 +231,10 @@ dismiss_notif_dialog
 e2e_wait_text "Folders" 20
 tap_exact "Settings"
 e2e_wait_text "Playback sync" 20
-ensure_row "Ask Winter" || fail "Ask Winter section never on screen"
-type_into "Agent endpoint URL" "$WINTER_DEVICE_URL"
+ensure_row "Ask agent" || fail "Ask agent section never on screen"
+type_into "Agent endpoint URL" "$AGENT_DEVICE_URL"
 ensure_row "Agent token" || fail "token field never on screen"
-type_token "e2e-winter-token"
+type_token "e2e-agent-token"
 adb_e shell am force-stop "$PKG"
 sleep 1
 
@@ -243,37 +243,37 @@ e2e_launch "$PKG"
 e2e_wait_text "Movie Player" 30
 # Wholesale runs leave other scenarios' state behind: the app may sit
 # on the Folders ROOT (folder rows) or inside a folder (video rows).
-if ! e2e_text_on_screen "e2e-winter.mp4"; then
+if ! e2e_text_on_screen "e2e-agent.mp4"; then
     e2e_tap_text "Folders" || {
         e2e_dump > "$E2E_OUT/folders-debug.xml" 2>/dev/null || true
         e2e_screenshot "folders-debug" || true
         fail "Folders tab not tappable after launch"
     }
     sleep 2
-    if ! e2e_text_on_screen "e2e-winter.mp4"; then
+    if ! e2e_text_on_screen "e2e-agent.mp4"; then
         if e2e_text_on_screen "vids"; then
             # Folder root: enter the seeded folder first.
             tap_exact "vids"
             sleep 2
         fi
-        if ! e2e_text_on_screen "e2e-winter.mp4"; then
+        if ! e2e_text_on_screen "e2e-agent.mp4"; then
             e2e_wait_text "Add folder" 15
             tap_exact "Add folder"; sleep 2
             e2e_wait_text "USE THIS FOLDER" 20
-            if ! e2e_text_on_screen "e2e-winter.mp4"; then
+            if ! e2e_text_on_screen "e2e-agent.mp4"; then
                 sleep 2; scroll_and_tap "sync" 5; sleep 1.5; scroll_and_tap "vids" 5; sleep 1.5
-                e2e_wait_text "e2e-winter.mp4" 15
+                e2e_wait_text "e2e-agent.mp4" 15
             fi
             tap_exact "USE THIS FOLDER"
             e2e_wait_text "ALLOW" 10 || true
             tap_exact "ALLOW" 2>/dev/null || true
-            e2e_wait_text "e2e-winter.mp4" 20
+            e2e_wait_text "e2e-agent.mp4" 20
         fi
     fi
 fi
 
 open_player() {
-    tap_exact "e2e-winter.mp4" || {
+    tap_exact "e2e-agent.mp4" || {
         e2e_dump > "$E2E_OUT/open-player-debug.xml" 2>/dev/null || true
         e2e_screenshot "open-player-debug" || true
         fail "video row not tappable"
@@ -328,7 +328,7 @@ sys.exit(1)
     sleep 1
 }
 
-# Tap the snowflake (content-desc "Ask Winter"). The single-tap
+# Tap the snowflake (content-desc "Ask agent"). The single-tap
 # gesture on the video TOGGLES the OSD: a wake tap when the chrome is
 # already visible hides it. So dump first (tap only if already up),
 # and aim from the SAME dump — any re-dump between aim and tap races
@@ -338,7 +338,7 @@ tap_snowflake() {
     local i xml c
     for i in 1 2 3 4 5 6 7 8; do
         xml=$(e2e_dump) || xml=""
-        c=$(_e2e_center_from "$xml" "Ask Winter")
+        c=$(_e2e_center_from "$xml" "Ask agent")
         [ -n "$c" ] && { adb_e shell input tap $c; return 0; }
         if [ "$i" -ge 3 ]; then
             chrome_row_scroll || adb_e shell input tap 400 400
@@ -353,7 +353,7 @@ tap_snowflake() {
 # ============================================================ success leg
 open_player
 pause_video || fail "could not pause the video"
-# Tap the snowflake (content-desc "Ask Winter") with the toolbar
+# Tap the snowflake (content-desc "Ask agent") with the toolbar
 # parked on screen (paused video: no auto-hide). Aim from ONE dump —
 # any re-dump between aim and tap is the osd-fold-layout trap. On
 # phone widths the button may need the chrome row scrolled first.
@@ -361,7 +361,7 @@ tap_snowflake_wake() {
     local i xml c
     for i in 1 2 3 4 5 6 7 8; do
         xml=$(e2e_dump) || xml=""
-        c=$(_e2e_center_from "$xml" "Ask Winter")
+        c=$(_e2e_center_from "$xml" "Ask agent")
         [ -n "$c" ] && return 0
         if [ "$i" -ge 3 ]; then
             chrome_row_scroll || adb_e shell input tap 400 400
@@ -374,24 +374,24 @@ tap_snowflake_wake() {
     e2e_screenshot "snowflake-debug" || true
     return 1
 }
-tap_snowflake_wake || fail "Ask Winter button never visible on the toolbar"
-e2e_screenshot "winter-toolbar-folded"
-tap_snowflake || fail "Ask Winter button never tappable"
-e2e_wait_text "Message to Winter" 20 || {
-    adb_e logcat -d > "$E2E_OUT/winter-logcat.txt" 2>/dev/null || true
+tap_snowflake_wake || fail "Ask agent button never visible on the toolbar"
+e2e_screenshot "agent-toolbar-folded"
+tap_snowflake || fail "Ask agent button never tappable"
+e2e_wait_text "Message your agent" 20 || {
+    adb_e logcat -d > "$E2E_OUT/agent-logcat.txt" 2>/dev/null || true
     e2e_dump > "$E2E_OUT/composer-debug.xml" 2>/dev/null || true
     e2e_screenshot "composer-debug" || true
     fail "composer never opened"
 }
-e2e_wait_text "e2e-winter.mp4" 5 || fail "composer missing the file name"
-e2e_screenshot "winter-composer-folded"
+e2e_wait_text "e2e-agent.mp4" 5 || fail "composer missing the file name"
+e2e_screenshot "agent-composer-folded"
 e2e_assert_text "Position:" || fail "composer missing the position"
 
 # Type and send; the receiver answers 200, the composer must close.
 adb_e shell "input text 'E2E TEST: transcribe the code on screen'"
 sleep 1
 tap_exact "Send"
-e2e_wait_gone "Message to Winter" 15 || fail "composer stayed open after a 200 send"
+e2e_wait_gone "Message your agent" 15 || fail "composer stayed open after a 200 send"
 
 # Paused: the snowflake tap pauses playback; the player time on the
 # (still visible, paused) OSD must not advance.
@@ -399,30 +399,30 @@ STRICT=1 e2e_player_paused || fail "video did not pause after the snowflake tap"
 
 # The receiver saw the full multipart: source, path, position, image.
 sleep 1
-python3 - "$WINTER_HITS" <<'PY' || fail "receiver payload missing expected parts"
+python3 - "$AGENT_HITS" <<'PY' || fail "receiver payload missing expected parts"
 import sys
 data = open(sys.argv[1], "rb").read().decode("utf-8", "replace")
 assert 'name="source"' in data and "movie_player" in data, "source part"
-assert 'name="video_path"' in data and "e2e-winter.mp4" in data, "video_path part"
+assert 'name="video_path"' in data and "e2e-agent.mp4" in data, "video_path part"
 assert 'name="video_position_ms"' in data, "position part"
-assert 'name="image"' in data and 'filename="winter_frame.jpg"' in data, "image part"
+assert 'name="image"' in data and 'filename="agent_frame.jpg"' in data, "image part"
 assert "E2E TEST: transcribe the code on screen" in data, "message part"
 assert 'name="send_id"' in data, "send_id part"
 print("receiver payload: all expected parts present")
 PY
 
 # ============================================================ raw-error leg
-echo deny > "$WINTER_MODE"
+echo deny > "$AGENT_MODE"
 ime_close
 pause_video || fail "player not paused for the error leg"
-tap_snowflake || fail "Ask Winter not tappable for the error leg"
-e2e_wait_text "Message to Winter" 15 || fail "composer never opened (error leg)"
+tap_snowflake || fail "Ask agent not tappable for the error leg"
+e2e_wait_text "Message your agent" 15 || fail "composer never opened (error leg)"
 adb_e shell "input text 'E2E TEST: wrong token leg'"
 sleep 1
 tap_exact "Send"
 # The 401 body's raw detail is shown verbatim in the composer.
 e2e_wait_text "Invalid notes token" 15 || fail "raw error never shown"
-e2e_screenshot "winter-send-error"
+e2e_screenshot "agent-send-error"
 tap_exact "Cancel"
 
 # ============================================================ unfolded leg
@@ -432,11 +432,11 @@ if e2e_is_fold_avd; then
     # Toolbar screenshot (unfolded): paused + OSD up, shoot BEFORE the
     # composer covers it.
     pause_video 2>/dev/null || true
-    tap_snowflake_wake || fail "Ask Winter not visible unfolded"
-    e2e_screenshot "winter-toolbar-unfolded"
-    tap_snowflake || fail "Ask Winter not tappable unfolded"
-    e2e_wait_text "Message to Winter" 15 || fail "composer never opened (unfolded)"
-    e2e_screenshot "winter-composer-unfolded"
+    tap_snowflake_wake || fail "Ask agent not visible unfolded"
+    e2e_screenshot "agent-toolbar-unfolded"
+    tap_snowflake || fail "Ask agent not tappable unfolded"
+    e2e_wait_text "Message your agent" 15 || fail "composer never opened (unfolded)"
+    e2e_screenshot "agent-composer-unfolded"
     tap_exact "Cancel"
     e2e_set_posture CLOSED
 else
@@ -444,35 +444,35 @@ else
 fi
 
 # ============================================================ optional live leg
-if [ -n "${WINTER_LIVE_URL:-}" ] && [ -n "${WINTER_LIVE_TOKEN:-}" ]; then
+if [ -n "${AGENT_LIVE_URL:-}" ] && [ -n "${AGENT_LIVE_TOKEN:-}" ]; then
     note "live leg: sending one marked test message to the real endpoint"
-    echo ok > "$WINTER_MODE"
+    echo ok > "$AGENT_MODE"
     # Point the app at the real endpoint through the SAME settings flow.
     adb_e shell am force-stop "$PKG"
     e2e_launch "$PKG"
     e2e_wait_text "Movie Player" 30
     tap_exact "Settings"
     e2e_wait_text "Playback sync" 20
-    ensure_row "Ask Winter" || fail "Ask Winter section never on screen (live leg)"
-    type_into "Agent endpoint URL" "$WINTER_LIVE_URL"
+    ensure_row "Ask agent" || fail "Ask agent section never on screen (live leg)"
+    type_into "Agent endpoint URL" "$AGENT_LIVE_URL"
     ensure_row "Agent token" || fail "token field never on screen (live leg)"
-    type_token "$WINTER_LIVE_TOKEN"
+    type_token "$AGENT_LIVE_TOKEN"
     adb_e shell am force-stop "$PKG"
     sleep 1
     e2e_launch "$PKG"
     e2e_wait_text "Movie Player" 30
-    tap_exact "e2e-winter.mp4"
+    tap_exact "e2e-agent.mp4"
     sleep 4
     if e2e_text_on_screen "Got it"; then tap_exact "Got it"; sleep 1.5; fi
     pause_video 2>/dev/null || true
-    tap_snowflake || fail "Ask Winter not tappable (live leg)"
-    e2e_wait_text "Message to Winter" 15 || fail "composer never opened (live leg)"
+    tap_snowflake || fail "Ask agent not tappable (live leg)"
+    e2e_wait_text "Message your agent" 15 || fail "composer never opened (live leg)"
     adb_e shell "input text 'TEST - ignore: Movie Player app live endpoint check, snowflake E2E'"
     sleep 1
     tap_exact "Send"
-    e2e_wait_gone "Message to Winter" 30 || fail "live send did not succeed"
-    e2e_screenshot "winter-live-sent"
+    e2e_wait_gone "Message your agent" 30 || fail "live send did not succeed"
+    e2e_screenshot "agent-live-sent"
     note "live send delivered (composer closed on 200)"
 fi
 
-echo "winter-send: all assertions passed"
+echo "agent-send: all assertions passed"

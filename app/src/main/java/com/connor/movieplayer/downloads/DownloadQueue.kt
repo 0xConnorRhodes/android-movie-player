@@ -426,12 +426,13 @@ class DownloadQueue(
 
         fun decode(raw: String): List<DownloadRecord> {
             val arr = JSONArray(raw)
-            return buildList {
+            val out = ArrayList<DownloadRecord>()
+            run {
                 for (i in 0 until arr.length()) {
                     val o = arr.optJSONObject(i) ?: continue
                     val relpath = o.optString("relpath")
                     if (relpath.isEmpty()) continue
-                    add(
+                    out.add(
                         DownloadRecord(
                             relpath = relpath,
                             size = o.optLong("size"),
@@ -445,6 +446,7 @@ class DownloadQueue(
                     )
                 }
             }
+            return out
         }
     }
 }

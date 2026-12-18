@@ -1,4 +1,4 @@
-* Selective downloads: unified library and download queue (v152)
+* Selective downloads: unified library and download queue (v153)
 
 For a device without room for the whole library folder. A new
 per-device setting, "Show videos not on this device" (off by

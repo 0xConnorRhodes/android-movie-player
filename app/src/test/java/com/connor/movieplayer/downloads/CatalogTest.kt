@@ -56,7 +56,7 @@ class CatalogTest {
         val local = listOf(
             BrowseItem.Dir("Shows", isEmpty = false),
             BrowseItem.Media("root.mp4", "uri-root", true, 400L, 1L),
-            BrowseItem.Media("hand-copied.mp4", "uri-hand", true, 50L, 1L),
+            BrowseItem.Media("local-only.mp4", "uri-hand", true, 50L, 1L),
         )
         val entries = mergeFolder(
             childPath = emptyList(),
@@ -81,7 +81,7 @@ class CatalogTest {
         assertEquals(DownloadState.DOWNLOADING, media["root.mp4"]!!.state)
         assertEquals(0.25f, media["root.mp4"]!!.progress, 0.001f)
         // Local-only file: state stays DOWNLOADED pre-refresh.
-        assertEquals(DownloadState.DOWNLOADED, media["hand-copied.mp4"]!!.state)
+        assertEquals(DownloadState.DOWNLOADED, media["local-only.mp4"]!!.state)
     }
 
     @Test
@@ -105,8 +105,7 @@ class CatalogTest {
         val media = entries.filterIsInstance<LibraryEntry.Media>()
             .associateBy { it.name }
         assertEquals(DownloadState.DOWNLOADED, media["one.mp4"]!!.state)
-        val twoState = media["two.mp4"]!!.state
-        assertEquals(DownloadState.WAITING_WIFI, twoState)
+        assertTrue(media["two.mp4"]!!.state == DownloadState.WAITING_WIFI)
         assertEquals("Shows/two.mp4", media["two.mp4"]!!.relpath)
     }
 

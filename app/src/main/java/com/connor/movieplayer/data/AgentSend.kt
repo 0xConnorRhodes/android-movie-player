@@ -13,6 +13,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.asRequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONObject
 import java.io.File
 import java.util.UUID
 
@@ -26,7 +27,10 @@ import java.util.UUID
  * the sync password.
  */
 
-/** Everything one send carries, captured at tap time. */
+/** Everything one send carries, captured at tap time. A voice send
+ *  carries [audioFile] (recorded OGG/Opus) and an empty [message]:
+ *  the endpoint transcribes the audio and composes the movie message
+ *  from the transcript, so the two never ride together. */
 data class AgentSendPayload(
     val sendId: String,
     val message: String,
@@ -34,12 +38,15 @@ data class AgentSendPayload(
     val videoTitle: String,
     val positionMs: Long,
     val imageFile: File?,
+    val audioFile: File? = null,
 )
 
-/** One send attempt's outcome: 2xx done; anything else keeps the
- *  composer open with the raw error text shown. */
+/** One send attempt's outcome: 2xx done ([transcript] is what the
+ *  endpoint echoed back for a voice send; typed sends get null —
+ *  older servers answer without the field); anything else keeps the
+ *  surface open with the raw error text shown. */
 sealed class AgentSendResult {
-    data object Success : AgentSendResult()
+    data class Success(val transcript: String? = null) : AgentSendResult()
     data class Failure(val httpCode: Int?, val rawError: String) : AgentSendResult()
 }
 
@@ -70,6 +77,11 @@ internal fun agentRequestBody(payload: AgentSendPayload): MultipartBody {
             "image", f.name, f.asRequestBody("image/jpeg".toMediaType())
         )
     }
+    payload.audioFile?.let { f ->
+        body.addFormDataPart(
+            "audio", f.name, f.asRequestBody("audio/ogg".toMediaType())
+        )
+    }
     return body.build()
 }
 
@@ -96,7 +108,7 @@ suspend fun sendToAgent(
             .post(agentRequestBody(payload))
             .build()
         client.newCall(request).execute().use { resp ->
-            if (resp.isSuccessful) AgentSendResult.Success
+            if (resp.isSuccessful) AgentSendResult.Success(transcriptOf(resp.body?.string()))
             else AgentSendResult.Failure(resp.code, resp.body?.string()?.ifBlank { "HTTP ${resp.code}" }
                 ?: "HTTP ${resp.code}")
         }
@@ -226,3 +238,13 @@ internal fun compressUnderCap(src: Bitmap, outFile: File): File? {
 
 /** A fresh send id, minted once per send (the endpoint dedupes on it). */
 fun newAgentSendId(): String = UUID.randomUUID().toString()
+
+/** The transcript a voice send's response echoes back, or null when
+ *  the body carries none (older server, or a typed send). A non-JSON
+ *  body is not an error: the send succeeded, only the echo is absent. */
+internal fun transcriptOf(responseBody: String?): String? {
+    if (responseBody.isNullOrBlank()) return null
+    return runCatching { JSONObject(responseBody).optString("transcript") }
+        .getOrNull()
+        ?.takeIf { it.isNotBlank() }
+}

@@ -52,7 +52,10 @@ import kotlinx.coroutines.launch
  *
  * [send] performs the actual POST (the player screen wires it to
  * [com.connor.movieplayer.data.sendToAgent] with the configured
- * endpoint and token; tests pass a fake).
+ * endpoint and token; tests pass a fake). The composer is the
+ * fallback path of the voice-first flow: [initialError] carries the
+ * raw permission/recorder error when it opened as a fallback, shown
+ * where a failed send's raw error appears.
  */
 @Composable
 fun AgentComposer(
@@ -61,6 +64,7 @@ fun AgentComposer(
     videoPath: String,
     videoTitle: String,
     positionMs: Long,
+    initialError: String? = null,
     onDismiss: () -> Unit,
     send: suspend (AgentSendPayload) -> AgentSendResult,
 ) {
@@ -68,7 +72,7 @@ fun AgentComposer(
     val scope = rememberCoroutineScope()
     var draft by remember { mutableStateOf("") }
     var sending by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
+    var error by remember(initialError) { mutableStateOf(initialError) }
 
     Dialog(
         onDismissRequest = { if (!sending) onDismiss() },

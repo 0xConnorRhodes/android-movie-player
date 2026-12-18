@@ -62,7 +62,7 @@ class AgentComposerTest {
 
     @Test
     fun rendersContextAndRequiresMessage() {
-        setContent(AgentSendResult.Success)
+        setContent(AgentSendResult.Success(null))
         rule.onNodeWithText("course-lesson-3.mp4").assertIsDisplayed()
         rule.onNodeWithText("Position: 1:15").assertIsDisplayed()
         rule.onNodeWithText("Send").assertIsNotEnabled()
@@ -87,7 +87,7 @@ class AgentComposerTest {
 
     @Test
     fun successfulSendDismisses() {
-        setContent(AgentSendResult.Success)
+        setContent(AgentSendResult.Success(null))
         rule.onNodeWithTag("agent_message_field").performTextInput("hello")
         rule.onNodeWithTag("agent_send_button").performClick()
         rule.waitUntil(5_000) { sent.isNotEmpty() }
@@ -98,7 +98,7 @@ class AgentComposerTest {
 
     @Test
     fun payloadCarriesFileAndTitle() {
-        setContent(AgentSendResult.Success)
+        setContent(AgentSendResult.Success(null))
         rule.onNodeWithTag("agent_message_field").performTextInput("hello")
         rule.onNodeWithTag("agent_send_button").performClick()
         rule.waitUntil(5_000) { sent.isNotEmpty() }

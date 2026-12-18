@@ -73,6 +73,73 @@ class AgentSendTest {
         assertFalse(text.contains("name=\"image\""))
     }
 
+    // --- voice sends ------------------------------------------------------
+
+    @Test
+    fun voiceBodyCarriesAudioPartAndEmptyMessage() {
+        val audio = File.createTempFile("rec", ".ogg")
+        audio.writeBytes(ByteArray(24))
+        audio.deleteOnExit()
+        // Voice sends carry an EMPTY message: the endpoint composes
+        // the movie message from the transcript and rejects both at
+        // once (send either a text message or audio, not both).
+        val body = agentRequestBody(payload().copy(audioFile = audio, message = ""))
+        val buf = okio.Buffer()
+        body.writeTo(buf)
+        val text = buf.readUtf8()
+        assertTrue("audio part", text.contains("name=\"audio\""))
+        assertTrue("audio filename", text.contains("filename="))
+        assertTrue("audio type", text.contains("audio/ogg"))
+        assertFalse("image omitted", text.contains("name=\"image\""))
+    }
+
+    @Test
+    fun transcriptEchoedFrom2xxBody() {
+        val server = MockWebServer()
+        server.enqueue(MockResponse().setBody(
+            "{\"status\":\"sent\",\"transcript\":\"E2E test: check the frame\"}"
+        ))
+        server.start()
+        try {
+            val result = runBlockingTest {
+                sendToAgent(
+                    server.url("/notes/send").toString(), "tok",
+                    payload(message = ""), client = OkHttpClient(),
+                )
+            }
+            assertEquals(AgentSendResult.Success("E2E test: check the frame"), result)
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun transcriptAbsentFromOlderServerIsNullNotError() {
+        val server = MockWebServer()
+        server.enqueue(MockResponse().setBody("{\"status\":\"sent\",\"chat\":\"main\"}"))
+        server.start()
+        try {
+            val result = runBlockingTest {
+                sendToAgent(
+                    server.url("/notes/send").toString(), "tok", payload(),
+                    client = OkHttpClient(),
+                )
+            }
+            assertEquals(AgentSendResult.Success(null), result)
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun nonJson2xxBodyYieldsNoTranscript() {
+        assertEquals(null, transcriptOf("OK"))
+        assertEquals(null, transcriptOf(""))
+        assertEquals(null, transcriptOf(null))
+        assertEquals("t", transcriptOf("{\"transcript\":\"t\"}"))
+        assertEquals(null, transcriptOf("{\"transcript\":\"\"}"))
+    }
+
     // --- sendToAgent ---------------------------------------------------------
 
     @Test
@@ -87,7 +154,7 @@ class AgentSendTest {
                     client = OkHttpClient(),
                 )
             }
-            assertEquals(AgentSendResult.Success, result)
+            assertEquals(AgentSendResult.Success(null), result)
             val sent = server.takeRequest()
             assertEquals("tok", sent.getHeader("x-agent-token"))
             assertTrue(sent.getHeader("Content-Type")!!.startsWith("multipart/form-data"))

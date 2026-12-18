@@ -1,6 +1,7 @@
 package com.connor.movieplayer.ui
 
 import android.app.Activity
+import android.Manifest
 import android.content.Context
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
@@ -19,6 +20,8 @@ import android.view.LayoutInflater
 import android.view.WindowManager
 import android.widget.OverScroller
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animate
@@ -264,6 +267,9 @@ fun PlayerScreen(
     var agentWasPlaying by remember { mutableStateOf(false) }
     var showAgent by remember { mutableStateOf(false) }
     var agentCapturing by remember { mutableStateOf(false) }
+    // Raw error shown in the composer when it opens as the fallback
+    // (a denied RECORD_AUDIO grant, a recorder that failed to start).
+    var agentInitialError by remember { mutableStateOf<String?>(null) }
     BackHandler(enabled = showAgent) { showAgent = false }
 
     var locked by remember { mutableStateOf(false) }
@@ -289,6 +295,70 @@ fun PlayerScreen(
     val osdHits = remember { OsdHitRects() }
 
     val context = LocalContext.current
+    // Voice-first Ask agent (snowflake): tap records, long-press opens
+    // the text composer directly. The send lambda reads the endpoint
+    // and token at call time, so the voice sheet and the composer
+    // always post to the same configured place.
+    val ask = remember {
+        AskAgentController(
+            scope,
+            recorderFactory = { AgentVoiceRecorder(context) },
+            send = { payload ->
+                com.connor.movieplayer.data.sendToAgent(
+                    App.get().settings.agentUrl,
+                    App.get().settings.agentToken,
+                    payload,
+                )
+            },
+        )
+    }
+    fun openAskComposer(captured: AgentCapture, initialError: String?) {
+        agentFrame = captured.frame
+        agentPath = captured.videoPath
+        agentTitle = captured.videoTitle
+        agentPositionMs = captured.positionMs
+        agentWasPlaying = captured.wasPlaying
+        agentInitialError = initialError
+        showAgent = true
+    }
+    fun startAskRecording(captured: AgentCapture): Boolean {
+        val ok = ask.start(captured)
+        if (ok) {
+            // The frame decode runs while the recording runs: the
+            // recording sheet opens immediately, the thumbnail lands
+            // when OPTION_CLOSEST finishes.
+            scope.launch {
+                val frameFile = captureAgentFrame(context, captured.videoPath, captured.positionMs)
+                if (frameFile != null) {
+                    val bmp = android.graphics.BitmapFactory.decodeFile(frameFile.absolutePath)
+                    ask.attachFrame(bmp, frameFile)
+                }
+            }
+        }
+        return ok
+    }
+    // RECORD_AUDIO gate for the voice-first tap: request on the tap,
+    // start recording on grant; a denial falls back to the text
+    // composer with the raw permission error shown.
+    val askPermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        val captured = ask.pendingCapture
+        ask.pendingCapture = null
+        if (captured == null) return@rememberLauncherForActivityResult
+        if (granted) {
+            startAskRecording(captured)
+        } else {
+            openAskComposer(
+                captured,
+                "android.permission.RECORD_AUDIO: permission denied",
+            )
+        }
+    }
+    androidx.compose.runtime.SideEffect {
+        ask.onDone = { wasPlaying -> if (wasPlaying) c?.play() }
+        ask.onComposer = { captured, err -> openAskComposer(captured, err) }
+    }
     // PiP button only where the system actually supports it (virtually all
     // phones / tablets; excluded on some TVs and emulators).
     val pipSupported = remember {
@@ -2772,42 +2842,78 @@ fun PlayerScreen(
                                 )
                             }
                         }
-                        // Ask agent: pause to freeze the frame, capture it
-                        // at the current position, open the composer. While
-                        // capturing the icon swaps to a spinner (a fraction
-                        // of a second on a short video; up to a couple of
-                        // seconds on a long one — OPTION_CLOSEST decodes
-                        // from the previous keyframe).
+                        // Ask agent, voice first: tap pauses, captures
+                        // file/position at that moment, and starts
+                        // recording immediately (the frame decodes
+                        // while the recording runs). Long-press opens
+                        // the text composer directly, no recording —
+                        // the old capture-then-compose flow. While the
+                        // frame decodes the icon swaps to a spinner.
                         if (uri != null) {
-                            IconButton(onClick = {
-                                controlsActivity++
-                                telemetry.event("toolbar_click", mapOf("control" to "agent"))
-                                val ctrl = c ?: return@IconButton
-                                if (agentCapturing) return@IconButton
-                                agentCapturing = true
-                                agentWasPlaying = isPlaying
-                                val pos = ctrl.currentPosition
-                                agentPositionMs = pos
-                                agentPath = uri
-                                agentTitle = displayTitle
-                                ctrl.pause()
-                                scope.launch {
-                                    val frame = captureAgentFrame(context, uri, pos)
-                                    agentFrame = frame?.let {
-                                        android.graphics.BitmapFactory.decodeFile(it.absolutePath)
-                                    }
-                                    agentCapturing = false
-                                    if (agentFrame == null) {
-                                        Toast.makeText(
-                                            context,
-                                            "Could not capture the video frame",
-                                            Toast.LENGTH_LONG
-                                        ).show()
-                                    } else {
-                                        showAgent = true
-                                    }
-                                }
-                            }) {
+                            Box(
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .combinedClickable(
+                                        onClick = {
+                                            controlsActivity++
+                                            telemetry.event("toolbar_click", mapOf("control" to "agent"))
+                                            val ctrl = c ?: return@combinedClickable
+                                            if (ask.phase != AskAgentPhase.IDLE || showAgent || agentCapturing) {
+                                                return@combinedClickable
+                                            }
+                                            val pos = ctrl.currentPosition
+                                            val captured = AgentCapture(
+                                                videoPath = uri,
+                                                videoTitle = displayTitle,
+                                                positionMs = pos,
+                                                wasPlaying = isPlaying,
+                                            )
+                                            ctrl.pause()
+                                            if (androidx.core.content.ContextCompat.checkSelfPermission(
+                                                    context, Manifest.permission.RECORD_AUDIO
+                                                ) == PackageManager.PERMISSION_GRANTED
+                                            ) {
+                                                startAskRecording(captured)
+                                            } else {
+                                                ask.pendingCapture = captured
+                                                askPermission.launch(Manifest.permission.RECORD_AUDIO)
+                                            }
+                                        },
+                                        onLongClick = {
+                                            controlsActivity++
+                                            telemetry.event("toolbar_click", mapOf("control" to "agent"))
+                                            val ctrl = c ?: return@combinedClickable
+                                            if (ask.phase != AskAgentPhase.IDLE || showAgent || agentCapturing) {
+                                                return@combinedClickable
+                                            }
+                                            agentCapturing = true
+                                            val pos = ctrl.currentPosition
+                                            agentWasPlaying = isPlaying
+                                            agentPositionMs = pos
+                                            agentPath = uri
+                                            agentTitle = displayTitle
+                                            agentInitialError = null
+                                            ctrl.pause()
+                                            scope.launch {
+                                                val frame = captureAgentFrame(context, uri, pos)
+                                                agentFrame = frame?.let {
+                                                    android.graphics.BitmapFactory.decodeFile(it.absolutePath)
+                                                }
+                                                agentCapturing = false
+                                                if (agentFrame == null) {
+                                                    Toast.makeText(
+                                                        context,
+                                                        "Could not capture the video frame",
+                                                        Toast.LENGTH_LONG
+                                                    ).show()
+                                                } else {
+                                                    showAgent = true
+                                                }
+                                            }
+                                        },
+                                    ),
+                                contentAlignment = Alignment.Center,
+                            ) {
                                 if (agentCapturing) {
                                     CircularProgressIndicator(
                                         color = Color.White,
@@ -2975,6 +3081,9 @@ fun PlayerScreen(
 
         // Ask agent composer: a fixed panel over the paused video.
         // Dismissing resumes only if playback was running at tap time.
+        // It is the fallback path now: reached by cancelling a
+        // recording ("type instead"), long-pressing the snowflake, or
+        // a denied RECORD_AUDIO grant (which shows the raw error).
         if (showAgent) {
             val app = App.get()
             AgentComposer(
@@ -2983,9 +3092,11 @@ fun PlayerScreen(
                 videoPath = agentPath,
                 videoTitle = agentTitle,
                 positionMs = agentPositionMs,
+                initialError = agentInitialError,
                 onDismiss = {
                     showAgent = false
                     agentFrame = null
+                    agentInitialError = null
                     if (agentWasPlaying) c?.play()
                 },
                 send = { payload ->
@@ -2996,6 +3107,13 @@ fun PlayerScreen(
                     )
                 },
             )
+        }
+
+        // Voice-first Ask agent recording sheet: the tap path. The
+        // confirmation auto-dismisses; onDone resumes the paused video
+        // only if it was playing when the snowflake was tapped.
+        if (ask.phase != AskAgentPhase.IDLE) {
+            AskAgentRecordingSheet(controller = ask)
         }
 
         // Below-minimum dimming, the Screen Filter method: the backlight

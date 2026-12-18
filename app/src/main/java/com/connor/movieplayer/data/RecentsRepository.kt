@@ -28,14 +28,20 @@ class RecentsRepository(
     /** Fast local-only load — no network. For showing cached data immediately. */
     suspend fun loadLocal(): List<RecentEntry> = withContext(Dispatchers.IO) {
         presentLocal().map { e ->
-            RecentEntry(e.uri, e.title, e.timestampMs, positions.get(e.uri))
+            RecentEntry(
+                e.uri, e.title, e.timestampMs, positions.get(e.uri),
+                relpath = e.relpath, downloaded = e.downloaded,
+            )
         }
     }
 
     suspend fun load(): List<RecentEntry> = withContext(Dispatchers.IO) {
         val byUri = LinkedHashMap<String, RecentEntry>()
         for (e in presentLocal()) {
-            byUri[e.uri] = RecentEntry(e.uri, e.title, e.timestampMs, positions.get(e.uri))
+            byUri[e.uri] = RecentEntry(
+                e.uri, e.title, e.timestampMs, positions.get(e.uri),
+                relpath = e.relpath, downloaded = e.downloaded,
+            )
         }
 
         val hidden = recents.hidden()
@@ -66,10 +72,25 @@ class RecentsRepository(
         byUri.values.sortedByDescending { it.timestampMs }
     }
 
-    /** Local recents whose files still exist on device; prunes ghosts from the store. */
+    /**
+     * Local recents still worth showing; prunes ghosts from the store.
+     * In selective-downloads mode a recent whose file was removed but
+     * whose catalog entry remains stays, marked not downloaded, so
+     * Continue Watching includes undownloaded videos.
+     */
     private fun presentLocal(): List<RecentEntry> {
-        recents.pruneAbsent { uri -> exists(Uri.parse(uri)) }
-        return recents.all()
+        val catalog = catalogRelpaths()
+        recents.pruneAbsent { uri ->
+            exists(Uri.parse(uri)) ||
+                (catalog.isNotEmpty() && sync.relpath(uri) in catalog)
+        }
+        return recents.all().map { e ->
+            val onDevice = exists(Uri.parse(e.uri))
+            e.copy(
+                relpath = if (onDevice) null else sync.relpath(e.uri),
+                downloaded = onDevice,
+            )
+        }
     }
 
     private fun exists(uri: Uri): Boolean = try {

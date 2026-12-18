@@ -9,7 +9,11 @@ data class RecentEntry(
     val uri: String,
     val title: String,
     val timestampMs: Long,
-    val positionMs: Long = 0L
+    val positionMs: Long = 0L,
+    /** Catalog relpath when known (selective downloads). */
+    val relpath: String? = null,
+    /** False for a catalog video not on this device yet. */
+    val downloaded: Boolean = true,
 )
 
 class RecentStore(context: Context) {

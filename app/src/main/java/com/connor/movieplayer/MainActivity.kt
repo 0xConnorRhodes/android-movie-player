@@ -29,7 +29,9 @@ import androidx.core.content.ContextCompat
 import androidx.media3.common.VideoSize
 import com.connor.movieplayer.player.PipDismissal
 import com.connor.movieplayer.ui.GesturesScreen
+import com.connor.movieplayer.ui.DownloadsScreen
 import com.connor.movieplayer.ui.HomeScreen
+import com.connor.movieplayer.ui.SearchScreen
 import com.connor.movieplayer.ui.PlayerScreen
 import com.connor.movieplayer.ui.Screen
 import com.connor.movieplayer.ui.SettingsScreen
@@ -240,7 +242,9 @@ private fun AppRoot() {
                 onShowPlayer = {
                     currentItem()?.let { (uri, title) -> backStack.add(Screen.Player(uri, title)) }
                 },
-                onOpenSettings = { backStack.add(Screen.Settings) }
+                onOpenSettings = { backStack.add(Screen.Settings) },
+                onOpenDownloads = { backStack.add(Screen.Downloads) },
+                onOpenSearch = { backStack.add(Screen.Search) },
             )
         }
 
@@ -258,6 +262,18 @@ private fun AppRoot() {
 
         is Screen.Gestures -> GesturesScreen(
             onBack = { backStack.removeAt(backStack.lastIndex) }
+        )
+
+        is Screen.Downloads -> DownloadsScreen(
+            onBack = { backStack.removeAt(backStack.lastIndex) }
+        )
+
+        is Screen.Search -> SearchScreen(
+            onBack = { backStack.removeAt(backStack.lastIndex) },
+            onPlay = { uri, title ->
+                App.get().player.play(uri, title)
+                backStack.add(Screen.Player(uri, title))
+            },
         )
     }
 }

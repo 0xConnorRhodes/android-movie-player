@@ -8,6 +8,9 @@ import com.connor.movieplayer.data.PositionStore
 import com.connor.movieplayer.data.RecentsRepository
 import com.connor.movieplayer.data.RecentStore
 import com.connor.movieplayer.data.SettingsStore
+import com.connor.movieplayer.downloads.CatalogApi
+import com.connor.movieplayer.downloads.CatalogStore
+import com.connor.movieplayer.downloads.DownloadQueue
 import com.connor.movieplayer.net.NetworkMonitor
 import com.connor.movieplayer.net.PlaybackApi
 import com.connor.movieplayer.net.Telemetry
@@ -41,6 +44,12 @@ class App : Application() {
     lateinit var telemetry: Telemetry
         private set
     lateinit var player: PlayerConnection
+        private set
+    lateinit var catalogApi: CatalogApi
+        private set
+    lateinit var catalog: CatalogStore
+        private set
+    lateinit var downloads: DownloadQueue
         private set
 
     override fun onCreate() {
@@ -100,9 +109,43 @@ class App : Application() {
             }
         }
         installCrashHandler()
-        recentsRepo = RecentsRepository(this, recents, positions, sync)
+        recentsRepo = RecentsRepository(
+            this, recents, positions, sync,
+            catalogRelpaths = {
+                if (settings.showUndownloaded) {
+                    catalog.items.value.map { it.relpath }.toSet()
+                } else {
+                    emptySet()
+                }
+            },
+        )
         player = PlayerConnection(this, positions, recents, sync)
         player.connect()
+        // Selective downloads: catalog cache, mirror rule, and the
+        // background queue. Inert while the per-device setting is
+        // off; the catalog refreshes in the background on app open
+        // and queued downloads resume where they stopped.
+        catalogApi = CatalogApi(config = { settings.catalogConfig() })
+        lateinit var queueRef: DownloadQueue
+        catalog = CatalogStore(
+            this, catalogApi, settings, browseRoot,
+            downloads = { queueRef },
+            onLocalChanged = { },
+        )
+        downloads = DownloadQueue(
+            this, catalogApi, settings, network, browseRoot,
+            onLocalChanged = { catalog.bumpLocalRevision() },
+        )
+        queueRef = downloads
+        if (settings.showUndownloaded) {
+            catalog.refreshInBackground()
+            downloads.kick()
+        }
+        syncScope.launch {
+            network.unmetered.collect { unmetered ->
+                if (unmetered) downloads.kick()
+            }
+        }
     }
 
     private fun installCrashHandler() {

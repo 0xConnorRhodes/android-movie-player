@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -36,6 +37,7 @@ fun BulkActionBar(
     onDelete: () -> Unit,
     onClear: () -> Unit,
     modifier: Modifier = Modifier,
+    onDownload: (() -> Unit)? = null,
 ) {
     if (count <= 0) return
     Surface(
@@ -52,6 +54,14 @@ fun BulkActionBar(
             Spacer(Modifier.weight(1f))
             IconButton(onClick = onClear) {
                 Icon(Icons.Filled.Close, contentDescription = "Clear selection")
+            }
+            if (onDownload != null) {
+                Button(onClick = onDownload) {
+                    Icon(Icons.Filled.Download, contentDescription = null)
+                    Spacer(Modifier.width(6.dp))
+                    Text("Download")
+                }
+                Spacer(Modifier.width(8.dp))
             }
             Spacer(Modifier.width(4.dp))
             Button(

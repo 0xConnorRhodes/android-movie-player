@@ -39,12 +39,10 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.material3.Slider
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -152,6 +150,12 @@ fun SettingsScreen(onBack: () -> Unit, onOpenGestures: () -> Unit) {
             Spacer(Modifier.height(24.dp))
 
             PlaybackSyncSection(settings)
+
+            Spacer(Modifier.height(24.dp))
+            HorizontalDivider()
+            Spacer(Modifier.height(24.dp))
+
+            DownloadsSection(settings)
 
             Spacer(Modifier.height(24.dp))
             HorizontalDivider()
@@ -590,6 +594,169 @@ private fun PreampSection(settings: SettingsStore) {
                 "${gain.toInt()} dB",
                 style = MaterialTheme.typography.labelLarge,
                 modifier = Modifier.padding(start = 12.dp)
+            )
+        }
+    }
+}
+
+/**
+ * Selective downloads: per-device. On for a device that cannot hold
+ * the whole library (browse the server catalog, download selected
+ * videos, mirror server deletions). Off for a device that syncs
+ * the whole folder; the app then behaves as it always has.
+ */
+@Composable
+private fun DownloadsSection(settings: SettingsStore) {
+    var showUndownloaded by settings.showUndownloadedState
+    var wifiOnly by settings.wifiOnlyDownloadsState
+    var url by settings.catalogUrlState
+    var key by settings.catalogKeyState
+    var keyField by remember(key.isNotEmpty()) { mutableStateOf("") }
+    var keyFocused by remember { mutableStateOf(false) }
+    var testResult by remember { mutableStateOf<String?>(null) }
+    var testing by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val catalogError = App.get().catalog.lastError
+        .collectAsState().value
+
+    Text("Downloads", style = MaterialTheme.typography.titleMedium)
+    Spacer(Modifier.height(4.dp))
+    Text(
+        "Browse the full library from your server and download only " +
+            "the videos you pick. For a device without room for the " +
+            "whole folder.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+    Spacer(Modifier.height(12.dp))
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text("Show videos not on this device", fontWeight = FontWeight.Medium)
+            Text(
+                if (showUndownloaded) "On" else "Off",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Switch(
+            checked = showUndownloaded,
+            onCheckedChange = {
+                settings.setShowUndownloaded(it)
+                if (it) {
+                    App.get().catalog.refreshInBackground()
+                    App.get().downloads.kick()
+                }
+            }
+        )
+    }
+
+    if (showUndownloaded) {
+        Spacer(Modifier.height(16.dp))
+        OutlinedTextField(
+            value = url,
+            onValueChange = { settings.setCatalogUrl(it) },
+            label = { Text("Catalog server URL") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
+        Spacer(Modifier.height(12.dp))
+        OutlinedTextField(
+            value = keyField,
+            onValueChange = { keyField = it },
+            label = {
+                Text(
+                    if (key.isEmpty()) "Catalog API key (not set)"
+                    else "Catalog API key (set, type to replace)"
+                )
+            },
+            singleLine = true,
+            visualTransformation = PasswordVisualTransformation(),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = {
+                if (keyField.isNotEmpty()) {
+                    settings.setCatalogKey(keyField)
+                    keyField = ""
+                }
+            }),
+            modifier = Modifier
+                .fillMaxWidth()
+                .onFocusChanged {
+                    if (keyFocused && !it.isFocused && keyField.isNotEmpty()) {
+                        settings.setCatalogKey(keyField)
+                        keyField = ""
+                    }
+                    keyFocused = it.isFocused
+                },
+            supportingText = {
+                Text(
+                    "Stored encrypted on this device. Entered once.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+            },
+        )
+        Spacer(Modifier.height(8.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Button(
+                onClick = {
+                    if (testing) return@Button
+                    testing = true
+                    testResult = null
+                    scope.launch {
+                        testResult = App.get().catalogApi.testConnection(
+                            url,
+                            keyField.ifEmpty { key },
+                        )
+                        testing = false
+                    }
+                },
+                enabled = !testing
+            ) {
+                Text(if (testing) "Testing" else "Test connection")
+            }
+            testResult?.let { result ->
+                Spacer(Modifier.width(12.dp))
+                Text(
+                    result,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+        catalogError?.let { error ->
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "Last catalog refresh failed: $error",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error
+            )
+        }
+        Spacer(Modifier.height(16.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("Download on Wi-Fi only", fontWeight = FontWeight.Medium)
+                Text(
+                    "Waiting downloads can be started one at a time " +
+                        "with Download now.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Switch(
+                checked = wifiOnly,
+                onCheckedChange = {
+                    settings.setWifiOnlyDownloads(it)
+                    if (!it) App.get().downloads.kick()
+                }
             )
         }
     }

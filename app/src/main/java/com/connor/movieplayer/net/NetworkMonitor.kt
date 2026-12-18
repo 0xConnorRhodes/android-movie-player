@@ -27,6 +27,11 @@ open class NetworkMonitor(context: Context) {
     private val _online = MutableStateFlow(isCurrentlyOnline())
     val online: StateFlow<Boolean> = _online
 
+    /** True on an unmetered network (Wi-Fi, ethernet). Downloads
+     *  wait for this unless allowed otherwise. */
+    private val _unmetered = MutableStateFlow(isCurrentlyUnmetered())
+    val unmetered: StateFlow<Boolean> = _unmetered
+
     private val callback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) = publish()
         override fun onLost(network: Network) = publish()
@@ -42,6 +47,7 @@ open class NetworkMonitor(context: Context) {
         }
         // Seed from live state in case a callback already fired during build.
         _online.value = isCurrentlyOnline()
+        _unmetered.value = isCurrentlyUnmetered()
     }
 
     fun unregister() {
@@ -50,6 +56,13 @@ open class NetworkMonitor(context: Context) {
 
     private fun publish() {
         _online.value = isCurrentlyOnline()
+        _unmetered.value = isCurrentlyUnmetered()
+    }
+
+    private fun isCurrentlyUnmetered(): Boolean {
+        val active = cm.activeNetwork ?: return false
+        val caps = cm.getNetworkCapabilities(active) ?: return false
+        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
     }
 
     protected open fun isCurrentlyOnline(): Boolean {

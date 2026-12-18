@@ -20,7 +20,10 @@ class RecentsRepository(
     private val context: Context,
     private val recents: RecentStore,
     private val positions: PositionStore,
-    private val sync: PlaybackSync
+    private val sync: PlaybackSync,
+    /** Catalog relpaths, for Continue Watching in selective-
+     *  downloads mode. Empty when the setting is off. */
+    private val catalogRelpaths: () -> Set<String> = { emptySet() },
 ) {
     /** Fast local-only load — no network. For showing cached data immediately. */
     suspend fun loadLocal(): List<RecentEntry> = withContext(Dispatchers.IO) {
@@ -39,15 +42,23 @@ class RecentsRepository(
         for (s in sync.recent()) {
             val uriStr = sync.uriForRelpath(s.relpath) ?: continue
             if (uriStr in hidden) continue
-            if (!exists(Uri.parse(uriStr))) continue
+            val onDevice = exists(Uri.parse(uriStr))
+            // Continue Watching includes undownloaded catalog videos
+            // in selective-downloads mode, marked as such.
+            if (!onDevice && s.relpath !in catalogRelpaths()) continue
             val ts = parseIsoMillis(s.updatedAt).takeIf { it > 0 } ?: System.currentTimeMillis()
             val existing = byUri[uriStr]
             if (existing == null) {
-                byUri[uriStr] = RecentEntry(uriStr, titleOf(s.relpath), ts, s.positionMs)
+                byUri[uriStr] = RecentEntry(
+                    uriStr, titleOf(s.relpath), ts, s.positionMs,
+                    relpath = s.relpath, downloaded = onDevice,
+                )
             } else {
                 byUri[uriStr] = existing.copy(
                     timestampMs = if (ts > existing.timestampMs) ts else existing.timestampMs,
                     positionMs = s.positionMs,
+                    relpath = s.relpath,
+                    downloaded = onDevice,
                 )
             }
         }

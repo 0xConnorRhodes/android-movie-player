@@ -12,6 +12,12 @@ sealed class Screen {
 
     data object Settings : Screen()
 
+    /** Download queue (selective downloads). */
+    data object Downloads : Screen()
+
+    /** Search across the unified library. */
+    data object Search : Screen()
+
     /** Gesture assignments, pushed from Settings. */
     data object Gestures : Screen()
 }

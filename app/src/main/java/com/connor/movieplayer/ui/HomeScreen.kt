@@ -31,6 +31,8 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.DriveFileRenameOutline
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.History
@@ -41,6 +43,8 @@ import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.VideoFile
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.DropdownMenuItem
@@ -59,6 +63,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -100,7 +105,9 @@ private val TABS = listOf(
 fun HomeScreen(
     onPlay: (uri: String, title: String) -> Unit,
     onShowPlayer: () -> Unit,
-    onOpenSettings: () -> Unit
+    onOpenSettings: () -> Unit,
+    onOpenDownloads: () -> Unit = {},
+    onOpenSearch: () -> Unit = {},
 ) {
     val pagerState = rememberPagerState(pageCount = { TABS.size })
     val scope = rememberCoroutineScope()
@@ -152,6 +159,34 @@ fun HomeScreen(
             TopAppBar(
                 title = { Text("Movie Player") },
                 actions = {
+                    if (App.get().settings.showUndownloadedState.value) {
+                        IconButton(onClick = onOpenSearch) {
+                            Icon(Icons.Filled.Search, contentDescription = "Search")
+                        }
+                        val activeDownloads = App.get().downloads.records
+                            .collectAsState().value.count {
+                                it.status ==
+                                    com.connor.movieplayer.downloads
+                                        .DownloadStatus.DOWNLOADING ||
+                                    it.status ==
+                                    com.connor.movieplayer.downloads
+                                        .DownloadStatus.QUEUED
+                            }
+                        IconButton(onClick = onOpenDownloads) {
+                            BadgedBox(
+                                badge = {
+                                    if (activeDownloads > 0) {
+                                        Badge { Text("$activeDownloads") }
+                                    }
+                                }
+                            ) {
+                                Icon(
+                                    Icons.Filled.Download,
+                                    contentDescription = "Downloads",
+                                )
+                            }
+                        }
+                    }
                     IconButton(onClick = onOpenSettings) {
                         Icon(Icons.Filled.Settings, contentDescription = "Settings")
                     }
@@ -278,7 +313,21 @@ private fun RecentsPage(
                 items(list, key = { it.uri }) { entry ->
                     RecentRow(
                         entry = entry,
-                        onClick = { onPlay(entry.uri, entry.title) },
+                        onClick = {
+                            if (entry.downloaded) {
+                                onPlay(entry.uri, entry.title)
+                            } else {
+                                val relpath = entry.relpath
+                                val message = relpath?.let {
+                                    enqueueDownload(it)
+                                }
+                                if (message != null) {
+                                    scope.launch {
+                                        snackbar.showSnackbar(message)
+                                    }
+                                }
+                            }
+                        },
                         onRemove = {
                             recents.remove(entry.uri)
                             refreshKey++
@@ -302,20 +351,36 @@ private fun RecentsPage(
             onConfirm = {
                 val target = entry
                 scope.launch {
-                    val ok = withContext(Dispatchers.IO) {
-                        runCatching {
-                            DocumentFile.fromSingleUri(context, Uri.parse(target.uri))?.delete()
-                        }.getOrDefault(false) == true
-                    }
-                    if (ok) {
-                        recents.remove(target.uri)
-                        App.get().positions.clear(target.uri)
-                        refreshKey++
+                    val relpath = target.relpath
+                    if (!target.downloaded && relpath != null) {
+                        // Delete means everywhere for catalog videos.
+                        val error = runCatching {
+                            App.get().catalog.deleteEverywhere(relpath)
+                        }.exceptionOrNull()
+                        if (error == null) {
+                            recents.remove(target.uri)
+                            refreshKey++
+                        } else {
+                            snackbar.showSnackbar(error.toString())
+                        }
                     } else {
-                        snackbar.showSnackbar(
-                            "Could not delete — folder may be read-only. " +
-                                "Re-add it via the + button."
-                        )
+                        val ok = withContext(Dispatchers.IO) {
+                            runCatching {
+                                DocumentFile.fromSingleUri(
+                                    context, Uri.parse(target.uri)
+                                )?.delete()
+                            }.getOrDefault(false) == true
+                        }
+                        if (ok) {
+                            recents.remove(target.uri)
+                            App.get().positions.clear(target.uri)
+                            refreshKey++
+                        } else {
+                            snackbar.showSnackbar(
+                                "Could not delete. The folder may be " +
+                                    "read-only. Re-add it via the + button."
+                            )
+                        }
                     }
                 }
             },
@@ -601,8 +666,10 @@ private fun RecentRow(
             contentAlignment = Alignment.Center
         ) {
             Icon(
-                Icons.Filled.PlayCircle,
-                contentDescription = null,
+                if (entry.downloaded) Icons.Filled.PlayCircle
+                else Icons.Filled.Download,
+                contentDescription = if (entry.downloaded) null
+                else "Not downloaded",
                 tint = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
@@ -618,7 +685,13 @@ private fun RecentRow(
                 System.currentTimeMillis(),
                 DateUtils.MINUTE_IN_MILLIS
             ) else ""
-            val subtitle = if (ms > 1000) "$when_  •  Resume at ${formatTime(ms)}" else "$when_"
+            val subtitle = when {
+                !entry.downloaded && ms > 1000 ->
+                    "$when_  •  Resume at ${formatTime(ms)}  •  Not downloaded"
+                !entry.downloaded -> "$when_  •  Not downloaded"
+                ms > 1000 -> "$when_  •  Resume at ${formatTime(ms)}"
+                else -> "$when_"
+            }
             Text(
                 subtitle,
                 style = MaterialTheme.typography.labelSmall,
@@ -652,6 +725,7 @@ internal fun MediaRowMenu(
     onDelete: () -> Unit,
     onRename: (() -> Unit)? = null,
     deleteLabel: String = "Delete file",
+    extraItems: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {},
 ) {
     TouchDropdownMenu(
         expanded = expanded,
@@ -679,6 +753,7 @@ internal fun MediaRowMenu(
                 },
             )
         }
+        extraItems()
         DropdownMenuItem(
             text = { Text(deleteLabel, color = MaterialTheme.colorScheme.error) },
             leadingIcon = {

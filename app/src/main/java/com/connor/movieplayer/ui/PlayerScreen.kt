@@ -37,6 +37,9 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.material3.Surface
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -3021,6 +3024,13 @@ fun PlayerScreen(
                 )
             }
         }
+
+        // Finish bar (selective downloads): a downloaded catalog
+        // video that just ended offers Remove download in a
+        // non-blocking bar over the player. Auto-dismisses; autoplay
+        // advance changes the item and hides it.
+        FinishRemoveBar(ended = ended, uri = uri)
+
     }
 }
 
@@ -3287,6 +3297,63 @@ internal fun ChromeScroller(
                 .onSizeChanged { contentWidth = it.width }
         ) {
             content()
+        }
+    }
+}
+
+/**
+ * Non-blocking bar over the player when a downloaded catalog video
+ * finishes: Remove download frees the device copy and keeps the
+ * server copy. Shows only in selective-downloads mode, only for a
+ * video in the catalog, and auto-dismisses after a few seconds.
+ */
+@Composable
+private fun BoxScope.FinishRemoveBar(ended: Boolean, uri: String?) {
+    val app = App.get()
+    if (!app.settings.showUndownloadedState.value) return
+    val catalog by app.catalog.items.collectAsState()
+    val relpath = remember(uri) {
+        val root = app.library.roots().firstOrNull()
+        if (root == null || uri == null) null
+        else com.connor.movieplayer.data.Relpath.of(root, uri)
+    }
+    val inCatalog = relpath != null && catalog.any { it.relpath == relpath }
+    var dismissedFor by remember { mutableStateOf<String?>(null) }
+    var removedFor by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(ended, uri) {
+        if (ended && uri != null) {
+            delay(8000)
+            dismissedFor = uri
+        }
+    }
+    if (!ended || !inCatalog || uri == null) return
+    if (dismissedFor == uri || removedFor == uri) return
+    val scope = rememberCoroutineScope()
+    Surface(
+        modifier = Modifier
+            .align(Alignment.BottomCenter)
+            .padding(bottom = 96.dp),
+        shape = RoundedCornerShape(24.dp),
+        color = Color.Black.copy(alpha = 0.78f),
+        contentColor = Color.White,
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("Finished", style = MaterialTheme.typography.bodyMedium)
+            Spacer(Modifier.width(12.dp))
+            TextButton(onClick = {
+                removedFor = uri
+                scope.launch {
+                    app.catalog.removeDownload(relpath!!)
+                }
+            }) {
+                Text("Remove download")
+            }
+            IconButton(onClick = { dismissedFor = uri }) {
+                Icon(Icons.Filled.Close, contentDescription = "Dismiss")
+            }
         }
     }
 }

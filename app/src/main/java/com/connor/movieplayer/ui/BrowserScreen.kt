@@ -26,6 +26,8 @@ import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.VideoFile
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -61,6 +63,10 @@ import com.connor.movieplayer.data.BrowseItem
 import com.connor.movieplayer.data.FolderCache
 import com.connor.movieplayer.data.FolderListing
 import com.connor.movieplayer.data.PositionStore
+import com.connor.movieplayer.downloads.LibraryEntry
+import com.connor.movieplayer.downloads.SafFiles
+import com.connor.movieplayer.downloads.formatSize
+import com.connor.movieplayer.downloads.mergeFolder
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
@@ -92,6 +98,33 @@ fun FolderBrowser(
 
     var refreshKey by remember { mutableStateOf(0) }
     var folderRef by remember { mutableStateOf<DocumentFile?>(null) }
+
+    // Selective downloads: when the per-device setting is on, the
+    // folder shows the unified library (local files merged with the
+    // cached server catalog). Off, this screen is exactly as before.
+    val app = App.get()
+    val showUndownloaded = app.settings.showUndownloadedState.value
+    val catalogItems by app.catalog.items.collectAsState()
+    val downloadRecords by app.downloads.records.collectAsState()
+    val online by app.network.online.collectAsState()
+    val catalogRefreshing by app.catalog.refreshing.collectAsState()
+    val localRevision by app.catalog.localRevision.collectAsState()
+    var localRelpaths by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var freeBytes by remember { mutableStateOf(-1L) }
+    LaunchedEffect(showUndownloaded, localRevision, refreshKey) {
+        if (showUndownloaded) {
+            val root = screen.rootUri
+            val (paths, free) = withContext(Dispatchers.IO) {
+                SafFiles.localMediaRelpaths(context, root) to
+                    SafFiles.freeBytes(context, root)
+            }
+            localRelpaths = paths
+            freeBytes = free
+        }
+    }
+    LaunchedEffect(localRevision) {
+        if (showUndownloaded && localRevision > 0) refreshKey++
+    }
 
     // Cache-first: the last known listing renders on the first frame —
     // including a cold start, since the cache is persisted — and the
@@ -181,6 +214,47 @@ fun FolderBrowser(
     }
 
     var pendingDelete by remember { mutableStateOf<String?>(null) }
+    var pendingDeleteEverywhere by remember {
+        mutableStateOf<LibraryEntry.Media?>(null)
+    }
+    var pendingDeleteFolderEverywhere by remember { mutableStateOf<String?>(null) }
+
+    val unifiedEntries: List<LibraryEntry>? = if (showUndownloaded) {
+        mergeFolder(
+            childPath = screen.childPath,
+            local = listing.orEmpty(),
+            catalog = catalogItems,
+            downloads = downloadRecords.associateBy { it.relpath },
+            localRelpaths = localRelpaths,
+            waitingForWifi = { app.downloads.waitingForWifi(it) },
+        )
+    } else {
+        null
+    }
+
+    fun downloadOne(relpath: String, now: Boolean = false) {
+        val message = enqueueDownload(relpath, now)
+        if (message != null) {
+            scope.launch { snackbarHostState.showSnackbar(message) }
+        }
+    }
+
+    fun downloadFolder(folderName: String) {
+        val prefix = (screen.childPath + folderName).joinToString("/") + "/"
+        val targets = catalogItems.filter {
+            it.relpath.startsWith(prefix) && it.relpath !in localRelpaths
+        }
+        var blocked: String? = null
+        for (item in targets) {
+            val message = enqueueDownload(item.relpath)
+            if (message != null && blocked == null) blocked = message
+        }
+        scope.launch {
+            snackbarHostState.showSnackbar(
+                blocked ?: "Queued ${targets.size} downloads"
+            )
+        }
+    }
     // Name being renamed + whether it is a file (fixed extension) or folder.
     var pendingRename by remember { mutableStateOf<RenameTarget?>(null) }
     // Multi-selection of media files, keyed by file name (the list key).
@@ -198,7 +272,52 @@ fun FolderBrowser(
                 canNavigateUp = canNavigateUp,
                 onNavigateUp = onNavigateUp,
             )
+            if (showUndownloaded && (freeBytes >= 0 || !online)) {
+                Text(
+                    text = listOfNotNull(
+                        if (freeBytes >= 0) {
+                            "${formatSize(freeBytes)} free on this device"
+                        } else null,
+                        if (!online) "Offline" else null,
+                    ).joinToString("  •  "),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
+                )
+            }
 
+            if (unifiedEntries != null) {
+                UnifiedFolderList(
+                    entries = unifiedEntries,
+                    positions = positions,
+                    online = online,
+                    refreshing = catalogRefreshing,
+                    listState = listState,
+                    selectedKeys = selectedNames,
+                    modifier = Modifier.weight(1f),
+                    onRefresh = {
+                        refreshKey++
+                        scope.launch { app.catalog.refresh() }
+                    },
+                    onOpenSubfolder = onOpenSubfolder,
+                    onPlayFile = onPlayFile,
+                    onToggleSelect = { key ->
+                        selectedNames = toggleSelected(selectedNames, key)
+                    },
+                    onDownload = { relpath -> downloadOne(relpath) },
+                    onDownloadNow = { relpath -> downloadOne(relpath, now = true) },
+                    onDownloadFolder = { name -> downloadFolder(name) },
+                    onRename = { name ->
+                        pendingRename = RenameTarget(name, isFile = true)
+                    },
+                    onDeleteEverywhere = { entry ->
+                        pendingDeleteEverywhere = entry
+                    },
+                    onDeleteFolderEverywhere = { name ->
+                        pendingDeleteFolderEverywhere = name
+                    },
+                )
+            } else {
             when (val list = listing) {
                 null -> Box(
                     modifier = Modifier
@@ -250,6 +369,8 @@ fun FolderBrowser(
                 }
             }
 
+            }
+
             // Bulk bar takes the bottom slot of this content area, which
             // the host Scaffold places above the now-playing bar and the
             // bottom navigation, so it never overlaps or is hidden by them.
@@ -257,6 +378,25 @@ fun FolderBrowser(
                 count = selectedNames.size,
                 onDelete = { pendingBulkDelete = true },
                 onClear = { selectedNames = emptySet() },
+                onDownload = if (showUndownloaded) {
+                    {
+                        var blocked: String? = null
+                        for (relpath in selectedNames) {
+                            val message = enqueueDownload(relpath)
+                            if (message != null && blocked == null) {
+                                blocked = message
+                            }
+                        }
+                        selectedNames = emptySet()
+                        if (blocked != null) {
+                            scope.launch {
+                                snackbarHostState.showSnackbar(blocked)
+                            }
+                        }
+                    }
+                } else {
+                    null
+                },
             )
         }
 
@@ -271,7 +411,16 @@ fun FolderBrowser(
         AlertDialog(
             onDismissRequest = { pendingBulkDelete = false },
             title = { Text("Delete $count files?") },
-            text = { Text("This permanently deletes $count files from storage.") },
+            text = {
+                Text(
+                    if (showUndownloaded) {
+                        "This deletes these videos everywhere: the server " +
+                            "copy and the copy on every device."
+                    } else {
+                        "This permanently deletes $count files from storage."
+                    }
+                )
+            },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -279,17 +428,36 @@ fun FolderBrowser(
                         pendingBulkDelete = false
                         val folder = folderRef
                         scope.launch {
-                            val deleted = withContext(Dispatchers.IO) {
-                                targets.count { folder?.findFile(it)?.delete() == true }
-                            }
-                            selectedNames = emptySet()
-                            if (deleted > 0) {
+                            if (showUndownloaded) {
+                                var failure: String? = null
+                                for (relpath in targets) {
+                                    val error = runCatching {
+                                        app.catalog.deleteEverywhere(relpath)
+                                    }.exceptionOrNull()
+                                    if (error != null && failure == null) {
+                                        failure = error.toString()
+                                    }
+                                }
+                                selectedNames = emptySet()
                                 refreshKey++
+                                if (failure != null) {
+                                    snackbarHostState.showSnackbar(failure)
+                                }
                             } else {
-                                snackbarHostState.showSnackbar(
-                                    "Could not delete — folder may be read-only. " +
-                                        "Re-add it via the + button."
-                                )
+                                val deleted = withContext(Dispatchers.IO) {
+                                    targets.count {
+                                        folder?.findFile(it)?.delete() == true
+                                    }
+                                }
+                                selectedNames = emptySet()
+                                if (deleted > 0) {
+                                    refreshKey++
+                                } else {
+                                    snackbarHostState.showSnackbar(
+                                        "Could not delete. The folder may be " +
+                                            "read-only. Re-add it via the + button."
+                                    )
+                                }
                             }
                         }
                     }
@@ -347,6 +515,53 @@ fun FolderBrowser(
             },
             dismissButton = {
                 TextButton(onClick = { pendingDelete = null }) { Text("Cancel") }
+            },
+        )
+    }
+    pendingDeleteEverywhere?.let { entry ->
+        DeleteEverywhereDialog(
+            name = entry.name,
+            onDismiss = { pendingDeleteEverywhere = null },
+            onConfirm = {
+                scope.launch {
+                    val error = runCatching {
+                        app.catalog.deleteEverywhere(entry.relpath)
+                    }.exceptionOrNull()
+                    refreshKey++
+                    if (error != null) {
+                        snackbarHostState.showSnackbar(error.toString())
+                    }
+                }
+            },
+        )
+    }
+
+    pendingDeleteFolderEverywhere?.let { folderName ->
+        val prefix = (screen.childPath + folderName).joinToString("/") + "/"
+        val targets = catalogItems.filter { it.relpath.startsWith(prefix) }
+        DeleteEverywhereDialog(
+            name = folderName,
+            count = targets.size.coerceAtLeast(1),
+            onDismiss = { pendingDeleteFolderEverywhere = null },
+            onConfirm = {
+                scope.launch {
+                    var failure: String? = null
+                    for (item in targets) {
+                        val error = runCatching {
+                            app.catalog.deleteEverywhere(item.relpath)
+                        }.exceptionOrNull()
+                        if (error != null && failure == null) {
+                            failure = error.toString()
+                        }
+                    }
+                    withContext(Dispatchers.IO) {
+                        folderRef?.findFile(folderName)?.delete()
+                    }
+                    refreshKey++
+                    if (failure != null) {
+                        snackbarHostState.showSnackbar(failure)
+                    }
+                }
             },
         )
     }
@@ -801,4 +1016,98 @@ internal fun resolveFolder(
         doc = doc.findFile(name) ?: return null
     }
     return doc
+}
+
+/**
+ * The unified folder list: local files merged with the cached
+ * catalog, pull-to-refresh for a catalog refresh. Browsing and
+ * playing downloaded videos never wait on the network.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun UnifiedFolderList(
+    entries: List<LibraryEntry>,
+    positions: PositionStore,
+    online: Boolean,
+    refreshing: Boolean,
+    listState: androidx.compose.foundation.lazy.LazyListState,
+    selectedKeys: Set<String>,
+    modifier: Modifier = Modifier,
+    onRefresh: () -> Unit,
+    onOpenSubfolder: (name: String) -> Unit,
+    onPlayFile: (uri: String, title: String) -> Unit,
+    onToggleSelect: (key: String) -> Unit,
+    onDownload: (relpath: String) -> Unit,
+    onDownloadNow: (relpath: String) -> Unit,
+    onDownloadFolder: (name: String) -> Unit,
+    onRename: (name: String) -> Unit,
+    onDeleteEverywhere: (entry: LibraryEntry.Media) -> Unit,
+    onDeleteFolderEverywhere: (name: String) -> Unit,
+) {
+    val app = App.get()
+    val scope = rememberCoroutineScope()
+    PullToRefreshBox(
+        isRefreshing = refreshing,
+        onRefresh = onRefresh,
+        modifier = modifier,
+    ) {
+        if (entries.isEmpty()) {
+            EmptyFolder(Modifier.fillMaxSize())
+        } else {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                state = listState,
+                contentPadding = PaddingValues(vertical = 8.dp),
+            ) {
+                items(entries, key = { entry ->
+                    when (entry) {
+                        is LibraryEntry.Dir -> "dir:" + entry.name
+                        is LibraryEntry.Media -> "media:" + entry.relpath
+                    }
+                }) { entry ->
+                    when (entry) {
+                        is LibraryEntry.Dir -> UnifiedDirRow(
+                            entry = entry,
+                            onClick = { onOpenSubfolder(entry.name) },
+                            onDownloadAll = { onDownloadFolder(entry.name) },
+                            onDelete = {
+                                onDeleteFolderEverywhere(entry.name)
+                            },
+                        )
+                        is LibraryEntry.Media -> UnifiedMediaRow(
+                            entry = entry,
+                            positions = positions,
+                            online = online,
+                            isSelected = entry.relpath in selectedKeys,
+                            selectionActive = selectedKeys.isNotEmpty(),
+                            onIconClick = { onToggleSelect(entry.relpath) },
+                            onClick = {
+                                when {
+                                    selectedKeys.isNotEmpty() ->
+                                        onToggleSelect(entry.relpath)
+                                    entry.localUri != null ->
+                                        onPlayFile(entry.localUri, entry.name)
+                                    else -> onDownload(entry.relpath)
+                                }
+                            },
+                            onDownload = { onDownload(entry.relpath) },
+                            onDownloadNow = { onDownloadNow(entry.relpath) },
+                            onPause = { app.downloads.pause(entry.relpath) },
+                            onResume = { app.downloads.resume(entry.relpath) },
+                            onCancelDownload = {
+                                app.downloads.cancel(entry.relpath)
+                            },
+                            onRemoveDownload = {
+                                scope.launch {
+                                    app.catalog.removeDownload(entry.relpath)
+                                }
+                            },
+                            onRename = { onRename(entry.name) },
+                            onDelete = { onDeleteEverywhere(entry) },
+                        )
+                    }
+                }
+            }
+        }
+    }
 }

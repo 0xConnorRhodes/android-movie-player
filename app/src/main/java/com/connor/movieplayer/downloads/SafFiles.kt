@@ -1,0 +1,152 @@
+package com.connor.movieplayer.downloads
+
+import android.content.Context
+import android.net.Uri
+import android.os.Environment
+import android.os.StatFs
+import android.os.storage.StorageManager
+import android.provider.DocumentsContract
+import androidx.documentfile.provider.DocumentFile
+import com.connor.movieplayer.data.Relpath
+
+/**
+ * SAF tree helpers for downloads and the mirror rule. Everything is
+ * keyed by relpath under the granted root, the same keying progress
+ * sync uses, so a downloaded file lands exactly where a synced copy
+ * would and resume positions keep working unchanged.
+ */
+object SafFiles {
+
+    /** Partial-download suffix. A partial file is never playable and
+     *  never listed (it is not a media name). */
+    const val PART_SUFFIX = ".part"
+
+    fun rootDoc(context: Context, rootUri: String): DocumentFile? =
+        runCatching { DocumentFile.fromTreeUri(context, Uri.parse(rootUri)) }
+            .getOrNull()
+
+    /** Resolve (optionally creating) the folder for [folderRelpath]
+     *  ("" is the root itself). Null when it cannot be resolved or
+     *  created, for example a read-only grant. */
+    fun folderFor(
+        context: Context,
+        rootUri: String,
+        folderRelpath: String,
+        create: Boolean,
+    ): DocumentFile? {
+        var doc = rootDoc(context, rootUri) ?: return null
+        if (folderRelpath.isEmpty()) return doc
+        for (part in folderRelpath.split('/')) {
+            if (part.isEmpty()) continue
+            val next = doc.findFile(part)?.takeIf { it.isDirectory }
+                ?: if (create) doc.createDirectory(part) else null
+            doc = next ?: return null
+        }
+        return doc
+    }
+
+    fun fileFor(context: Context, rootUri: String, relpath: String): DocumentFile? {
+        val folder = folderFor(
+            context, rootUri, relpath.substringBeforeLast('/', ""), create = false
+        ) ?: return null
+        return folder.findFile(relpath.substringAfterLast('/'))
+            ?.takeIf { it.isFile }
+    }
+
+    fun exists(context: Context, rootUri: String, relpath: String): Boolean =
+        fileFor(context, rootUri, relpath) != null
+
+    /** Delete one file by relpath. True when it is gone afterwards. */
+    fun delete(context: Context, rootUri: String, relpath: String): Boolean {
+        val file = fileFor(context, rootUri, relpath) ?: return true
+        return runCatching { file.delete() }.getOrDefault(false)
+    }
+
+    /**
+     * Every file under the root as relpath to document uri, walked
+     * with one projected query per folder. Includes non-media files:
+     * the mirror rule covers every file, however it got there.
+     */
+    fun walkFiles(context: Context, rootUri: String): Map<String, Uri> {
+        val out = LinkedHashMap<String, Uri>()
+        val tree = Uri.parse(rootUri)
+        val rootId = runCatching { DocumentsContract.getTreeDocumentId(tree) }
+            .getOrNull() ?: return out
+        val resolver = context.contentResolver
+        val stack = ArrayDeque<Pair<String, String>>() // docId to relpath prefix
+        stack.addLast(rootId to "")
+        val seen = HashSet<String>()
+        while (stack.isNotEmpty()) {
+            val (parentId, prefix) = stack.removeLast()
+            if (!seen.add(parentId)) continue
+            val childrenUri =
+                DocumentsContract.buildChildDocumentsUriUsingTree(tree, parentId)
+            runCatching {
+                resolver.query(childrenUri, PROJECTION, null, null, null)
+            }.getOrNull()?.use { c ->
+                val iId = c.getColumnIndexOrThrow(
+                    DocumentsContract.Document.COLUMN_DOCUMENT_ID
+                )
+                val iName = c.getColumnIndexOrThrow(
+                    DocumentsContract.Document.COLUMN_DISPLAY_NAME
+                )
+                val iMime = c.getColumnIndexOrThrow(
+                    DocumentsContract.Document.COLUMN_MIME_TYPE
+                )
+                while (c.moveToNext()) {
+                    val id = c.getString(iId) ?: continue
+                    val name = c.getString(iName) ?: continue
+                    val relpath = if (prefix.isEmpty()) name else "$prefix/$name"
+                    if (c.getString(iMime) ==
+                        DocumentsContract.Document.MIME_TYPE_DIR
+                    ) {
+                        stack.addLast(id to relpath)
+                    } else {
+                        out[relpath] =
+                            DocumentsContract.buildDocumentUriUsingTree(tree, id)
+                    }
+                }
+            }
+        }
+        return out
+    }
+
+    /** Media relpaths present on device, for downloaded counts. */
+    fun localMediaRelpaths(context: Context, rootUri: String): Set<String> =
+        walkFiles(context, rootUri).keys
+            .filter { com.connor.movieplayer.data.MediaSupport.isMedia(it) }
+            .toSet()
+
+    /**
+     * Free bytes on the volume holding the root. Uses the storage
+     * volume for the tree uri where the platform supports it, else
+     * the primary storage stat. -1 when unknown.
+     */
+    fun freeBytes(context: Context, rootUri: String): Long {
+        val sm = context.getSystemService(StorageManager::class.java)
+        if (sm != null && android.os.Build.VERSION.SDK_INT >= 29) {
+            val volume = runCatching { sm.getStorageVolume(Uri.parse(rootUri)) }
+                .getOrNull()
+            val uuid = volume?.uuid
+            if (uuid != null) {
+                val allocatable = runCatching {
+                    sm.getAllocatableBytes(uuid)
+                }.getOrDefault(-1L)
+                if (allocatable >= 0) return allocatable
+            }
+        }
+        return runCatching {
+            StatFs(Environment.getExternalStorageDirectory().path).availableBytes
+        }.getOrDefault(-1L)
+    }
+
+    /** Relpath of a document uri under the root, or null. */
+    fun relpathOf(rootUri: String, fileUri: String): String? =
+        Relpath.of(rootUri, fileUri)
+
+    private val PROJECTION = arrayOf(
+        DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+        DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+        DocumentsContract.Document.COLUMN_MIME_TYPE,
+    )
+}

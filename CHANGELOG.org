@@ -1,3 +1,41 @@
+* Selective downloads: unified library and download queue
+
+For a device without room for the whole library folder. A new
+per-device setting, "Show videos not on this device" (off by
+default, so existing installs behave as before), browses the full
+server catalog in the same library list: undownloaded videos show
+their server thumbnail, duration, and size, marked not downloaded,
+and folders show how many of their videos are on the device.
+Search and Continue Watching include undownloaded videos too.
+
+Tap an undownloaded video to download it (no streaming; it plays
+once downloaded). A download button sits on each undownloaded row,
+folders get Download all, and multi-select gains Download.
+Downloads land at the same relative path under the chosen folder,
+so progress sync keeps working unchanged. The queue runs in the
+background with a progress notification, is Wi-Fi only by default
+(a waiting download can be started one at a time with Download
+now), and resumes from the stopping point after the app or device
+restarts. Partial files never appear playable. File sizes and
+free space are shown, and a download that will not fit is blocked
+with both sizes named. Nothing is auto-deleted to make room.
+
+The catalog is cached on device, so the library opens instantly
+and downloaded videos browse and play fully offline; undownloaded
+entries stay visible, marked unavailable. After each completed
+catalog refresh the device mirrors the server: any file in the
+folder that is not in the catalog is deleted from the device,
+however it got there. A failed or offline refresh deletes
+nothing. Finishing a downloaded video offers Remove download in a
+bar over the player; removing frees device space and keeps the
+server copy. Delete always means everywhere (server and every
+device) behind one confirmation.
+
+Setup is the catalog server URL in Settings; auth reuses the sync
+username and password already stored on the device. Test
+connection probes the catalog with the values as typed and shows
+the raw result.
+
 * Ask agent: generic naming for the toolbar send feature (v150)
 
 The snowflake send feature is labeled Ask agent everywhere: the

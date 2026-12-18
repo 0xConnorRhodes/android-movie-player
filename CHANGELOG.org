@@ -36,7 +36,7 @@ username and password already stored on the device. Test
 connection probes the catalog with the values as typed and shows
 the raw result.
 
-* Ask agent: generic naming for the toolbar send feature (v150)
+* Ask agent: generic naming for the toolbar send feature (v151)
 
 The snowflake send feature is labeled Ask agent everywhere: the
 toolbar button, the composer, the Settings section, and the

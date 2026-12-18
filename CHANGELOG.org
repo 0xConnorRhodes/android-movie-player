@@ -1,4 +1,35 @@
-* Ask agent: Test connection button, and the token saves as typed (v155)
+* Ask agent: voice first — the snowflake records your message (v155)
+
+Tapping the snowflake now pauses playback, captures the file,
+position, and frame at that moment, and starts recording
+immediately — no composer first. A bottom sheet sized to its
+content shows the captured context, the elapsed time, and a live
+level meter, with Stop and send as the primary action and Cancel
+labeled "type instead". The recording is the Notes app's
+send-voice setup: OGG/Opus, ten-minute cap, auto-send at the cap.
+
+A voice send posts the audio with an empty message (the endpoint
+transcribes it and composes the movie message from the transcript)
+plus the same video context and frame. The sent confirmation shows
+the transcript the endpoint echoed back with the file and position
+it was attached to, dismisses itself after about two seconds, and
+resumes playback if it was playing before the tap. When the server
+answers without a transcript field the confirmation shows anyway.
+
+"type instead" stops and discards the recording and opens today's
+text composer with the same attachments; long-pressing the
+snowflake opens the composer directly, no recording. A denied
+microphone permission falls back to the composer with the raw
+permission error shown. A failed send keeps the recording, shows
+the raw error (HTTP status and response body verbatim), and offers
+Retry reusing the same send_id — the endpoint dedupes on it, so a
+retry after a lost response cannot double-send — plus the typing
+fallback.
+
+Settings are unchanged: the same endpoint URL and token drive both
+paths, and the Test connection button (v154) probes the same pair.
+
+* Ask agent: Test connection button, and the token saves as typed (v154)
 
 Two flaws in the Ask agent settings section, one visible, one not.
 
@@ -31,37 +62,6 @@ token with no Done, leaves Settings and returns with the label
 flipped to "set", exercises the button against a working pair, a
 wrong token, and an unreachable URL, then sends for real and checks
 the receiver saw both the labeled probe and the full multipart.
-
-* Ask agent: voice first — the snowflake records your message (v155)
-
-Tapping the snowflake now pauses playback, captures the file,
-position, and frame at that moment, and starts recording
-immediately — no composer first. A bottom sheet sized to its
-content shows the captured context, the elapsed time, and a live
-level meter, with Stop and send as the primary action and Cancel
-labeled "type instead". The recording is the Notes app's
-send-voice setup: OGG/Opus, ten-minute cap, auto-send at the cap.
-
-A voice send posts the audio with an empty message (the endpoint
-transcribes it and composes the movie message from the transcript)
-plus the same video context and frame. The sent confirmation shows
-the transcript the endpoint echoed back with the file and position
-it was attached to, dismisses itself after about two seconds, and
-resumes playback if it was playing before the tap. When the server
-answers without a transcript field the confirmation shows anyway.
-
-"type instead" stops and discards the recording and opens today's
-text composer with the same attachments; long-pressing the
-snowflake opens the composer directly, no recording. A denied
-microphone permission falls back to the composer with the raw
-permission error shown. A failed send keeps the recording, shows
-the raw error (HTTP status and response body verbatim), and offers
-Retry reusing the same send_id — the endpoint dedupes on it, so a
-retry after a lost response cannot double-send — plus the typing
-fallback.
-
-Settings are unchanged: the same endpoint URL and token drive both
-paths, and the Test connection button (v154) probes the same pair.
 
 * Selective downloads: unified library and download queue (v153)
 

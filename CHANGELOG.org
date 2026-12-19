@@ -1,3 +1,29 @@
+* Runs on Android 7.0 (API 24): minSdk lowered from 26
+
+The app installs and runs on Android 7.0 devices; the MediaPad M3
+runs stock 7.0. The floor moves from API 26 to API 24, targetSdk
+unchanged, and nothing changes on newer devices. java.time stays
+everywhere it is used (sync timestamps, telemetry, playback
+records): core library desugaring supplies it on API 24/25, so no
+call site was rewritten. The APK grows by about 0.8 MB for the
+desugared JDK libraries.
+
+Two places needed version guards. Downloads create their
+notification channel only on API 26+ (below that the notification
+falls back to pre-channel behavior) and start the foreground
+service through startService instead of startForegroundService.
+Picture-in-picture refuses below API 26, where the params-based
+API does not exist, and reports the refusal through the same
+telemetry path as the other PiP refusals.
+
+Clip export on API 24/25 no longer touches the API 26
+FileDescriptor MediaMuxer constructor: the muxer writes a cache
+file that is copied into the chosen document when the clip
+finishes, while API 26+ keeps writing into the document directly.
+Verified on API 24 hardware (install, launch, diagnostics log with
+desugared timestamps) and an API 24 emulator (folder grant,
+playback, recents), with the unit suite green at the new floor.
+
 * Watched catalog rows, starred folders, full screen that survives a task switch (v158)
 
 Catalog rows for videos that are not downloaded now carry the same

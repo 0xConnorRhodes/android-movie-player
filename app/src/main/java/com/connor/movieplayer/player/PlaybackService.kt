@@ -262,12 +262,13 @@ private class SessionPreamp(sessionId: Int) {
     }
 
     fun setGainDb(db: Float) {
-        val d = dp
-        if (d != null) {
-            d.setInputGainAllChannelsTo(db)
-            return
+        // dp exists only when the SDK_INT >= 28 check in init passed;
+        // lint cannot follow that across functions, so guard inline.
+        if (Build.VERSION.SDK_INT >= 28) {
+            dp?.setInputGainAllChannelsTo(db)
+        } else {
+            le?.setTargetGain(Preamp.toTargetGain(db))
         }
-        le?.setTargetGain(Preamp.toTargetGain(db))
     }
 
     fun release() {

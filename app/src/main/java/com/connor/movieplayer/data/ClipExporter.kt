@@ -8,11 +8,13 @@ import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMuxer
 import android.net.Uri
+import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.provider.DocumentsContract
 import android.util.Log
 import androidx.documentfile.provider.DocumentFile
 import com.connor.movieplayer.App
+import java.io.File
 import java.nio.ByteBuffer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -156,10 +158,8 @@ object ClipExporter {
         startUs: Long,
         endUs: Long,
     ): Long {
-        val pfd = context.contentResolver.openFileDescriptor(destUri, "rw")
-            ?: throw ExportException("Couldn't open the clip file for writing")
-        pfd.use {
-            val muxer = MediaMuxer(it.fileDescriptor, container)
+        DestMuxer(context, destUri, container).use { dest ->
+            val muxer = dest.muxer
             try {
                 val muxIdx = HashMap<Int, Int>()
                 var maxBuf = 1 shl 20
@@ -203,9 +203,10 @@ object ClipExporter {
                     extractor.advance()
                 }
                 muxer.stop()
+                dest.finish()
                 return bytes
             } finally {
-                runCatching { muxer.release() }
+                dest.close()
             }
         }
     }
@@ -229,10 +230,8 @@ object ClipExporter {
         startUs: Long,
         endUs: Long,
     ): Long {
-        val pfd = context.contentResolver.openFileDescriptor(destUri, "rw")
-            ?: throw ExportException("Couldn't open the clip file for writing")
-        pfd.use {
-            val muxer = MediaMuxer(it.fileDescriptor, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+        DestMuxer(context, destUri, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4).use { dest ->
+            val muxer = dest.muxer
             val audioExtractor = MediaExtractor()
             var decoder: MediaCodec? = null
             var encoder: MediaCodec? = null
@@ -349,15 +348,70 @@ object ClipExporter {
                     if (progressed) stalls = 0
                 }
                 muxer.stop()
+                dest.finish()
                 return bytes
             } finally {
-                runCatching { muxer.release() }
                 runCatching { decoder?.stop() }
                 runCatching { decoder?.release() }
                 runCatching { encoder?.stop() }
                 runCatching { encoder?.release() }
                 audioExtractor.release()
+                dest.close()
             }
+        }
+    }
+
+    /**
+     * The clip file's muxer. API 26+ writes straight into the
+     * destination document's file descriptor. API 24/25 has no
+     * FileDescriptor MediaMuxer constructor, so the muxer writes to a
+     * cache file that [finish] copies into the document and removes.
+     * close() is idempotent (the finally blocks close it, and so does
+     * use{}) and releases the muxer before the cache file goes away.
+     */
+    private class DestMuxer(
+        context: Context,
+        private val destUri: Uri,
+        container: Int,
+    ) : AutoCloseable {
+        private val resolver = context.contentResolver
+        private val pfd: ParcelFileDescriptor?
+        private val cache: File?
+        val muxer: MediaMuxer
+        private var closed = false
+
+        init {
+            if (Build.VERSION.SDK_INT >= 26) {
+                pfd = resolver.openFileDescriptor(destUri, "rw")
+                    ?: throw ExportException("Couldn't open the clip file for writing")
+                cache = null
+                muxer = MediaMuxer(pfd.fileDescriptor, container)
+            } else {
+                pfd = null
+                cache = File.createTempFile("clip-export", ".tmp", context.cacheDir)
+                muxer = MediaMuxer(cache.path, container)
+            }
+        }
+
+        /** Call after [muxer].stop(): drains the API 24/25 cache file
+         * into the destination document. */
+        fun finish() {
+            val f = cache ?: return
+            try {
+                resolver.openOutputStream(destUri, "w")?.use { out ->
+                    f.inputStream().use { it.copyTo(out) }
+                } ?: throw ExportException("Couldn't write the clip file")
+            } finally {
+                f.delete()
+            }
+        }
+
+        override fun close() {
+            if (closed) return
+            closed = true
+            runCatching { muxer.release() }
+            runCatching { pfd?.close() }
+            cache?.delete()
         }
     }
 

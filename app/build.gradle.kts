@@ -57,7 +57,7 @@ android {
 
     defaultConfig {
         applicationId = "com.connor.movieplayer"
-        minSdk = 26
+        minSdk = 24
         targetSdk = 35
         versionCode = (versionProps.getProperty("versionCode") ?: "1").toInt()
         versionName = versionProps.getProperty("versionName") ?: "1.0"
@@ -93,6 +93,9 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
+        // java.time (Instant/OffsetDateTime in the sync timestamps and
+        // telemetry) on the API 24/25 floor via desugared JDK libraries.
+        isCoreLibraryDesugaringEnabled = true
     }
     kotlinOptions { jvmTarget = "17" }
 
@@ -146,6 +149,9 @@ dependencies {
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.8.1")
     testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
+
+    // Desugared java.time for the API 24/25 minSdk floor.
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
 
     // Media3 (ExoPlayer + Media session)
     implementation("androidx.media3:media3-exoplayer:1.5.1")

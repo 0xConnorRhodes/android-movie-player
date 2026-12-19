@@ -28,12 +28,17 @@ class DownloadService : Service() {
 
     override fun onCreate() {
         super.onCreate()
-        val manager = getSystemService(NotificationManager::class.java)
-        manager?.createNotificationChannel(
-            NotificationChannel(
-                CHANNEL_ID, "Downloads", NotificationManager.IMPORTANCE_LOW
+        // Channels exist only on API 26+; on 24/25 NotificationCompat
+        // falls back to the pre-channel behavior (no channel, default
+        // importance for the builder), which is the intended floor.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val manager = getSystemService(NotificationManager::class.java)
+            manager?.createNotificationChannel(
+                NotificationChannel(
+                    CHANNEL_ID, "Downloads", NotificationManager.IMPORTANCE_LOW
+                )
             )
-        )
+        }
         val queue = App.get().downloads
         queue.onQueueChanged = { records -> render(records) }
         startForegroundWith(queue.records.value)
@@ -159,9 +164,15 @@ class DownloadService : Service() {
 
         fun start(context: Context) {
             runCatching {
-                context.startForegroundService(
-                    Intent(context, DownloadService::class.java)
-                )
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    context.startForegroundService(
+                        Intent(context, DownloadService::class.java)
+                    )
+                } else {
+                    context.startService(
+                        Intent(context, DownloadService::class.java)
+                    )
+                }
             }
         }
     }

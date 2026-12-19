@@ -126,6 +126,10 @@ class MainActivity : ComponentActivity() {
             App.get().telemetry.event("pip_refused", mapOf("reason" to "already_in_pip"))
             return
         }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+            App.get().telemetry.event("pip_refused", mapOf("reason" to "no_pip_api"))
+            return
+        }
         if (!packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) {
             App.get().telemetry.event("pip_refused", mapOf("reason" to "no_feature"))
             return

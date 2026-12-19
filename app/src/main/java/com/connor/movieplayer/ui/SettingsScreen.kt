@@ -65,7 +65,12 @@ import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(onBack: () -> Unit, onOpenGestures: () -> Unit) {
+fun SettingsScreen(
+    onBack: () -> Unit,
+    onOpenGestures: () -> Unit,
+    pendingImportUri: Uri? = null,
+    onPendingImportConsumed: () -> Unit = {},
+) {
     val settings = App.get().settings
     val selected = settings.accentState.value
 
@@ -88,6 +93,16 @@ fun SettingsScreen(onBack: () -> Unit, onOpenGestures: () -> Unit) {
                 .padding(16.dp)
                 .verticalScroll(rememberScrollState())
         ) {
+            ImportSection(
+                settings,
+                pendingUri = pendingImportUri,
+                onPendingConsumed = onPendingImportConsumed,
+            )
+
+            Spacer(Modifier.height(24.dp))
+            HorizontalDivider()
+            Spacer(Modifier.height(24.dp))
+
             Text("Accent color", style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.height(4.dp))
             Text(

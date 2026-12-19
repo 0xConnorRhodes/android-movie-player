@@ -1,6 +1,8 @@
 package com.connor.movieplayer
 
 import android.app.Application
+import android.net.Uri
+import androidx.compose.runtime.mutableStateOf
 import com.connor.movieplayer.data.FolderCache
 import com.connor.movieplayer.data.LibraryStore
 import com.connor.movieplayer.data.PendingSyncStore
@@ -24,6 +26,12 @@ import kotlinx.coroutines.launch
 
 class App : Application() {
     private val syncScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    /** A settings bundle opened from outside the app (the synced
+     *  settings folder, any file manager): MainActivity captures the
+     *  VIEW intent here, navigation pushes Settings, and the import
+     *  section takes the file with one approval tap, then this clears. */
+    val pendingImportUri = mutableStateOf<Uri?>(null)
 
     lateinit var library: LibraryStore
         private set

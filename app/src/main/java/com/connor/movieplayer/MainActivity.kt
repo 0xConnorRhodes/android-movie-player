@@ -2,6 +2,7 @@ package com.connor.movieplayer
 
 import android.Manifest
 import android.app.PictureInPictureParams
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Color
@@ -171,6 +172,7 @@ class MainActivity : ComponentActivity() {
             Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
         applyBarStyle(systemDark)
         ensureNotificationPermission()
+        captureImportIntent(intent)
         setContent {
             MovieTheme {
                 Surface(modifier = Modifier.fillMaxSize()) {
@@ -178,6 +180,20 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    /** A settings bundle opened from the synced settings folder (a
+     *  VIEW intent for a JSON file): park it for the settings screen,
+     *  which pushes itself forward and offers one approval tap. */
+    private fun captureImportIntent(intent: Intent?) {
+        if (intent?.action == Intent.ACTION_VIEW) {
+            intent.data?.let { App.get().pendingImportUri.value = it }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        captureImportIntent(intent)
     }
 
     /**
@@ -222,6 +238,15 @@ private fun AppRoot() {
     // user was instead of resetting to the Recents tab.
     val stateHolder = rememberSaveableStateHolder()
 
+    // A bundle opened from outside pushes Settings to the top so the
+    // import section is front and center with its approval tap.
+    val pendingImportUri = App.get().pendingImportUri.value
+    LaunchedEffect(pendingImportUri) {
+        if (pendingImportUri != null && backStack.lastOrNull() != Screen.Settings) {
+            backStack.add(Screen.Settings)
+        }
+    }
+
     // Bar icons track the effective backdrop: the player is dark even
     // in light mode, everything else follows the system theme.
     val systemDark = isSystemInDarkTheme()
@@ -257,7 +282,9 @@ private fun AppRoot() {
 
         is Screen.Settings -> SettingsScreen(
             onBack = { backStack.removeAt(backStack.lastIndex) },
-            onOpenGestures = { backStack.add(Screen.Gestures) }
+            onOpenGestures = { backStack.add(Screen.Gestures) },
+            pendingImportUri = pendingImportUri,
+            onPendingImportConsumed = { App.get().pendingImportUri.value = null },
         )
 
         is Screen.Gestures -> GesturesScreen(

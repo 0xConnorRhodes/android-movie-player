@@ -1,4 +1,4 @@
-* Watched catalog rows, starred folders, full screen that survives a task switch
+* Watched catalog rows, starred folders, full screen that survives a task switch (v158)
 
 Catalog rows for videos that are not downloaded now carry the same
 watched dim as downloaded rows. The watched state comes from the synced

@@ -1,3 +1,41 @@
+* Settings import: fill connection sections from a bundle file (v157)
+
+First setup on a new device no longer means typing server values by
+hand. Settings gains an Import settings section: pick a settings
+bundle file from the synced folder (or open one straight from the
+folder browser, which routes into the app as a VIEW intent), see
+which connection sections it fills and which fields this app does
+not use, approve once, and every value lands in the same encrypted
+storage the settings page writes through. The password and the Ask
+agent token are stored Keystore-encrypted exactly as if typed.
+
+After the import the three connection sections are probed with the
+values as stored, and each outcome is shown verbatim: OK (HTTP …)
+or the raw error text the section's own Test connection button
+would show. Values are never displayed anywhere in the flow — the
+summary names fields, the results name sections.
+
+A bundle addressed to another app is refused by name before any
+approval is offered, a malformed file shows the raw parse error, and
+fields the app does not know are reported as unused rather than
+silently dropped, so one bundle shape can carry a superset for
+several apps.
+
+The bundle format is generic across apps: JSON with the app id, a
+format version, and simple scalar fields keyed by stable names.
+
+Verified end to end on the pooled phone AVD (scripts/android-e2e/movie_player/settings-import.sh):
+a bundle opened through a MediaStore content URI lands on the import
+summary with nothing written until the approval tap, the sync, Ask
+agent, and Downloads probes each reach a local receiver through adb
+reverse and report OK, the imported password exists only as its
+encrypted pref, another app's bundle is refused with no Import
+button, and a broken file shows the raw error. Unit tests cover
+parse (wrong app, malformed, scalar coercion), the write-through
+apply (encrypted at rest, survives a store rebuild), and the section
+UI (gate before approval, raw outcomes, refusals) — 15 new tests,
+176 green in the suite.
+
 * Player toolbar in portrait, search focus, downloaded-row thumbnails (v156)
 
 Three findings from a tablet pass (600dp smallest width, portrait).

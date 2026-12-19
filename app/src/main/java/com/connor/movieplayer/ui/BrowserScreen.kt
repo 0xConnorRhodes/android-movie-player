@@ -24,11 +24,14 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PlayCircle
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.StarOutline
 import androidx.compose.material.icons.filled.VideoFile
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -67,6 +70,7 @@ import com.connor.movieplayer.downloads.LibraryEntry
 import com.connor.movieplayer.downloads.SafFiles
 import com.connor.movieplayer.downloads.formatSize
 import com.connor.movieplayer.downloads.mergeFolder
+import com.connor.movieplayer.ui.theme.starOrange
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
@@ -109,6 +113,7 @@ fun FolderBrowser(
     val online by app.network.online.collectAsState()
     val catalogRefreshing by app.catalog.refreshing.collectAsState()
     val localRevision by app.catalog.localRevision.collectAsState()
+    val starredFolders by app.starredFolders.stars.collectAsState()
     var localRelpaths by remember { mutableStateOf<Set<String>>(emptySet()) }
     var freeBytes by remember { mutableStateOf(-1L) }
     LaunchedEffect(showUndownloaded, localRevision, refreshKey) {
@@ -232,6 +237,33 @@ fun FolderBrowser(
         null
     }
 
+    // Watched-state for catalog rows without a local file: after each
+    // folder or catalog refresh, fetch the playback records for this
+    // folder's undownloaded catalog entries and mark the finished ones
+    // in RemoteWatchStore; the rows re-render as marks land. Pull-only,
+    // best-effort — offline or sync-off leaves the rows as they are.
+    // The catalog-refresh edge drives the key because a refresh that
+    // returns identical items must still re-check watched state.
+    var catalogRevision by remember { mutableStateOf(0) }
+    LaunchedEffect(catalogRefreshing) {
+        if (!catalogRefreshing) catalogRevision++
+    }
+    LaunchedEffect(screen, refreshKey, catalogRevision, localRelpaths) {
+        if (showUndownloaded) {
+            val prefix = if (screen.childPath.isEmpty()) {
+                ""
+            } else {
+                screen.childPath.joinToString("/") + "/"
+            }
+            val targets = catalogItems
+                .filter { it.relpath.startsWith(prefix) && it.relpath !in localRelpaths }
+                .map { it.relpath }
+            if (targets.isNotEmpty()) {
+                App.get().sync.reconcileCatalogRelpaths(targets)
+            }
+        }
+    }
+
     fun downloadOne(relpath: String, now: Boolean = false) {
         val message = enqueueDownload(relpath, now)
         if (message != null) {
@@ -294,7 +326,10 @@ fun FolderBrowser(
                     refreshing = catalogRefreshing,
                     listState = listState,
                     selectedKeys = selectedNames,
+                    childPath = screen.childPath,
                     modifier = Modifier.weight(1f),
+                    starredFolders = starredFolders,
+                    onToggleFolderStar = { app.starredFolders.toggle(it) },
                     onRefresh = {
                         refreshKey++
                         scope.launch { app.catalog.refresh() }
@@ -341,6 +376,14 @@ fun FolderBrowser(
                                 is BrowseItem.Dir -> DirRow(
                                     name = item.name,
                                     isEmpty = item.isEmpty,
+                                    starred = starredFolders.contains(
+                                        folderStarKey(screen.childPath, item.name)
+                                    ),
+                                    onToggleStar = {
+                                        app.starredFolders.toggle(
+                                            folderStarKey(screen.childPath, item.name)
+                                        )
+                                    },
                                     onClick = { onOpenSubfolder(item.name) },
                                     onRename = { pendingRename = RenameTarget(item.name, isFile = false) },
                                     onDelete = { pendingDelete = item.name },
@@ -761,6 +804,8 @@ private fun FolderHeader(
 private fun DirRow(
     name: String,
     isEmpty: Boolean,
+    starred: Boolean,
+    onToggleStar: () -> Unit,
     onClick: () -> Unit,
     onRename: () -> Unit,
     onDelete: () -> Unit,
@@ -796,6 +841,7 @@ private fun DirRow(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
+        if (starred) FolderStar()
         }
 
         MediaRowMenu(
@@ -806,6 +852,27 @@ private fun DirRow(
             onDelete = onDelete,
             onRename = onRename,
             deleteLabel = "Delete folder",
+            extraItems = {
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            if (starred) "Unstar folder" else "Star folder",
+                            color = starOrange(),
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(
+                            if (starred) Icons.Filled.Star else Icons.Filled.StarOutline,
+                            contentDescription = null,
+                            tint = starOrange(),
+                        )
+                    },
+                    onClick = {
+                        menuState.dismiss()
+                        onToggleStar()
+                    },
+                )
+            },
         )
     }
 }
@@ -1023,6 +1090,11 @@ internal fun resolveFolder(
  * catalog, pull-to-refresh for a catalog refresh. Browsing and
  * playing downloaded videos never wait on the network.
  */
+
+/** A folder's star key: its relpath under the library root, the same
+ *  path shape the catalog keys videos by. Root folders have no prefix. */
+internal fun folderStarKey(childPath: List<String>, folderName: String): String =
+    (childPath + folderName).joinToString("/")
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun UnifiedFolderList(
@@ -1032,6 +1104,7 @@ private fun UnifiedFolderList(
     refreshing: Boolean,
     listState: androidx.compose.foundation.lazy.LazyListState,
     selectedKeys: Set<String>,
+    childPath: List<String>,
     modifier: Modifier = Modifier,
     onRefresh: () -> Unit,
     onOpenSubfolder: (name: String) -> Unit,
@@ -1043,6 +1116,8 @@ private fun UnifiedFolderList(
     onRename: (name: String) -> Unit,
     onDeleteEverywhere: (entry: LibraryEntry.Media) -> Unit,
     onDeleteFolderEverywhere: (name: String) -> Unit,
+    starredFolders: Set<String>,
+    onToggleFolderStar: (folderRelpath: String) -> Unit,
 ) {
     val app = App.get()
     val scope = rememberCoroutineScope()
@@ -1068,6 +1143,10 @@ private fun UnifiedFolderList(
                     when (entry) {
                         is LibraryEntry.Dir -> UnifiedDirRow(
                             entry = entry,
+                            starred = starredFolders.contains(folderStarKey(childPath, entry.name)),
+                            onToggleStar = {
+                                onToggleFolderStar(folderStarKey(childPath, entry.name))
+                            },
                             onClick = { onOpenSubfolder(entry.name) },
                             onDownloadAll = { onDownloadFolder(entry.name) },
                             onDelete = {
@@ -1077,6 +1156,7 @@ private fun UnifiedFolderList(
                         is LibraryEntry.Media -> UnifiedMediaRow(
                             entry = entry,
                             positions = positions,
+                            remoteWatch = app.remoteWatch,
                             online = online,
                             isSelected = entry.relpath in selectedKeys,
                             selectionActive = selectedKeys.isNotEmpty(),

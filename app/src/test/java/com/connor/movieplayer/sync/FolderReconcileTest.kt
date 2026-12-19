@@ -6,6 +6,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.connor.movieplayer.App
 import com.connor.movieplayer.data.PendingSyncStore
 import com.connor.movieplayer.data.PositionStore
+import com.connor.movieplayer.data.RemoteWatchStore
 import com.connor.movieplayer.data.SettingsStore
 import com.connor.movieplayer.net.NetworkMonitor
 import com.connor.movieplayer.net.PlaybackApi
@@ -32,12 +33,14 @@ class FolderReconcileTest {
     private val context = ApplicationProvider.getApplicationContext<Context>()
     private val api = StubApi()
     private val positions = PositionStore(context)
+    private val remoteWatch = RemoteWatchStore(context)
     private val settings = SettingsStore(context)
     private val sync = PlaybackSync(
         settings,
         api,
         PendingSyncStore(context),
         positions,
+        remoteWatch,
         OnlineMonitor(context),
         rootProvider = { ROOT },
     )
@@ -158,7 +161,7 @@ class FolderReconcileTest {
     @Test
     fun `offline fetches nothing - the folder renders local state`() = runBlocking {
         val offline = PlaybackSync(
-            settings, api, PendingSyncStore(context), positions,
+            settings, api, PendingSyncStore(context), positions, remoteWatch,
             OfflineMonitor(context), rootProvider = { ROOT },
         )
         serve(updatedAt = "2030-01-02T00:00:00Z", finished = true)

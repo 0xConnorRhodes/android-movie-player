@@ -4,8 +4,11 @@ import com.connor.movieplayer.App
 import com.connor.movieplayer.data.PendingPush
 import com.connor.movieplayer.data.PendingSyncStore
 import com.connor.movieplayer.data.PositionStore
+import com.connor.movieplayer.data.RemoteWatchStore
 import com.connor.movieplayer.data.Relpath
 import com.connor.movieplayer.data.SettingsStore
+import com.connor.movieplayer.data.RemoteWatchStore.Companion.lookupWatched
+import com.connor.movieplayer.data.RemoteWatchStore.Companion.normalizeWatchKey
 import com.connor.movieplayer.net.NetworkMonitor
 import com.connor.movieplayer.net.PlaybackApi
 import com.connor.movieplayer.net.PlaybackState
@@ -28,6 +31,7 @@ class PlaybackSync(
     private val api: PlaybackApi,
     private val pending: PendingSyncStore,
     private val positions: PositionStore,
+    private val remoteWatch: RemoteWatchStore,
     private val network: NetworkMonitor,
     /** Resolves the current sync-root tree uri — the folder the user picked
      *  through the picker (the first granted root), i.e. the browse target.
@@ -120,6 +124,35 @@ class PlaybackSync(
     }
 
     /**
+     * Watched-state reconcile for catalog entries with no file on this
+     * device: fetch the playback docs for [relpaths] (catalog relpaths —
+     * the same library-root-relative keying progress sync uses) and record
+     * each finished one in [remoteWatch], so rows for videos not on this
+     * device — watched on another client, or watched here before the
+     * download was removed — render the same watched dim as downloaded
+     * rows. Pull-only, like [reconcileFolderUris]: nothing is ever pushed.
+     * Best-effort and silent: sync off, offline, or a failed fetch leaves
+     * the store untouched. Returns the number of relpaths found watched.
+     */
+    suspend fun reconcileCatalogRelpaths(relpaths: List<String>): Int {
+        if (!settings.syncEnabled) return 0
+        if (!isOnline) return 0
+        val rps = relpaths.map { normalizeWatchKey(it) }
+            .filter { it.isNotEmpty() }
+            .distinct()
+        if (rps.isEmpty()) return 0
+        val server = api.getMany(rps)
+        if (server.isEmpty()) return 0
+        val watched = rps.filter { lookupWatched(server, it)?.finished == true }
+        if (watched.isNotEmpty()) remoteWatch.markFinished(watched)
+        App.get().telemetry.event(
+            "catalog_reconcile",
+            mapOf("files" to rps.size, "watched" to watched.size)
+        )
+        return watched.size
+    }
+
+    /**
      * Record a position. Local-first: always writes to [pending] so the value
      * is never lost, then — only while online — attempts the immediate put and
      * clears the pending entry on success. While offline the call returns at
@@ -145,6 +178,10 @@ class PlaybackSync(
         val at = api.put(rp, positionMs, speed, durationMs, settings.deviceName, finished)
         if (at != null) {
             pending.remove(rp)
+            // The write landed: the catalog can already trust it as watched,
+            // so removing the download right after finishing does not lose
+            // the dim while the next reconcile is still pending.
+            if (finished) remoteWatch.markFinished(listOf(rp))
             if (loggedPushOk.add(rp)) {
                 App.get().telemetry.event("push_ok", mapOf("relpath" to rp))
             }
@@ -189,6 +226,7 @@ class PlaybackSync(
                 )
                 if (at != null) {
                     pending.remove(p.relpath)
+                    if (p.finished) remoteWatch.markFinished(listOf(p.relpath))
                     // Record the flushed state so the next reconcile doesn't
                     // mistake our own write for a newer remote position.
                     uriForRelpath(p.relpath)?.let {

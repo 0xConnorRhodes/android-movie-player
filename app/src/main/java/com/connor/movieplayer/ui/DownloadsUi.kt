@@ -31,6 +31,8 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.StarOutline
 import androidx.compose.material.icons.filled.VideoFile
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenuItem
@@ -70,6 +72,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.connor.movieplayer.App
 import com.connor.movieplayer.data.PositionStore
+import com.connor.movieplayer.data.RemoteWatchStore
 import com.connor.movieplayer.downloads.DownloadRecord
 import com.connor.movieplayer.downloads.DownloadState
 import com.connor.movieplayer.downloads.DownloadStatus
@@ -77,6 +80,7 @@ import com.connor.movieplayer.downloads.EnqueueResult
 import com.connor.movieplayer.downloads.LibraryEntry
 import com.connor.movieplayer.downloads.SafFiles
 import com.connor.movieplayer.downloads.formatSize
+import com.connor.movieplayer.ui.theme.starOrange
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -112,6 +116,8 @@ private fun rememberThumbnail(relpath: String, enabled: Boolean): Bitmap? {
 @Composable
 fun UnifiedDirRow(
     entry: LibraryEntry.Dir,
+    starred: Boolean,
+    onToggleStar: () -> Unit,
     onClick: () -> Unit,
     onDownloadAll: () -> Unit,
     onDelete: () -> Unit,
@@ -151,6 +157,8 @@ fun UnifiedDirRow(
                     )
                 }
             }
+            // The star sits right-justified, left of any trailing action.
+            if (starred) FolderStar()
             if (entry.totalCount > entry.downloadedCount) {
                 IconButton(onClick = onDownloadAll) {
                     Icon(
@@ -168,6 +176,25 @@ fun UnifiedDirRow(
             onDelete = onDelete,
             deleteLabel = "Delete folder everywhere",
             extraItems = {
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            if (starred) "Unstar folder" else "Star folder",
+                            color = starOrange(),
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(
+                            if (starred) Icons.Filled.Star else Icons.Filled.StarOutline,
+                            contentDescription = null,
+                            tint = starOrange(),
+                        )
+                    },
+                    onClick = {
+                        menuState.dismiss()
+                        onToggleStar()
+                    },
+                )
                 if (entry.totalCount > entry.downloadedCount) {
                     DropdownMenuItem(
                         text = { Text("Download all") },
@@ -190,6 +217,7 @@ fun UnifiedDirRow(
 fun UnifiedMediaRow(
     entry: LibraryEntry.Media,
     positions: PositionStore,
+    remoteWatch: RemoteWatchStore,
     online: Boolean,
     isSelected: Boolean = false,
     selectionActive: Boolean = false,
@@ -205,7 +233,7 @@ fun UnifiedMediaRow(
     onDelete: () -> Unit,
 ) {
     val menuState = rememberLongPressMenuState()
-    val watch = rememberUnifiedWatchState(positions, entry.localUri)
+    val watch = rememberUnifiedWatchState(positions, remoteWatch, entry)
     val thumbnail = rememberThumbnail(
         entry.relpath,
         // The catalog thumbnail belongs to the video, not to where the
@@ -214,7 +242,12 @@ fun UnifiedMediaRow(
         // cache misses while offline.
         enabled = entry.hasThumbnail,
     )
-    val dim = watch.finished && entry.downloaded && !isSelected
+    // Watched: the finished flag, wherever it came from — this device's
+    // playback (downloaded rows read PositionStore) or the synced playback
+    // records (rows without a local file read RemoteWatchStore). Same dim
+    // for both, and a selected row is being acted on so it keeps full
+    // strength.
+    val dim = watch.finished && !isSelected
     Box {
         Row(
             modifier = Modifier
@@ -413,15 +446,36 @@ fun UnifiedMediaRow(
 
 private class UnifiedWatch(val finished: Boolean, val resumeMs: Long)
 
+/** The estate's starred-row star: filled, orange, right-justified, indicator
+ *  only — starring and unstarring go through the long-press menu. */
+@Composable
+fun FolderStar(modifier: Modifier = Modifier) {
+    Icon(
+        Icons.Filled.Star,
+        contentDescription = "Starred",
+        tint = starOrange(),
+        modifier = modifier
+            .padding(horizontal = 8.dp)
+            .size(22.dp),
+    )
+}
+
 @Composable
 private fun rememberUnifiedWatchState(
     positions: PositionStore,
-    uri: String?,
+    remoteWatch: RemoteWatchStore,
+    entry: LibraryEntry.Media,
 ): UnifiedWatch {
     val revision by positions.changes.collectAsState()
-    return remember(revision, uri) {
-        if (uri == null) UnifiedWatch(false, 0L)
-        else UnifiedWatch(positions.isFinished(uri), positions.get(uri))
+    val remoteRevision by remoteWatch.changes.collectAsState()
+    return remember(revision, remoteRevision, entry.relpath, entry.localUri) {
+        if (entry.localUri != null) {
+            UnifiedWatch(positions.isFinished(entry.localUri), positions.get(entry.localUri))
+        } else {
+            // Not on this device: watched is whatever the synced playback
+            // records say for this relpath (PlaybackSync reconciles them in).
+            UnifiedWatch(remoteWatch.isFinished(entry.relpath), 0L)
+        }
     }
 }
 
@@ -780,6 +834,7 @@ fun SearchScreen(
                     UnifiedMediaRow(
                         entry = entry,
                         positions = app.positions,
+                        remoteWatch = app.remoteWatch,
                         online = online,
                         onClick = {
                             val uri = entry.localUri

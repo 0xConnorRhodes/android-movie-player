@@ -9,7 +9,9 @@ import com.connor.movieplayer.data.PendingSyncStore
 import com.connor.movieplayer.data.PositionStore
 import com.connor.movieplayer.data.RecentsRepository
 import com.connor.movieplayer.data.RecentStore
+import com.connor.movieplayer.data.RemoteWatchStore
 import com.connor.movieplayer.data.SettingsStore
+import com.connor.movieplayer.data.StarredFolders
 import com.connor.movieplayer.downloads.CatalogApi
 import com.connor.movieplayer.downloads.CatalogStore
 import com.connor.movieplayer.downloads.DownloadQueue
@@ -39,6 +41,10 @@ class App : Application() {
         private set
     lateinit var positions: PositionStore
         private set
+    lateinit var remoteWatch: RemoteWatchStore
+        private set
+    lateinit var starredFolders: StarredFolders
+        private set
     lateinit var recents: RecentStore
         private set
     lateinit var recentsRepo: RecentsRepository
@@ -66,6 +72,8 @@ class App : Application() {
         library = LibraryStore(this)
         folderCache = FolderCache(this)
         positions = PositionStore(this)
+        remoteWatch = RemoteWatchStore(this)
+        starredFolders = StarredFolders(this)
         recents = RecentStore(this)
         settings = SettingsStore(this)
         network = NetworkMonitor(this).also { it.register() }
@@ -84,6 +92,7 @@ class App : Application() {
             ),
             PendingSyncStore(this),
             positions,
+            remoteWatch,
             network,
             browseRoot,
         )

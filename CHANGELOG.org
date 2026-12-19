@@ -1,3 +1,38 @@
+* Watched catalog rows, starred folders, full screen that survives a task switch
+
+Catalog rows for videos that are not downloaded now carry the same
+watched dim as downloaded rows. The watched state comes from the synced
+playback records: a finished record for that relpath — written by any
+device, or by this one before its download was removed — marks the row,
+so a course video watched on the TV reads as watched here without ever
+having been downloaded. Matching is by the full library-relative path
+only, never by title, so two same-named files in different folders
+cannot mark each other. Marks land when a folder or catalog refresh
+settles and after a playback finish pushes, and they survive a restart;
+nothing is pushed by the check itself. The evidence scenario renders the
+three row kinds side by side (downloaded watched, not-downloaded
+watched, not-downloaded unwatched) with pixel-measured dimming
+(scripts/android-e2e/movie_player/catalog-watched.sh).
+
+Folders take a star: long-press a folder row and choose "Star folder"
+("Unstar folder" once starred), and the row shows the filled orange star
+of the estate's starred treatment, right-justified to the left of the
+row's download button. Stars are per-device, survive restart and catalog
+refresh, and the existing menu actions (download all, rename, delete)
+are untouched. Used to mark the course currently being worked through.
+
+Full-screen playback also survives switching apps and back. The system
+bars are hidden as a standing decision that is re-applied on every
+foreground regain (resume and window focus), not only when the decision
+changes — some devices (Alldocube tablet) re-show the bars behind the
+app on a task-switch return, which used to leave them stuck visible
+until the toolbar toggle was used twice. The toolbar's explicit
+non-fullscreen choice is part of the decision and is preserved across
+the switch: a manual bars-up stays up. Verified on the phone AVD with a
+deterministic bars probe and screenshots of both states
+(scripts/android-e2e/movie_player/immersive-resume.sh); the Alldocube
+itself was not reachable from the build host during this change.
+
 * Settings import: fill connection sections from a bundle file (v157)
 
 First setup on a new device no longer means typing server values by

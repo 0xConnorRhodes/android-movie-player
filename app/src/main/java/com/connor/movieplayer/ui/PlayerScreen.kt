@@ -506,14 +506,44 @@ fun PlayerScreen(
     // touching playback; the bars still reappear transiently on a swipe
     // while full screen (systemBarsBehavior). Also restore the pre-player
     // screen-brightness override on exit.
+    //
+    // The decision goes through [systemBars] and is re-applied on every
+    // foreground regain (ON_RESUME, window focus gain): some devices
+    // (Alldocube tablet, 2026-12) re-show the bars behind the app on a
+    // task-switch return, and a change-only apply left them stuck visible
+    // until the toolbar toggle was used twice. The manual-out override is
+    // part of the decision, so a regain never fights the user's explicit
+    // non-fullscreen choice.
+    val systemBars = remember(window) {
+        SystemBars(
+            hide = {
+                window?.let { WindowCompat.getInsetsController(it, it.decorView) }
+                    ?.hide(SystemBars.BARS)
+            },
+            show = {
+                window?.let { WindowCompat.getInsetsController(it, it.decorView) }
+                    ?.show(SystemBars.BARS)
+            },
+        )
+    }
     DisposableEffect(window) {
         val controller = window?.let { WindowCompat.getInsetsController(it, it.decorView) }
-        controller?.systemBarsBehavior =
-            WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        controller?.systemBarsBehavior = SystemBars.SWIPE_BEHAVIOR
         val originalBrightness = window?.attributes?.screenBrightness
             ?: WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+        val focusListener =
+            android.view.ViewTreeObserver.OnWindowFocusChangeListener { hasFocus ->
+                if (hasFocus) systemBars.apply()
+            }
+        view.viewTreeObserver.addOnWindowFocusChangeListener(focusListener)
+        val lifecycleObserver = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) systemBars.apply()
+        }
+        lifecycleOwner.lifecycle.addObserver(lifecycleObserver)
         onDispose {
             manualFullScreenOut = false
+            lifecycleOwner.lifecycle.removeObserver(lifecycleObserver)
+            view.viewTreeObserver.removeOnWindowFocusChangeListener(focusListener)
             controller?.show(WindowInsetsCompat.Type.systemBars())
             window?.let { w ->
                 val lp = w.attributes
@@ -523,13 +553,7 @@ fun PlayerScreen(
         }
     }
     LaunchedEffect(fullScreen, inPip) {
-        val controller = window?.let { WindowCompat.getInsetsController(it, it.decorView) }
-            ?: return@LaunchedEffect
-        if (fullScreen && !inPip) {
-            controller.hide(WindowInsetsCompat.Type.systemBars())
-        } else {
-            controller.show(WindowInsetsCompat.Type.systemBars())
-        }
+        systemBars.decide(hidden = fullScreen && !inPip)
     }
 
     // Follow the device sensor for rotation in all four orientations, but

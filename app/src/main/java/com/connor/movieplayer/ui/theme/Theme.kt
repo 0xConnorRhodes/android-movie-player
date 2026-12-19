@@ -85,3 +85,12 @@ internal fun contentOn(color: Color): Color =
     } else {
         Color.White
     }
+
+/** The star accent: the filled row star and the menu's star item are this
+ *  orange, distinct from the app's accent primary — the estate-wide starred
+ *  treatment (podcasts app starred episodes, approved mockups 2026-12-09). */
+private val StarOrangeLight = Color(0xFFEF6C00)  // material orange 800, light mode
+private val StarOrangeDark = Color(0xFFFFB74D)   // material orange 300, dark mode
+
+@Composable
+fun starOrange(): Color = if (isSystemInDarkTheme()) StarOrangeDark else StarOrangeLight

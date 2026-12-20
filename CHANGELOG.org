@@ -1,3 +1,20 @@
+* Videos folder without the system picker (file-path library roots)
+
+The "Add folder" entry points now open an in-app folder browser on
+Android versions where the system folder picker offers no storage
+roots (on stock Android 7.0 the picker lists only Recents, so a
+folder grant could never complete there). The browser asks for
+storage permission, lists the folders on shared storage, and grants
+the picked folder; the granted folder behaves exactly like a picker
+grant — its videos list in the Folders and New tabs, and playback,
+resume positions, sync, rename, delete, downloads, and clips all
+work, because sync keys a file by its path under the folder the same
+way SAF keys by document id. The storage permissions are declared
+for API 25 and below only; Android 8 and newer see no change — the
+system picker, SAF grants, and every listing path are untouched. If
+a folder cannot be read, the raw system error shows in the folder
+view instead of an empty list.
+
 * Settings import over ADB: the bundle applies from adb shell, gated like the in-app import (v162)
 
 The settings bundle the in-app import takes now also arrives over

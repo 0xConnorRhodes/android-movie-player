@@ -152,11 +152,13 @@ import com.connor.movieplayer.App
 import com.connor.movieplayer.BuildConfig
 import com.connor.movieplayer.player.Preamp
 import com.connor.movieplayer.GestureDefaults
+import com.connor.movieplayer.GestureLiveModes
 import com.connor.movieplayer.InPip
 import com.connor.movieplayer.MainActivity
 import com.connor.movieplayer.PlayerAction
 import com.connor.movieplayer.PlayerConfig
 import com.connor.movieplayer.PlayerGesture
+import com.connor.movieplayer.SwipeLiveMode
 import com.connor.movieplayer.R
 import com.connor.movieplayer.data.MediaSupport
 import com.connor.movieplayer.data.captureAgentFrame
@@ -1024,6 +1026,13 @@ fun PlayerScreen(
                     // soon as the motion is unambiguous (see the classifier
                     // below); UNDECIDED two-finger motion applies no transform.
                     var twoFingerMode = TwoFingerMode.UNDECIDED
+                    // Set once the armed swipe sees real vertical travel
+                    // (twoFingerSwipeSlopPx past the hold anchor). Before the
+                    // commit the gesture applies nothing, so resting drift on
+                    // a two-finger TAP never moves brightness — and a lift
+                    // without the commit falls back to the two-finger tap
+                    // action, so a slow tap still toggles play/pause.
+                    var twoFingerSwipeCommitted = false
                     // Hold-to-arm watch for the two-finger swipe: fills the
                     // fingertip glow over TwoFingerHoldMs, then locks the
                     // gesture into SWIPE. Cancelled by any motion past slop
@@ -1044,7 +1053,13 @@ fun PlayerScreen(
                     // applies — no tap-swipe, no pan, no scrub, no zoom.
                     var dtapHoldArmed = false
                     var dtapHoldStartBrightness = 0f
+                    var dtapHoldStartVolume = 0f
                     var dtapHoldStartY = 0f
+                    // Set once the armed drag passes the swipe slop from the
+                    // arm anchor; before it the gesture applies nothing (a
+                    // resting double-tap-hold never leaks a level change),
+                    // mirroring the two-finger swipe commit gate.
+                    var dtapHoldCommitted = false
                     // Brightness-swipe anchors, captured when the swipe
                     // commits (mid-gesture), so re-anchoring the origin on a
                     // pointer re-land can't eat the accumulated swipe.
@@ -1145,23 +1160,51 @@ fun PlayerScreen(
                         !tapSwipeArmed
 
                     // Tap-and-hold fires the long-press action (toggle zoom by
-                    // default). Cancelled if the finger moves past slop or a
-                    // second finger joins. A press that could still be the
-                    // second half of a double tap or a tap-swipe never arms it
-                    // at all: a lazy second press used to fire TOGGLE_ZOOM
-                    // mid-gesture and dump a zoomed video back to 1x under the
-                    // double-tap / volume attempt.
+                    // default). The hold is VISIBLE: a fingertip glow fills over
+                    // the whole delay and a ring flash confirms the fire, so a
+                    // deliberate hold never feels like an instant misfire.
+                    // Cancelled if the finger moves past slop or a second finger
+                    // joins (the glow dies with the job). A press that could
+                    // still be the second half of a double tap or a tap-swipe
+                    // never arms it at all: a lazy second press used to fire
+                    // TOGGLE_ZOOM mid-gesture and dump a zoomed video back to 1x
+                    // under the double-tap / volume attempt.
                     val longPressJob: Job? =
                         if (downForDoubleTap || tapSwipeArmed) null
                         else scope.launch {
-                            delay(PlayerConfig.ControlsLongPressMs)
+                            // A hold that lands on the OSD chrome does nothing —
+                            // don't even glow, only holds on the video act.
+                            if (gestures.controlsVisible && osdHits.contains(first.position)) {
+                                return@launch
+                            }
+                            holdGlowSingle = true
+                            holdGlowA = singlePrev
+                            holdGlowB = singlePrev
+                            twoFingerHoldProgress = 0f
+                            holdGlowOn = true
+                            // The fill IS the delay: when it completes, the
+                            // hold is old enough to act (ControlsLongPressMs).
+                            animate(
+                                0f, 1f,
+                                animationSpec = tween(
+                                    PlayerConfig.ControlsLongPressMs.toInt()
+                                ),
+                            ) { v, _ -> twoFingerHoldProgress = v }
+                            // A lift before now cancelled this job at gesture-end
+                            // cleanup, so reaching this line means the finger is
+                            // still resting.
                             if (!significantMove && maxPointers < 2) {
-                                // Don't fire from a hold that lands on the OSD
-                                // chrome — only holds on the video act.
+                                // Re-check chrome: the controls may have auto-hidden
+                                // or appeared while the glow ran.
                                 if (gestures.controlsVisible && osdHits.contains(first.position)) {
+                                    holdGlowOn = false
+                                    twoFingerHoldProgress = 0f
                                     return@launch
                                 }
                                 longPressFired = true
+                                holdGlowOn = false
+                                twoFingerHoldProgress = 0f
+                                armedFlashSeq++
                                 val action = gestures.map[PlayerGesture.LONG_PRESS]
                                     ?: PlayerAction.NONE
                                 trace.type = "longPress"
@@ -1172,49 +1215,24 @@ fun PlayerScreen(
                                 trace.endPanY = panY
                                 telemetry.event("gesture", trace.toPayload())
                                 performGestureAction(action, first.position, w, h, center)
+                            } else {
+                                holdGlowOn = false
+                                twoFingerHoldProgress = 0f
                             }
                         }
 
-                    // Continuous brightness tracking applies when both swipe
-                    // directions are still bound to their default brightness
-                    // actions; any other mapping keeps the discrete
+                    // Live (continuous) tracking modes, resolved from the
+                    // gesture map once per gesture. A pair of swipe directions
+                    // still bound to matching up/down steps tracks that level
+                    // continuously; any other mapping keeps the discrete
                     // fire-on-lift dispatch through the gesture map.
-                    val swipeContinuous =
-                        gestures.map[PlayerGesture.TWO_FINGER_SWIPE_UP] ==
-                            PlayerAction.BRIGHTNESS_UP &&
-                            gestures.map[PlayerGesture.TWO_FINGER_SWIPE_DOWN] ==
-                                PlayerAction.BRIGHTNESS_DOWN
-
-                    // Continuous volume tracking applies when both tap-swipe
-                    // directions are still bound to their default volume
-                    // actions; any other mapping keeps the discrete
-                    // fire-on-lift dispatch through the gesture map.
-                    val tapSwipeContinuous =
-                        gestures.map[PlayerGesture.TAP_SWIPE_UP] ==
-                            PlayerAction.VOLUME_UP &&
-                            gestures.map[PlayerGesture.TAP_SWIPE_DOWN] ==
-                                PlayerAction.VOLUME_DOWN
-
-                    // Continuous speed tracking applies when both horizontal
-                    // tap-swipe directions are still bound to their default
-                    // speed actions; any other mapping keeps the discrete
-                    // fire-on-lift dispatch through the gesture map.
+                    val swipeContinuous = GestureLiveModes.twoFingerSwipe(gestures.map)
+                    val tapSwipeContinuous = GestureLiveModes.tapSwipe(gestures.map)
                     val tapSwipeSpeedContinuous =
-                        gestures.map[PlayerGesture.TAP_SWIPE_RIGHT] ==
-                            PlayerAction.SPEED_UP &&
-                            gestures.map[PlayerGesture.TAP_SWIPE_LEFT] ==
-                                PlayerAction.SPEED_DOWN
-
-                    // Continuous brightness tracking for the double-tap-hold
-                    // drag: same rule as the two-finger swipe — only while
-                    // both new entries are still bound to their default
-                    // brightness actions; any other mapping keeps the
-                    // discrete fire-on-lift dispatch through the gesture map.
-                    val dtapHoldContinuous =
-                        gestures.map[PlayerGesture.DOUBLE_TAP_HOLD_SWIPE_UP] ==
-                            PlayerAction.BRIGHTNESS_UP &&
-                            gestures.map[PlayerGesture.DOUBLE_TAP_HOLD_SWIPE_DOWN] ==
-                                PlayerAction.BRIGHTNESS_DOWN
+                        GestureLiveModes.tapSwipeSpeed(gestures.map)
+                    // The double-tap-hold drag tracks brightness or volume
+                    // live depending on its bound pair (defaults bind volume).
+                    val dtapHoldContinuous = GestureLiveModes.doubleTapHold(gestures.map)
 
                     // Second-half-of-a-double-tap touches: watch for the
                     // arming hold (double tap, hold, then drag = brightness).
@@ -1261,11 +1279,23 @@ fun PlayerScreen(
                                 holdGlowOn = false
                                 twoFingerHoldProgress = 0f
                                 armedFlashSeq++
+                                // Anchors move to commit time (real travel
+                                // past the slop); until then nothing applies.
                                 dtapHoldStartBrightness = brightness
+                                dtapHoldStartVolume = streamVolumeFraction()
                                 dtapHoldStartY = singlePrev.y
-                                if (dtapHoldContinuous) {
-                                    swipingBrightness = true
-                                    interacting = true
+                                dtapHoldCommitted = false
+                                when (dtapHoldContinuous) {
+                                    SwipeLiveMode.BRIGHTNESS -> {
+                                        swipingBrightness = true
+                                        interacting = true
+                                    }
+                                    SwipeLiveMode.VOLUME -> {
+                                        volumeHudLeft = singlePrev.x >= w / 2f
+                                        swipingVolume = true
+                                        interacting = true
+                                    }
+                                    SwipeLiveMode.NONE -> {}
                                 }
                             } else {
                                 holdGlowOn = false
@@ -1283,6 +1313,18 @@ fun PlayerScreen(
                     fun cancelDtapHold() {
                         dtapHoldJob?.cancel()
                         dtapHoldJob = null
+                        holdGlowOn = false
+                        twoFingerHoldProgress = 0f
+                    }
+
+                    // Kill the long-press arming watch and its glow — same
+                    // shape as cancelDtapHold: cancelling the job alone would
+                    // leave the fingertip glow frozen mid-fill on screen.
+                    // Safe while another glow owns the state (two-finger or
+                    // double-tap-hold): resetting progress only re-zeroes
+                    // what that path manages itself.
+                    fun cancelLongPressArm() {
+                        longPressJob?.cancel()
                         holdGlowOn = false
                         twoFingerHoldProgress = 0f
                     }
@@ -1367,7 +1409,7 @@ fun PlayerScreen(
                         val transitioned = count != prevCount
 
                         if (count >= 2) {
-                            longPressJob?.cancel()
+                            cancelLongPressArm()
                             // A second finger voids the one-finger arming —
                             // the two-finger classifier (with its own
                             // hold-to-arm swipe) takes over below.
@@ -1444,18 +1486,16 @@ fun PlayerScreen(
                                         !significantMove && downIds.size >= 2
                                     ) {
                                         // Hold completed: lock into swipe
-                                        // mode, anchored where the fingers
-                                        // now rest.
+                                        // mode. The arm anchor (where the
+                                        // fingers rest) is only the commit
+                                        // THRESHOLD origin; the level anchors
+                                        // move to commit time (below), so
+                                        // nothing applies until real travel.
                                         twoFingerMode = TwoFingerMode.SWIPE
-                                        swipeStartBrightness = brightness
                                         swipeStartFocalY = twoFingerLastFocal.y
                                         holdGlowOn = false
                                         armedFlashSeq++
-                                        longPressJob?.cancel()
-                                        if (swipeContinuous) {
-                                            swipingBrightness = true
-                                            interacting = true
-                                        }
+                                        cancelLongPressArm()
                                     }
                                 }
                             }
@@ -1476,7 +1516,7 @@ fun PlayerScreen(
                                     viewConfiguration.touchSlop
                                 ) {
                                     significantMove = true
-                                    longPressJob?.cancel()
+                                    cancelLongPressArm()
                                     // The fingers moved before the hold
                                     // completed — the swipe mode was not
                                     // HELD into, so it stays unavailable for
@@ -1494,7 +1534,7 @@ fun PlayerScreen(
                                     // A real pinch (span change, any zoom) or
                                     // the two-finger PAN path while zoomed.
                                     twoFingerMode = TwoFingerMode.PINCH
-                                    longPressJob?.cancel()
+                                    cancelLongPressArm()
                                     twoFingerHoldJob?.cancel()
                                     twoFingerHoldJob = null
                                     holdGlowOn = false
@@ -1510,7 +1550,7 @@ fun PlayerScreen(
                                 trace.twoFingerTravel = traveled
                                 if (traveled > viewConfiguration.touchSlop) {
                                     significantMove = true
-                                    longPressJob?.cancel()
+                                    cancelLongPressArm()
                                 }
                                 val scaleFactor =
                                     (dist / prevDist).coerceIn(0.5f, 2.5f)
@@ -1545,15 +1585,37 @@ fun PlayerScreen(
                                 }
                                 trace.sample(now, 2, focal, zoom, panX, panY)
                             } else if (twoFingerMode == TwoFingerMode.SWIPE) {
-                                // Live brightness tracking: a full screen
-                                // height of focal travel sweeps the whole
-                                // range, floor to 1; up (negative dy)
-                                // brightens, down goes through the screen
-                                // minimum into overlay-dimmed negatives.
-                                // Zoom/pan stay untouched — the swipe owns
-                                // this gesture, so a sloppy swipe can never
-                                // zoom the video.
-                                if (swipeContinuous) {
+                                // Armed vertical swipe. Real travel commits the
+                                // gesture: a full screen height of focal travel
+                                // sweeps the whole brightness range, floor to 1;
+                                // up (negative dy) brightens, down goes through
+                                // the screen minimum into overlay-dimmed
+                                // negatives. Zoom/pan stay untouched — the swipe
+                                // owns this gesture, so a sloppy swipe can never
+                                // zoom the video. Until the commit NOTHING
+                                // applies: resting drift on a two-finger tap
+                                // never moves brightness, and the lift falls
+                                // back to the two-finger tap action.
+                                if (!twoFingerSwipeCommitted &&
+                                    abs(focal.y - swipeStartFocalY) >=
+                                        maxOf(
+                                            twoFingerSwipeSlopPx,
+                                            h * PlayerConfig.TwoFingerSwipeCommitFraction,
+                                        )
+                                ) {
+                                    twoFingerSwipeCommitted = true
+                                    // Anchor the sweep where real travel began:
+                                    // pre-slop jitter re-enters as nothing.
+                                    swipeStartBrightness = brightness
+                                    swipeStartFocalY = focal.y
+                                    if (swipeContinuous == SwipeLiveMode.BRIGHTNESS) {
+                                        swipingBrightness = true
+                                        interacting = true
+                                    }
+                                }
+                                if (twoFingerSwipeCommitted &&
+                                    swipeContinuous == SwipeLiveMode.BRIGHTNESS
+                                ) {
                                     applyBrightness(
                                         (swipeStartBrightness -
                                             (focal.y - swipeStartFocalY) / h)
@@ -1596,7 +1658,7 @@ fun PlayerScreen(
                                     viewConfiguration.touchSlop
                             ) {
                                 significantMove = true
-                                longPressJob?.cancel()
+                                cancelLongPressArm()
                                 cancelDtapHold()
                             }
                             if (transitioned && prevCount >= 2) {
@@ -1618,20 +1680,38 @@ fun PlayerScreen(
                                 velocity.addPosition(now, p)
                             } else if (dtapHoldArmed) {
                                 // Armed double-tap-hold: the gesture owns the
-                                // screen — vertical travel tracks brightness
-                                // (continuous mapping; a full screen height
-                                // sweeps the whole range, up = brighter, same
-                                // as the two-finger swipe) and nothing else
-                                // applies: no tap-swipe, no pan, no scrub, no
-                                // zoom. A remapped (discrete) arm applies
-                                // nothing live; the lift dispatches the step.
+                                // screen — vertical travel tracks brightness or
+                                // volume (per the bound pair; a full screen
+                                // height sweeps the whole range, up =
+                                // brighter/louder) and nothing else applies: no
+                                // tap-swipe, no pan, no scrub, no zoom. Real
+                                // travel commits the sweep — resting drift
+                                // applies nothing. A remapped (discrete) arm
+                                // applies nothing live; the lift dispatches
+                                // the step.
                                 significantMove = true
-                                if (dtapHoldContinuous) {
-                                    applyBrightness(
-                                        (dtapHoldStartBrightness -
-                                            (p.y - dtapHoldStartY) / h)
-                                            .coerceIn(PlayerConfig.BrightnessMinValue, 1f)
-                                    )
+                                if (!dtapHoldCommitted &&
+                                    abs(p.y - dtapHoldStartY) >= tapSwipeSlopPx
+                                ) {
+                                    dtapHoldCommitted = true
+                                    dtapHoldStartY = p.y
+                                    dtapHoldStartBrightness = brightness
+                                    dtapHoldStartVolume = streamVolumeFraction()
+                                }
+                                if (dtapHoldCommitted) {
+                                    when (dtapHoldContinuous) {
+                                        SwipeLiveMode.BRIGHTNESS -> applyBrightness(
+                                            (dtapHoldStartBrightness -
+                                                (p.y - dtapHoldStartY) / h)
+                                                .coerceIn(PlayerConfig.BrightnessMinValue, 1f)
+                                        )
+                                        SwipeLiveMode.VOLUME -> applyStreamVolume(
+                                            (dtapHoldStartVolume -
+                                                (p.y - dtapHoldStartY) / h)
+                                                .coerceIn(0f, 1f)
+                                        )
+                                        SwipeLiveMode.NONE -> {}
+                                    }
                                 }
                                 trace.sample(now, 1, p, zoom, panX, panY)
                             } else {
@@ -1649,13 +1729,13 @@ fun PlayerScreen(
                                     ) {
                                         tapSwipeActive = true
                                         tapSwipeHorizontal = false
-                                        longPressJob?.cancel()
+                                        cancelLongPressArm()
                                         cancelDtapHold()
                                         significantMove = true
                                         volumeSwipeStart = streamVolumeFraction()
                                         volumeSwipeStartY = p.y
                                         volumeHudLeft = first.position.x >= w / 2f
-                                        if (tapSwipeContinuous) {
+                                        if (tapSwipeContinuous == SwipeLiveMode.VOLUME) {
                                             swipingVolume = true
                                             interacting = true
                                         }
@@ -1669,7 +1749,7 @@ fun PlayerScreen(
                                     ) {
                                         tapSwipeActive = true
                                         tapSwipeHorizontal = true
-                                        longPressJob?.cancel()
+                                        cancelLongPressArm()
                                         cancelDtapHold()
                                         significantMove = true
                                         speedSwipeStart = speed
@@ -1765,7 +1845,7 @@ fun PlayerScreen(
                                                 }
                                             }
                                         }
-                                    } else if (tapSwipeContinuous) {
+                                    } else if (tapSwipeContinuous == SwipeLiveMode.VOLUME) {
                                         // Live volume tracking: a full screen
                                         // height of travel sweeps the whole
                                         // 0..1 range; up (negative dy) is
@@ -1805,7 +1885,7 @@ fun PlayerScreen(
                                     ) {
                                         scrubbing = true
                                         significantMove = true
-                                        longPressJob?.cancel()
+                                        cancelLongPressArm()
                                         trace.type = "scrub"
                                         // Anchor at the moment the slide is
                                         // recognized, so the pre-slop travel
@@ -1820,7 +1900,7 @@ fun PlayerScreen(
                                     ) {
                                         panAxisLocked = true
                                         significantMove = true
-                                        longPressJob?.cancel()
+                                        cancelLongPressArm()
                                         panStep(totDx, totDy)
                                         velocity.addPosition(now, p)
                                         trace.sample(now, 1, p, zoom, panX, panY)
@@ -1828,7 +1908,7 @@ fun PlayerScreen(
                                         val moved = (p - singlePrev).getDistance()
                                         if (moved > slop) {
                                             significantMove = true
-                                            longPressJob?.cancel()
+                                            cancelLongPressArm()
                                             // Moved past slop before the
                                             // arming hold completed — not the
                                             // held gesture; the arming glow
@@ -1854,7 +1934,7 @@ fun PlayerScreen(
                         if (scrubbing) commitScrub()
                     }
 
-                    longPressJob?.cancel()
+                    cancelLongPressArm()
                     twoFingerHoldJob?.cancel()
                     cancelDtapHold()
                     holdGlowOn = false
@@ -1880,23 +1960,37 @@ fun PlayerScreen(
 
                     if (twoFingerMode == TwoFingerMode.SWIPE) {
                         // Gesture committed by HOLD as a vertical swipe. The
-                        // continuous mapping already applied brightness
-                        // frame-by-frame; other mappings dispatch once here.
-                        // A hold that never dragged (net dy under the swipe
-                        // slop) is an armed-then-abandoned gesture — no
-                        // action fires.
-                        if (swipeContinuous) {
+                        // continuous mapping has applied brightness
+                        // frame-by-frame since the commit; other mappings
+                        // dispatch once here.
+                        if (swipeContinuous == SwipeLiveMode.BRIGHTNESS) {
                             swipingBrightness = false
                             interacting = false
                         }
-                        val dy = twoFingerLastFocal.y - twoFingerOriginFocal.y
                         trace.type = "twoFingerSwipe"
+                        if (!twoFingerSwipeCommitted) {
+                            // Armed by the hold but never dragged: a SLOW
+                            // two-finger tap. Falls back to the two-finger tap
+                            // action so a resting tap still toggles play/pause
+                            // (the old code fired nothing, and any resting
+                            // drift read as a brightness slide).
+                            trace.note("armed=hold nodrag->tap")
+                            val action = gestures.map[PlayerGesture.TWO_FINGER_TAP]
+                                ?: PlayerAction.NONE
+                            trace.note("tapAction=$action")
+                            telemetry.event("gesture", trace.toPayload())
+                            performGestureAction(action, twoFingerLastFocal, w, h, center)
+                            return@awaitEachGesture
+                        }
+                        val dy = twoFingerLastFocal.y - twoFingerOriginFocal.y
                         if (abs(dy) < twoFingerSwipeSlopPx) {
-                            trace.note("armed=hold nodrag")
+                            // Committed but drifted back to the origin: an
+                            // abandoned swipe, no action.
+                            trace.note("armed=hold committed returned")
                             telemetry.event("gesture", trace.toPayload())
                             return@awaitEachGesture
                         }
-                        if (swipeContinuous) {
+                        if (swipeContinuous == SwipeLiveMode.BRIGHTNESS) {
                             brightnessHudSeq++ // linger the pill ~2s past lift
                         }
                         val swipe = if (dy < 0) {
@@ -1905,7 +1999,7 @@ fun PlayerScreen(
                             PlayerGesture.TWO_FINGER_SWIPE_DOWN
                         }
                         trace.note("dir=${if (dy < 0) "up" else "down"}")
-                        if (swipeContinuous) {
+                        if (swipeContinuous == SwipeLiveMode.BRIGHTNESS) {
                             trace.note(
                                 "continuous=1 bright=%.2f".format(brightness)
                             )
@@ -1926,16 +2020,24 @@ fun PlayerScreen(
                         // not motion. Lift under the swipe slop fires
                         // NOTHING — in particular not the double-tap
                         // play/pause; past it, vertical direction picks the
-                        // entry, and with the continuous mapping the drag has
-                        // already applied brightness frame-by-frame.
+                        // entry, and with a live mapping the drag has
+                        // already applied brightness or volume
+                        // frame-by-frame.
                         gestures.lastTapUpAt = 0L
                         trace.type = "doubleTapHoldSwipe"
-                        if (dtapHoldContinuous) {
-                            swipingBrightness = false
-                            interacting = false
-                        }
                         val dy = singlePrev.y - dtapHoldStartY
-                        if (abs(dy) < tapSwipeSlopPx) {
+                        when (dtapHoldContinuous) {
+                            SwipeLiveMode.BRIGHTNESS -> {
+                                swipingBrightness = false
+                                interacting = false
+                            }
+                            SwipeLiveMode.VOLUME -> {
+                                swipingVolume = false
+                                interacting = false
+                            }
+                            SwipeLiveMode.NONE -> {}
+                        }
+                        if (!dtapHoldCommitted || abs(dy) < tapSwipeSlopPx) {
                             trace.note("armed=hold nodrag")
                             telemetry.event("gesture", trace.toPayload())
                             return@awaitEachGesture
@@ -1946,19 +2048,29 @@ fun PlayerScreen(
                             PlayerGesture.DOUBLE_TAP_HOLD_SWIPE_DOWN
                         }
                         trace.note("dir=${if (dy < 0) "up" else "down"}")
-                        if (dtapHoldContinuous) {
-                            brightnessHudSeq++ // linger the pill ~2s past lift
-                            trace.note(
-                                "continuous=1 bright=%.2f".format(brightness)
-                            )
-                            telemetry.event("gesture", trace.toPayload())
-                        } else {
-                            trace.note("action=${gestures.map[swipe]}")
-                            telemetry.event("gesture", trace.toPayload())
-                            performGestureAction(
-                                gestures.map[swipe] ?: PlayerAction.NONE,
-                                singlePrev, w, h, center,
-                            )
+                        when (dtapHoldContinuous) {
+                            SwipeLiveMode.BRIGHTNESS -> {
+                                brightnessHudSeq++ // linger pill ~2s past lift
+                                trace.note(
+                                    "continuous=1 bright=%.2f".format(brightness)
+                                )
+                                telemetry.event("gesture", trace.toPayload())
+                            }
+                            SwipeLiveMode.VOLUME -> {
+                                volumeHudSeq++ // linger slider ~2s past lift
+                                trace.note(
+                                    "continuous=1 vol=${volumePct}%"
+                                )
+                                telemetry.event("gesture", trace.toPayload())
+                            }
+                            SwipeLiveMode.NONE -> {
+                                trace.note("action=${gestures.map[swipe]}")
+                                telemetry.event("gesture", trace.toPayload())
+                                performGestureAction(
+                                    gestures.map[swipe] ?: PlayerAction.NONE,
+                                    singlePrev, w, h, center,
+                                )
+                            }
                         }
                         return@awaitEachGesture
                     }
@@ -1997,7 +2109,7 @@ fun PlayerScreen(
                                     singlePrev, w, h, center,
                                 )
                             }
-                        } else if (tapSwipeContinuous) {
+                        } else if (tapSwipeContinuous == SwipeLiveMode.VOLUME) {
                             swipingVolume = false
                             interacting = false
                             volumeHudSeq++ // linger the slider ~2s past lift

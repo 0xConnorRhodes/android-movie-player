@@ -121,6 +121,12 @@ public class MT {
                        f(args[5]), f(args[6]), f(args[7]), f(args[8]),
                        Long.parseLong(args[10]), Long.parseLong(args[9]));
                 break;
+            case "hswipe2ramp":
+                // x1 y1 x2 y2 fastDy totalDy holdMs fastMs crawlMs
+                hswipe2ramp(f(args[1]), f(args[2]), f(args[3]), f(args[4]),
+                        f(args[5]), f(args[6]), Long.parseLong(args[7]),
+                        Long.parseLong(args[8]), Long.parseLong(args[9]));
+                break;
             case "pinch2":
                 pinch2(f(args[1]), f(args[2]), f(args[3]), f(args[4]),
                        f(args[5]), Long.parseLong(args[6]));
@@ -266,6 +272,36 @@ public class MT {
         }
         up2(downT, SystemClock.uptimeMillis(),
                 x1 + dx1, y1 + dy1, x2 + dx2, y2 + dy2);
+    }
+
+    /** Two-finger hold, then a RAMPED drag: fastDy over fastMs (crosses
+     * the commit threshold at once — with the 20%-of-height commit rule a
+     * linear drag takes seconds to reach it, leaving no live pill for the
+     * in-flight dumps), then the remaining travel crawls over crawlMs so
+     * in-flight HUD dumps land mid-climb. */
+    static void hswipe2ramp(float x1, float y1, float x2, float y2,
+                            float fastDy, float totalDy,
+                            long holdMs, long fastMs, long crawlMs) throws Exception {
+        long downT = SystemClock.uptimeMillis();
+        down2(downT, x1, y1, x2, y2);
+        Thread.sleep(holdMs);
+        int fastSteps = Math.max(2, (int) (fastMs / 16));
+        for (int i = 1; i <= fastSteps; i++) {
+            float f = i / (float) fastSteps;
+            move2(downT, SystemClock.uptimeMillis(),
+                    x1, y1 + fastDy * f, x2, y2 + fastDy * f);
+            Thread.sleep(fastMs / fastSteps);
+        }
+        int crawlSteps = Math.max(2, (int) (crawlMs / 16));
+        for (int i = 1; i <= crawlSteps; i++) {
+            float f = i / (float) crawlSteps;
+            move2(downT, SystemClock.uptimeMillis(),
+                    x1, y1 + fastDy + (totalDy - fastDy) * f,
+                    x2, y2 + fastDy + (totalDy - fastDy) * f);
+            Thread.sleep(crawlMs / crawlSteps);
+        }
+        up2(downT, SystemClock.uptimeMillis(),
+                x1, y1 + totalDy, x2, y2 + totalDy);
     }
 
     static void pinch2(float x1, float y1, float x2, float y2,

@@ -14,7 +14,9 @@ object PlayerConfig {
      * first press of a slow double tap or the tap half of a tap-swipe,
      * zooming a zoomed video out mid-gesture (armed presses never arm the
      * long-press at all now, but a cold lazy press still needs a threshold
-     * that only a deliberate hold can meet).
+     * that only a deliberate hold can meet). The player shows a fingertip
+     * glow filling over exactly this window, so the hold reads as a
+     * countdown, and the ring flash at completion confirms the action.
      */
     const val ControlsLongPressMs = 400L
 
@@ -53,21 +55,36 @@ object PlayerConfig {
      * crack at classifying them. */
     const val TwoFingerPinchSlopDp = 30
 
+    /** Vertical travel (as a fraction of the view height) that commits the
+     * armed two-finger swipe to live brightness tracking. A plain slop is
+     * not enough: a two-finger TAP on a real screen drifts several mm
+     * (~50-150px focal travel) — past a 20dp slop, so the old rule read
+     * every drifted tap as a brightness slide. A deliberate brightness
+     * drag sweeps hundreds of px; 20% of the view height sits far above
+     * any tap drift and well inside every real swipe. Below the commit the
+     * gesture applies nothing, and a lift without it falls back to the
+     * two-finger tap action. */
+    const val TwoFingerSwipeCommitFraction = 0.2f
+
     /** How long two fingers must REST on the video (touch-slop-still)
      * before the two-finger swipe mode arms: a glow fills at each
      * fingertip over this window, then locks the gesture into swipe
      * mode (vertical drag = brightness, pinch suspended). Motion before
      * the hold completes classifies as pinch/pan instead — the swipe is
      * always HELD into, never moved into, so a sloppy swipe can never
-     * misfire into a pinch mid-drag. */
+     * misfire into a pinch mid-drag. Arming is not a commitment: the
+     * sweep only starts once real travel passes TwoFingerSwipeSlopDp,
+     * and a lift without it falls back to the two-finger tap action —
+     * so a two-finger tap that dwells past this window still toggles
+     * play/pause instead of dying as an abandoned gesture. */
     const val TwoFingerHoldMs = 500L
 
     /** How long the second press of a double tap must REST on the video
-     * (touch-slop-still) before the one-finger brightness drag arms: a
-     * glow fills at the fingertip over this window, then the armed ring
-     * flash locks the gesture in (vertical drag = brightness, and the
-     * gesture owns the screen — no pan, scrub, tap-swipe, or zoom). The
-     * preceding tap already rules out a plain long press (that arm slot
+     * (touch-slop-still) before the one-finger hold drag arms: a glow fills
+     * at the fingertip over this window, then the armed ring flash locks the
+     * gesture in (vertical drag = volume or brightness per the bound pair,
+     * and the gesture owns the screen — no pan, scrub, tap-swipe, or zoom).
+     * The preceding tap already rules out a plain long press (that arm slot
      * is skipped for second-of-double-tap touches). Doubled from 300ms
      * to 600ms (2026-11-12): at 300ms the speed tap-swipe false-armed
      * brightness too often — a swipe that starts moving slowly has
@@ -76,7 +93,11 @@ object PlayerConfig {
      * whose TOTAL travel from the down point passes touch slop before
      * the hold completes cancels the arming (see PlayerScreen's
      * arm-window slop check) and falls back to the tap-swipe / pan
-     * behavior. */
+     * behavior. The default binding of the armed drag is VOLUME (2026-12:
+     * the old brightness binding kept claiming double-tap swipes — a
+     * double-tap-then-swipe with a human-length rest armed brightness
+     * and the swipe slid brightness instead of volume; as volume the arm
+     * can win the race without the gesture ever misfiring). */
     const val DoubleTapHoldArmMs = 600L
 
     /** Brightness change per discrete BRIGHTNESS_UP/DOWN gesture action. */

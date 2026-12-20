@@ -48,11 +48,51 @@ object GestureDefaults {
         PlayerGesture.TWO_FINGER_TAP to PlayerAction.TOGGLE_PLAY_PAUSE,
         PlayerGesture.TWO_FINGER_SWIPE_UP to PlayerAction.BRIGHTNESS_UP,
         PlayerGesture.TWO_FINGER_SWIPE_DOWN to PlayerAction.BRIGHTNESS_DOWN,
-        PlayerGesture.DOUBLE_TAP_HOLD_SWIPE_UP to PlayerAction.BRIGHTNESS_UP,
-        PlayerGesture.DOUBLE_TAP_HOLD_SWIPE_DOWN to PlayerAction.BRIGHTNESS_DOWN,
+        PlayerGesture.DOUBLE_TAP_HOLD_SWIPE_UP to PlayerAction.VOLUME_UP,
+        PlayerGesture.DOUBLE_TAP_HOLD_SWIPE_DOWN to PlayerAction.VOLUME_DOWN,
         PlayerGesture.TAP_SWIPE_UP to PlayerAction.VOLUME_UP,
         PlayerGesture.TAP_SWIPE_DOWN to PlayerAction.VOLUME_DOWN,
         PlayerGesture.TAP_SWIPE_RIGHT to PlayerAction.SPEED_UP,
         PlayerGesture.TAP_SWIPE_LEFT to PlayerAction.SPEED_DOWN,
     )
+}
+
+/**
+ * Live (continuous) tracking a hold-swipe runs while the finger is down.
+ * A pair of directions bound to matching up/down steps tracks that level
+ * continuously; anything else stays discrete (one step fires on lift).
+ */
+enum class SwipeLiveMode { NONE, BRIGHTNESS, VOLUME }
+
+/** Which live modes the gesture map enables, resolved once per gesture. */
+object GestureLiveModes {
+    /** Two-finger hold + vertical swipe: brightness on the default pair. */
+    fun twoFingerSwipe(map: Map<PlayerGesture, PlayerAction>): SwipeLiveMode =
+        if (map[PlayerGesture.TWO_FINGER_SWIPE_UP] == PlayerAction.BRIGHTNESS_UP &&
+            map[PlayerGesture.TWO_FINGER_SWIPE_DOWN] == PlayerAction.BRIGHTNESS_DOWN
+        ) SwipeLiveMode.BRIGHTNESS else SwipeLiveMode.NONE
+
+    /** Double-tap, hold + vertical swipe: volume on the default pair
+     * (brightness if the user binds the old brightness pair back). */
+    fun doubleTapHold(map: Map<PlayerGesture, PlayerAction>): SwipeLiveMode =
+        when {
+            map[PlayerGesture.DOUBLE_TAP_HOLD_SWIPE_UP] == PlayerAction.BRIGHTNESS_UP &&
+                map[PlayerGesture.DOUBLE_TAP_HOLD_SWIPE_DOWN] == PlayerAction.BRIGHTNESS_DOWN ->
+                SwipeLiveMode.BRIGHTNESS
+            map[PlayerGesture.DOUBLE_TAP_HOLD_SWIPE_UP] == PlayerAction.VOLUME_UP &&
+                map[PlayerGesture.DOUBLE_TAP_HOLD_SWIPE_DOWN] == PlayerAction.VOLUME_DOWN ->
+                SwipeLiveMode.VOLUME
+            else -> SwipeLiveMode.NONE
+        }
+
+    /** Tap, then vertical swipe: volume on the default pair. */
+    fun tapSwipe(map: Map<PlayerGesture, PlayerAction>): SwipeLiveMode =
+        if (map[PlayerGesture.TAP_SWIPE_UP] == PlayerAction.VOLUME_UP &&
+            map[PlayerGesture.TAP_SWIPE_DOWN] == PlayerAction.VOLUME_DOWN
+        ) SwipeLiveMode.VOLUME else SwipeLiveMode.NONE
+
+    /** Tap, then horizontal swipe: speed on the default pair. */
+    fun tapSwipeSpeed(map: Map<PlayerGesture, PlayerAction>): Boolean =
+        map[PlayerGesture.TAP_SWIPE_RIGHT] == PlayerAction.SPEED_UP &&
+            map[PlayerGesture.TAP_SWIPE_LEFT] == PlayerAction.SPEED_DOWN
 }

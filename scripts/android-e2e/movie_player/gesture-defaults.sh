@@ -222,6 +222,30 @@ adb_e shell input swipe $CENTER_X $CENTER_Y $CENTER_X $CENTER_Y 500
 sleep 0.8
 e2e_screenshot 05-long-press-unzoomed
 
+# --- 3b. the long-press hold GLOWS: the hold shows a fingertip glow
+# filling over the 400ms delay (then a ring flash as the action fires).
+# Screenshot mid-hold — vision judges the glow; the deterministic legs
+# above own the action timing. Restore 1x afterwards for leg 4. ---
+adb_e shell input swipe $CENTER_X $CENTER_Y $CENTER_X $CENTER_Y 500 &
+LP_PID=$!
+sleep 0.25
+e2e_screenshot 03b-long-press-glow
+wait $LP_PID
+sleep 0.5
+adb_e shell input swipe $CENTER_X $CENTER_Y $CENTER_X $CENTER_Y 500
+sleep 0.8
+
+# --- 3c. a long press that MOVES past slop cancels: no zoom fires and
+# no action dispatches (picture stays 1x — vision judges the screenshot;
+# deterministically the play state must be untouched). ---
+S_LP=$(play_state)
+adb_e shell input swipe $CENTER_X $CENTER_Y $((CENTER_X + 40)) $CENTER_Y 460
+sleep 0.8
+S_LP2=$(play_state)
+[ -n "$S_LP" ] && [ -n "$S_LP2" ] && [ "$S_LP" = "$S_LP2" ] \
+    || { echo "FAIL: cancelled long press dispatched an action ($S_LP -> $S_LP2)"; exit 1; }
+e2e_screenshot 03c-long-press-cancelled
+
 # --- 4. double tap toggles play/pause ---
 S1=$(play_state)
 adb_e shell "input tap $CENTER_X $CENTER_Y; input tap $CENTER_X $CENTER_Y"
@@ -241,6 +265,25 @@ S2=$(play_state)
     || { echo "FAIL: two-finger tap did not toggle play/pause ($S1 -> $S2)"; exit 1; }
 e2e_screenshot 07-two-finger-tap-toggled
 settle_paused || { echo "FAIL: settle after two-finger tap"; exit 1; }
+
+# --- 5b. a two-finger tap that DWELLS past the 500ms arming hold still
+# toggles play/pause: the hold arms the swipe mode, but a lift without
+# real vertical travel falls back to the two-finger tap action (the old
+# code fired nothing, and resting drift slid brightness). Injected as a
+# two-finger hold (700ms) with no drag; settle paused first so the
+# toggle has a stable base and the OSD stays up. ---
+settle_paused || { echo "FAIL: settle before dwell tap"; exit 1; }
+S1=$(play_state)
+adb_e shell "$MT_SH hswipe2 490 1150 590 1270 0 700 1"
+sleep 1
+S2=$(play_state)
+[ -n "$S1" ] && [ -n "$S2" ] && [ "$S1" != "$S2" ] \
+    || { echo "FAIL: dwelling two-finger tap did not toggle play/pause ($S1 -> $S2)"; exit 1; }
+if [ -n "$(brightness_percent)" ]; then
+    echo "FAIL: dwelling two-finger tap fired the brightness pill"; exit 1
+fi
+e2e_screenshot 07b-two-finger-dwell-tap-toggled
+settle_paused || { echo "FAIL: settle after dwell tap"; exit 1; }
 
 # --- 6. two-finger swipe up raises brightness (pill appears, value rises) ---
 # The swipe is HELD into: every injection rests both fingers 700ms (past
@@ -289,7 +332,7 @@ e2e_screenshot 09-brightness-lowered
 # on-device traces that the old classify-on-lift rule lost to the span
 # change; the hold makes the mode explicit so the drift no longer
 # matters at all) ---
-adb_e shell "$MT_SH hswipe2 490 1600 590 1650 0 -700 0 -350 700 500"
+adb_e shell "$MT_SH hswipe2 490 1600 590 1650 0 -800 0 -350 700 500"
 for i in 1 2 3; do B4=$(brightness_percent) && break; sleep 0.5; done
 [ -n "$B4" ] && [ "$B4" -gt "$B3" ] \
     || { echo "FAIL: converging two-finger swipe did not raise brightness ($B3 -> $B4)"; exit 1; }
@@ -314,14 +357,16 @@ for i in 1 2 3; do B5=$(brightness_percent) && break; sleep 0.5; done
     || { echo "FAIL: stacked-finger swipe did not raise brightness ($B4X -> $B5)"; exit 1; }
 
 # --- 7d. live feedback: the pill is on screen WHILE the swipe is in
-# flight and dims progressively. Two dumps mid-gesture (swipe runs 6s);
-# no post-lift assertion — the pill fades ~2s after lift, racing
-# uiautomator's ~1.5s dumps. ---
+# flight and dims progressively. The ramp injection commits fast (the
+# 20%-of-height commit rule needs 468px on this AVD — a linear 6s drag
+# would reach it too late for the in-flight dumps), then crawls. Two
+# dumps mid-gesture; no post-lift assertion — the pill fades ~2s after
+# lift, racing uiautomator's ~1.5s dumps. ---
 sleep 2.5   # let the previous pill fade so the in-flight value is unambiguous
 # Start mid-screen: the old 1900+1200 start/dy pair pushed the pointer off
 # the display (2340 tall), the touch got cancelled ~2s in and the in-flight
 # pill vanished (this leg failed on main the same way — fixed here).
-adb_e shell "$MT_SH hswipe2 490 1100 590 1100 0 900 0 900 700 6000" &
+adb_e shell "$MT_SH hswipe2ramp 490 1100 590 1100 600 1100 700 400 5000" &
 MT_PID=$!
 sleep 1.5
 for i in 1 2 3; do BM=$(brightness_percent) && break; sleep 0.5; done
@@ -356,7 +401,7 @@ adb_e shell "$MT_SH hswipe2 490 1150 590 1150 0 600 0 600 700 400"
 sleep 2.5   # let the pill fade so mid-gesture values are unambiguous
 # zoomed swipe-down: pill on screen WHILE the swipe is in flight (post-lift
 # dumps race the 2s fade — see the e2e learnings)
-adb_e shell "$MT_SH hswipe2 490 1150 590 1150 0 1200 0 1200 700 3000" &
+adb_e shell "$MT_SH hswipe2ramp 490 1150 590 1150 600 1100 700 400 2600" &
 MT_PID=$!
 sleep 1.0
 BL=$(brightness_percent_retry) || { echo "FAIL: no pill while zoomed swipe-down in flight"; exit 1; }
@@ -366,7 +411,7 @@ sleep 2.5   # let the pill fade
 # the drag's own trajectory. (Comparing against the down-swipe's mid-flight
 # value broke once the floor stopped pegging at 1%: mid-up at 1s has not
 # climbed back past mid-down yet. The old clamp hid that for years.)
-adb_e shell "$MT_SH hswipe2 490 1150 590 1150 0 -1100 0 -1100 700 6000" &
+adb_e shell "$MT_SH hswipe2ramp 490 1150 590 1150 -600 -1100 700 400 5000" &
 MT_PID=$!
 sleep 1.0
 BU=$(brightness_percent_retry) || { echo "FAIL: no pill while zoomed swipe-up in flight"; exit 1; }

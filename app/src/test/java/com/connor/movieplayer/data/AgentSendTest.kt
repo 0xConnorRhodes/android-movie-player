@@ -76,6 +76,15 @@ class AgentSendTest {
     // --- voice sends ------------------------------------------------------
 
     @Test
+    fun audioMimeFollowsTheRecordedExtension() {
+        assertEquals("audio/ogg", audioMime("agent_send_rec_1.ogg"))
+        assertEquals("audio/mp4", audioMime("agent_send_rec_0.m4a"))
+        assertEquals("audio/3gpp", audioMime("agent_send_rec_1.3gp"))
+        assertEquals("audio/ogg", audioMime("no-extension"))
+        assertEquals("audio/mp4", audioMime("agent_send_rec_1.M4A"))
+    }
+
+    @Test
     fun voiceBodyCarriesAudioPartAndEmptyMessage() {
         val audio = File.createTempFile("rec", ".ogg")
         audio.writeBytes(ByteArray(24))

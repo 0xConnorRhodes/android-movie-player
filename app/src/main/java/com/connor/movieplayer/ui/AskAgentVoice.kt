@@ -62,10 +62,14 @@ import kotlin.math.sin
  * by cancelling the recording or long-pressing the snowflake.
  *
  * Recorder setup matches the Notes app's send-voice-message flow:
- * MediaRecorder, MIC source, OGG container, OPUS encoder, the same
- * 10-minute cap at which the clip auto-stops and sends. The endpoint
- * transcribes the audio and composes the movie message from the
- * transcript, so a voice send carries an empty message field.
+ * MediaRecorder, MIC source, the same 10-minute cap at which the
+ * clip auto-stops and sends. Container and encoder are chosen per
+ * device ([RecordFormat.preferenceOrder]): OGG/Opus where the
+ * platform records it, MPEG-4/AAC below API 29 and as the immediate
+ * fallback, 3GP/AMR-NB last — the sample rate is picked from what
+ * the device's encoders advertise. The endpoint transcribes the
+ * audio and composes the movie message from the transcript, so a
+ * voice send carries an empty message field.
  */
 
 /** Longest single recording; at the cap the clip auto-stops and sends
@@ -81,6 +85,10 @@ const val AGENT_CONFIRM_MS = 2_000L
 
 /** Level-indicator poll interval. */
 private const val LEVEL_TICK_MS = 100L
+
+/** Encoder mimes the format probes ask about. */
+internal val OPUS_MIME = "audio/opus"
+internal val AAC_MIME = "audio/mp4a-latm"
 
 /** One voice/composer session's captured video context: everything
  *  read at the moment the snowflake was tapped. */
@@ -114,10 +122,15 @@ interface AgentClipRecorder {
 }
 
 /**
- * The OGG/Opus recorder, wired exactly like the Notes app's
- * send-voice-message recorder (same source, container, encoder, cap).
- * [start] returns the recording file, or null when MediaRecorder
- * could not be prepared ([lastError] then holds the raw message).
+ * The voice recorder, wired like the Notes app's send-voice-message
+ * recorder (same source, cap) with the container/encoder/sample-rate
+ * triple chosen per device. Each format in
+ * [RecordFormat.preferenceOrder] gets its own recorder and file: a
+ * failed attempt releases the recorder and deletes its partial file,
+ * and the next format is tried, so a device without OGG/Opus support
+ * records AAC/AMR instead of crashing with "Invalid output format".
+ * [start] returns the recording file, or null when every attempt
+ * failed ([lastError] then holds the raw message of the last try).
  */
 class AgentVoiceRecorder(private val context: Context) : AgentClipRecorder {
     private var rec: MediaRecorder? = null
@@ -134,35 +147,50 @@ class AgentVoiceRecorder(private val context: Context) : AgentClipRecorder {
     override fun start(): java.io.File? {
         lastError = null
         capReached = false
-        val out = java.io.File(
-            context.cacheDir, "agent_send_rec_${System.currentTimeMillis()}.ogg"
+        val formats = RecordFormat.preferenceOrder(
+            Build.VERSION.SDK_INT,
+            opusEncoder = hasEncoder(OPUS_MIME),
+            aacEncoder = hasEncoder(AAC_MIME),
         )
-        val r = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            MediaRecorder(context)
-        } else {
-            @Suppress("DEPRECATION") MediaRecorder()
-        }
-        try {
-            r.setAudioSource(MediaRecorder.AudioSource.MIC)
-            r.setOutputFormat(MediaRecorder.OutputFormat.OGG)
-            r.setAudioEncoder(MediaRecorder.AudioEncoder.OPUS)
-            r.setOutputFile(out.absolutePath)
-            r.setMaxDuration(AGENT_MAX_RECORD_MS.toInt())
-            r.setOnInfoListener { _, what, _ ->
-                if (what == MediaRecorder.MEDIA_RECORDER_INFO_MAX_DURATION_REACHED) {
-                    capReached = true
-                }
+        var lastFailure: Exception? = null
+        for ((index, format) in formats.withIndex()) {
+            val out = java.io.File(
+                context.cacheDir,
+                "agent_send_rec_${System.currentTimeMillis()}_$index.${format.fileExtension}",
+            )
+            val r = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                MediaRecorder(context)
+            } else {
+                @Suppress("DEPRECATION") MediaRecorder()
             }
-            r.prepare()
-            r.start()
-        } catch (e: Exception) {
-            runCatching { r.release() }
-            lastError = "${e.javaClass.simpleName}: ${e.message}"
-            return null
+            try {
+                r.setAudioSource(MediaRecorder.AudioSource.MIC)
+                r.setOutputFormat(format.outputFormat)
+                r.setAudioEncoder(format.audioEncoder)
+                pickSampleRate(advertisedSampleRates(format.encoderMime))?.let {
+                    r.setAudioSamplingRate(it)
+                }
+                r.setOutputFile(out.absolutePath)
+                r.setMaxDuration(AGENT_MAX_RECORD_MS.toInt())
+                r.setOnInfoListener { _, what, _ ->
+                    if (what == MediaRecorder.MEDIA_RECORDER_INFO_MAX_DURATION_REACHED) {
+                        capReached = true
+                    }
+                }
+                r.prepare()
+                r.start()
+                rec = r
+                file = out
+                return out
+            } catch (e: Exception) {
+                lastFailure = e
+                runCatching { r.release() }
+                out.delete()
+            }
         }
-        rec = r
-        file = out
-        return out
+        lastError = lastFailure?.let { "${it.javaClass.simpleName}: ${it.message}" }
+            ?: "no supported record format"
+        return null
     }
 
     /** Stops and releases the recorder; the file is kept (send or

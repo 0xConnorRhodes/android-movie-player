@@ -199,7 +199,7 @@ fun SettingsScreen(
 
 /** Theme choice: System follows the device, Light and Dark pin it. */
 @Composable
-private fun ThemeSection(settings: SettingsStore) {
+internal fun ThemeSection(settings: SettingsStore) {
     Text("Theme", style = MaterialTheme.typography.titleMedium)
     Spacer(Modifier.height(4.dp))
     Text(

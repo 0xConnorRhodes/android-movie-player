@@ -121,6 +121,7 @@ fun UnifiedDirRow(
     onToggleStar: () -> Unit,
     onClick: () -> Unit,
     onDownloadAll: () -> Unit,
+    onRename: () -> Unit,
     onDelete: () -> Unit,
 ) {
     val menuState = rememberLongPressMenuState()
@@ -188,6 +189,7 @@ fun UnifiedDirRow(
             onDismiss = { menuState.dismiss() },
             onRemove = null,
             onDelete = onDelete,
+            onRename = onRename,
             deleteLabel = "Delete folder everywhere",
             extraItems = {
                 DropdownMenuItem(

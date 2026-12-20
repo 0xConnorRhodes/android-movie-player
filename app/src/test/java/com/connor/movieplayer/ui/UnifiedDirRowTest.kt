@@ -53,6 +53,7 @@ class UnifiedDirRowTest {
                     onToggleStar = { toggled++ },
                     onClick = {},
                     onDownloadAll = {},
+                    onRename = {},
                     onDelete = {},
                 )
             }

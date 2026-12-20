@@ -154,7 +154,8 @@ assert_hint() { # NAME [empty] — the row has a "Resume at" line, or none
         [ -z "$h" ] || fail "'$1' shows unexpected hint: $h"
         echo "ok: '$1' has no resume hint"
     else
-        [ "$h" = "$2" ] || fail "'$1' hint is '$h', want '$2'"
+        # substring: the hint shares the meta line with duration and size
+        [[ "$h" == *"$2"* ]] || fail "'$1' hint is '$h', want '$2'"
         echo "ok: '$1' -> $h"
     fi
 }

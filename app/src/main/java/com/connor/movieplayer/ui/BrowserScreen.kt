@@ -818,6 +818,7 @@ private fun UnifiedFolderList(
                             },
                             onClick = { onOpenSubfolder(entry.name) },
                             onDownloadAll = { onDownloadFolder(entry.name) },
+                            onRename = { onRename(entry.name) },
                             onDelete = {
                                 onDeleteFolderEverywhere(entry.name)
                             },

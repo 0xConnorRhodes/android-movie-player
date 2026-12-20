@@ -166,17 +166,18 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // The browser follows the system theme and the player stays
+        // The browser follows the theme setting and the player stays
         // dark, so bar icon color follows the effective backdrop, not a
         // pin: dark icons over the light browser, white icons over the
         // dark browser and over the player. AppRoot re-applies this when
-        // the screen or the system theme changes. The initial style here
-        // matches the system theme, which is what the browser shows
-        // first. (Icon color is independent of layout; see
+        // the screen, the system theme, or the theme setting changes.
+        // The initial style here matches the theme setting, which is
+        // what the browser shows first. (Icon color is independent of
+        // layout; see
         // apps/android/learnings/status-bar-icon-contrast-edge-to-edge.md.)
         val systemDark = resources.configuration.uiMode and
             Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
-        applyBarStyle(systemDark)
+        applyBarStyle(App.get().settings.themeMode.isDark(systemDark))
         ensureNotificationPermission()
         captureImportIntent(intent)
         setContent {

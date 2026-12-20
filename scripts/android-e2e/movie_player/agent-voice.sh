@@ -2,7 +2,9 @@
 # movie_player agent-voice — the voice-first Ask agent flow: tap = pause
 # + capture + record immediately (recording sheet: elapsed timer, level
 # meter, context, Stop and send primary, Cancel labeled "type instead");
-# a voice send posts the OGG audio with an EMPTY message and the same
+# a voice send posts the recorded audio (OGG/Opus where the platform
+# records it — API 29+; MPEG-4/AAC below, the recorder's device
+# fallback) with an EMPTY message and the same
 # video context, the sent confirmation shows the echoed transcript
 # (or confirms without one on a plain-200 server) and auto-dismisses
 # while playback resumes; "type instead" opens today's text composer
@@ -415,14 +417,18 @@ e2e_wait_gone "Sent" 20 || fail "sent confirmation never dismissed"
 sleep 1
 is_playing || fail "playback did not resume after the voice send"
 
-# The receiver saw the full voice multipart: audio/ogg with the OggS
-# magic, send_id, the movie source, video context, and an EMPTY message
+# The receiver saw the full voice multipart: the recorded audio in the
+# format the device actually writes (OGG/OggS magic on API 29+,
+# MPEG-4/ftyp below — the recorder's device fallback), send_id, the
+# movie source, video context, and an EMPTY message
 # (the endpoint composes the message from the transcript).
 sleep 1
-python3 - "$AGENT_HITS" "$TRANSCRIPT" <<'PY' || fail "voice payload missing expected parts"
+DEVICE_API=$(adb_e shell getprop ro.build.version.sdk | tr -dc '0-9')
+python3 - "$AGENT_HITS" "$TRANSCRIPT" "$DEVICE_API" <<'PY' || fail "voice payload missing expected parts"
 import sys, re
 data = open(sys.argv[1], "rb").read().decode("utf-8", "replace")
 transcript = sys.argv[2]
+device_api = int(sys.argv[3])
 sends = data.count("name=\"send_id\"")
 assert sends >= 1, "no voice send reached the receiver"
 last = data[max(0, data.rfind('name="send_id"') - 100):]
@@ -430,8 +436,12 @@ assert 'name="source"' in last and "movie_player" in last, "source part"
 assert 'name="video_path"' in last and "e2e-agent.mp4" in last, "video_path part"
 assert 'name="video_position_ms"' in last, "position part"
 assert 'name="audio"' in last, "audio part"
-assert "audio/ogg" in last, "audio content type"
-assert "OggS" in last, "audio bytes are not OGG"
+if device_api >= 29:
+    assert "audio/ogg" in last, "audio content type"
+    assert "OggS" in last, "audio bytes are not OGG"
+else:
+    assert "audio/mp4" in last, f"audio content type (api {device_api}: MPEG-4/AAC fallback expected)"
+    assert "ftyp" in last, f"audio bytes are not MPEG-4 (api {device_api})"
 assert 'name="image"' in last and "agent_frame.jpg" in last, "frame part"
 m = re.search(r'name="message"\r?\nContent-Length: 0\r?\n\r?\n', last)
 assert m, "voice send must carry an EMPTY message part"

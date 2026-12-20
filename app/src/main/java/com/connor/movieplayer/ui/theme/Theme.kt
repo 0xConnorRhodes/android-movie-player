@@ -96,6 +96,9 @@ private val StarOrangeDark = Color(0xFFFFB74D)   // material orange 300, dark mo
 
 @Composable
 fun starOrange(): Color {
-    val mode = App.get().settings.themeModeState.value
-    return if (mode.isDark(isSystemInDarkTheme())) StarOrangeDark else StarOrangeLight
+    // Keyed off the scheme actually in effect, so it follows the theme
+    // setting (and the player's forced dark) without reading settings.
+    val bg = MaterialTheme.colorScheme.background
+    val dark = 0.299f * bg.red + 0.587f * bg.green + 0.114f * bg.blue < 0.5f
+    return if (dark) StarOrangeDark else StarOrangeLight
 }

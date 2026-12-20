@@ -5,7 +5,6 @@ import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -17,21 +16,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.MusicNote
-import androidx.compose.material.icons.filled.PlayCircle
-import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.StarOutline
-import androidx.compose.material.icons.filled.VideoFile
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -50,11 +39,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -71,7 +57,6 @@ import com.connor.movieplayer.downloads.LibraryEntry
 import com.connor.movieplayer.downloads.SafFiles
 import com.connor.movieplayer.downloads.formatSize
 import com.connor.movieplayer.downloads.mergeFolder
-import com.connor.movieplayer.ui.theme.starOrange
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
@@ -105,11 +90,9 @@ fun FolderBrowser(
     var refreshKey by remember { mutableStateOf(0) }
     var folderRef by remember { mutableStateOf<DocumentFile?>(null) }
 
-    // Selective downloads: when the per-device setting is on, the
-    // folder shows the unified library (local files merged with the
-    // cached server catalog). Off, this screen is exactly as before.
+    // Downloads-only library: the folder always shows the unified
+    // list (local files merged with the cached server catalog).
     val app = App.get()
-    val showUndownloaded = app.settings.showUndownloadedState.value
     val catalogItems by app.catalog.items.collectAsState()
     val downloadRecords by app.downloads.records.collectAsState()
     val online by app.network.online.collectAsState()
@@ -118,19 +101,17 @@ fun FolderBrowser(
     val starredFolders by app.starredFolders.stars.collectAsState()
     var localRelpaths by remember { mutableStateOf<Set<String>>(emptySet()) }
     var freeBytes by remember { mutableStateOf(-1L) }
-    LaunchedEffect(showUndownloaded, localRevision, refreshKey) {
-        if (showUndownloaded) {
-            val root = screen.rootUri
-            val (paths, free) = withContext(Dispatchers.IO) {
-                SafFiles.localMediaRelpaths(context, root) to
-                    SafFiles.freeBytes(context, root)
-            }
-            localRelpaths = paths
-            freeBytes = free
+    LaunchedEffect(localRevision, refreshKey) {
+        val root = screen.rootUri
+        val (paths, free) = withContext(Dispatchers.IO) {
+            SafFiles.localMediaRelpaths(context, root) to
+                SafFiles.freeBytes(context, root)
         }
+        localRelpaths = paths
+        freeBytes = free
     }
     LaunchedEffect(localRevision) {
-        if (showUndownloaded && localRevision > 0) refreshKey++
+        if (localRevision > 0) refreshKey++
     }
 
     // Cache-first: the last known listing renders on the first frame —
@@ -225,24 +206,19 @@ fun FolderBrowser(
         }
     }
 
-    var pendingDelete by remember { mutableStateOf<String?>(null) }
     var pendingDeleteEverywhere by remember {
         mutableStateOf<LibraryEntry.Media?>(null)
     }
     var pendingDeleteFolderEverywhere by remember { mutableStateOf<String?>(null) }
 
-    val unifiedEntries: List<LibraryEntry>? = if (showUndownloaded) {
-        mergeFolder(
-            childPath = screen.childPath,
-            local = listing.orEmpty(),
-            catalog = catalogItems,
-            downloads = downloadRecords.associateBy { it.relpath },
-            localRelpaths = localRelpaths,
-            waitingForWifi = { app.downloads.waitingForWifi(it) },
-        )
-    } else {
-        null
-    }
+    val unifiedEntries: List<LibraryEntry> = mergeFolder(
+        childPath = screen.childPath,
+        local = listing.orEmpty(),
+        catalog = catalogItems,
+        downloads = downloadRecords.associateBy { it.relpath },
+        localRelpaths = localRelpaths,
+        waitingForWifi = { app.downloads.waitingForWifi(it) },
+    )
 
     // Watched-state for catalog rows without a local file: after each
     // folder or catalog refresh, fetch the playback records for this
@@ -256,18 +232,16 @@ fun FolderBrowser(
         if (!catalogRefreshing) catalogRevision++
     }
     LaunchedEffect(screen, refreshKey, catalogRevision, localRelpaths) {
-        if (showUndownloaded) {
-            val prefix = if (screen.childPath.isEmpty()) {
-                ""
-            } else {
-                screen.childPath.joinToString("/") + "/"
-            }
-            val targets = catalogItems
-                .filter { it.relpath.startsWith(prefix) && it.relpath !in localRelpaths }
-                .map { it.relpath }
-            if (targets.isNotEmpty()) {
-                App.get().sync.reconcileCatalogRelpaths(targets)
-            }
+        val prefix = if (screen.childPath.isEmpty()) {
+            ""
+        } else {
+            screen.childPath.joinToString("/") + "/"
+        }
+        val targets = catalogItems
+            .filter { it.relpath.startsWith(prefix) && it.relpath !in localRelpaths }
+            .map { it.relpath }
+        if (targets.isNotEmpty()) {
+            App.get().sync.reconcileCatalogRelpaths(targets)
         }
     }
 
@@ -311,127 +285,58 @@ fun FolderBrowser(
                 canNavigateUp = canNavigateUp,
                 onNavigateUp = onNavigateUp,
             )
-            if (showUndownloaded && (freeBytes >= 0 || !online)) {
+            if (freeBytes >= 0 || !online || listingError != null) {
                 Text(
                     text = listOfNotNull(
                         if (freeBytes >= 0) {
                             "${formatSize(freeBytes)} free on this device"
                         } else null,
                         if (!online) "Offline" else null,
+                        listingError,
                     ).joinToString("  •  "),
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = if (listingError != null) {
+                        MaterialTheme.colorScheme.error
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
                 )
             }
 
-            if (unifiedEntries != null) {
-                UnifiedFolderList(
-                    entries = unifiedEntries,
-                    positions = positions,
-                    online = online,
-                    refreshing = catalogRefreshing,
-                    listState = listState,
-                    selectedKeys = selectedNames,
-                    childPath = screen.childPath,
-                    modifier = Modifier.weight(1f),
-                    starredFolders = starredFolders,
-                    onToggleFolderStar = { app.starredFolders.toggle(it) },
-                    onRefresh = {
-                        refreshKey++
-                        scope.launch { app.catalog.refresh() }
-                    },
-                    onOpenSubfolder = onOpenSubfolder,
-                    onPlayFile = onPlayFile,
-                    onToggleSelect = { key ->
-                        selectedNames = toggleSelected(selectedNames, key)
-                    },
-                    onDownload = { relpath -> downloadOne(relpath) },
-                    onDownloadNow = { relpath -> downloadOne(relpath, now = true) },
-                    onDownloadFolder = { name -> downloadFolder(name) },
-                    onRename = { name ->
-                        pendingRename = RenameTarget(name, isFile = true)
-                    },
-                    onDeleteEverywhere = { entry ->
-                        pendingDeleteEverywhere = entry
-                    },
-                    onDeleteFolderEverywhere = { name ->
-                        pendingDeleteFolderEverywhere = name
-                    },
-                )
-            } else {
-            when (val list = listing) {
-                null -> Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth(),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    CircularProgressIndicator()
-                }
-
-                else -> if (list.isEmpty()) {
-                    Column(Modifier.weight(1f)) {
-                        listingError?.let { error ->
-                            Text(
-                                text = error,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.error,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                            )
-                        }
-                        EmptyFolder(Modifier.weight(1f))
-                    }
-                } else {
-                    LazyColumn(
-                        modifier = Modifier.weight(1f),
-                        state = listState,
-                        contentPadding = PaddingValues(vertical = 8.dp),
-                    ) {
-                        items(list, key = { it.name }) { item ->
-                            when (item) {
-                                is BrowseItem.Dir -> DirRow(
-                                    name = item.name,
-                                    isEmpty = item.isEmpty,
-                                    starred = starredFolders.contains(
-                                        folderStarKey(screen.childPath, item.name)
-                                    ),
-                                    onToggleStar = {
-                                        app.starredFolders.toggle(
-                                            folderStarKey(screen.childPath, item.name)
-                                        )
-                                    },
-                                    onClick = { onOpenSubfolder(item.name) },
-                                    onRename = { pendingRename = RenameTarget(item.name, isFile = false) },
-                                    onDelete = { pendingDelete = item.name },
-                                )
-                                is BrowseItem.Media -> FileRow(
-                                    item = item,
-                                    positions = positions,
-                                    isSelected = item.name in selectedNames,
-                                    selectionActive = selectedNames.isNotEmpty(),
-                                    onIconClick = {
-                                        selectedNames = toggleSelected(selectedNames, item.name)
-                                    },
-                                    onClick = {
-                                        if (selectedNames.isNotEmpty()) {
-                                            selectedNames = toggleSelected(selectedNames, item.name)
-                                        } else {
-                                            onPlayFile(item.uri, item.name)
-                                        }
-                                    },
-                                    onRename = { pendingRename = RenameTarget(item.name, isFile = true) },
-                                    onDelete = { pendingDelete = item.name },
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            }
+            UnifiedFolderList(
+                entries = unifiedEntries,
+                positions = positions,
+                online = online,
+                refreshing = catalogRefreshing,
+                listState = listState,
+                selectedKeys = selectedNames,
+                childPath = screen.childPath,
+                modifier = Modifier.weight(1f),
+                starredFolders = starredFolders,
+                onToggleFolderStar = { app.starredFolders.toggle(it) },
+                onRefresh = {
+                    refreshKey++
+                    scope.launch { app.catalog.refresh() }
+                },
+                onOpenSubfolder = onOpenSubfolder,
+                onPlayFile = onPlayFile,
+                onToggleSelect = { key ->
+                    selectedNames = toggleSelected(selectedNames, key)
+                },
+                onDownload = { relpath -> downloadOne(relpath) },
+                onDownloadNow = { relpath -> downloadOne(relpath, now = true) },
+                onDownloadFolder = { name -> downloadFolder(name) },
+                onRename = { name ->
+                    pendingRename = RenameTarget(name, isFile = true)
+                },
+                onDeleteEverywhere = { entry ->
+                    pendingDeleteEverywhere = entry
+                },
+                onDeleteFolderEverywhere = { name ->
+                    pendingDeleteFolderEverywhere = name
+                },
+            )
 
             // Bulk bar takes the bottom slot of this content area, which
             // the host Scaffold places above the now-playing bar and the
@@ -440,24 +345,20 @@ fun FolderBrowser(
                 count = selectedNames.size,
                 onDelete = { pendingBulkDelete = true },
                 onClear = { selectedNames = emptySet() },
-                onDownload = if (showUndownloaded) {
-                    {
-                        var blocked: String? = null
-                        for (relpath in selectedNames) {
-                            val message = enqueueDownload(relpath)
-                            if (message != null && blocked == null) {
-                                blocked = message
-                            }
-                        }
-                        selectedNames = emptySet()
-                        if (blocked != null) {
-                            scope.launch {
-                                snackbarHostState.showSnackbar(blocked)
-                            }
+                onDownload = {
+                    var blocked: String? = null
+                    for (relpath in selectedNames) {
+                        val message = enqueueDownload(relpath)
+                        if (message != null && blocked == null) {
+                            blocked = message
                         }
                     }
-                } else {
-                    null
+                    selectedNames = emptySet()
+                    if (blocked != null) {
+                        scope.launch {
+                            snackbarHostState.showSnackbar(blocked)
+                        }
+                    }
                 },
             )
         }
@@ -475,12 +376,8 @@ fun FolderBrowser(
             title = { Text("Delete $count files?") },
             text = {
                 Text(
-                    if (showUndownloaded) {
-                        "This deletes these videos everywhere: the server " +
-                            "copy and the copy on every device."
-                    } else {
-                        "This permanently deletes $count files from storage."
-                    }
+                    "This deletes these videos everywhere: the server " +
+                        "copy and the copy on every device."
                 )
             },
             confirmButton = {
@@ -488,42 +385,24 @@ fun FolderBrowser(
                     onClick = {
                         val targets = selectedNames.toList()
                         pendingBulkDelete = false
-                        val folder = folderRef
                         scope.launch {
-                            if (showUndownloaded) {
-                                var failure: String? = null
-                                for (relpath in targets) {
-                                    val error = runCatching {
-                                        app.catalog.deleteEverywhere(relpath)
-                                    }.exceptionOrNull()
-                                    if (error != null && failure == null) {
-                                        failure = error.toString()
-                                    }
+                            var failure: String? = null
+                            for (relpath in targets) {
+                                val error = runCatching {
+                                    app.catalog.deleteEverywhere(relpath)
+                                }.exceptionOrNull()
+                                if (error != null && failure == null) {
+                                    failure = error.toString()
                                 }
-                                selectedNames = emptySet()
-                                refreshKey++
-                                if (failure != null) {
-                                    snackbarHostState.showSnackbar(failure)
-                                }
-                            } else {
-                                val deleted = withContext(Dispatchers.IO) {
-                                    targets.count {
-                                        folder?.findFile(it)?.delete() == true
-                                    }
-                                }
-                                selectedNames = emptySet()
-                                if (deleted > 0) {
-                                    refreshKey++
-                                } else {
-                                    snackbarHostState.showSnackbar(
-                                        "Could not delete. The folder may be " +
-                                            "read-only. Re-add it via the + button."
-                                    )
-                                }
+                            }
+                            selectedNames = emptySet()
+                            refreshKey++
+                            if (failure != null) {
+                                snackbarHostState.showSnackbar(failure)
                             }
                         }
                     }
-                ) { Text("Delete") }
+                ) { Text("Delete everywhere") }
             },
             dismissButton = {
                 TextButton(onClick = { pendingBulkDelete = false }) { Text("Cancel") }
@@ -543,43 +422,6 @@ fun FolderBrowser(
         )
     }
 
-    pendingDelete?.let { name ->
-        AlertDialog(
-            onDismissRequest = { pendingDelete = null },
-            title = { Text("Delete \"$name\"?") },
-            text = {
-                Text(
-                    "This permanently deletes the " +
-                        "${if (name.contains('.')) "file" else "folder"} from storage."
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        val target = name
-                        pendingDelete = null
-                        val folder = folderRef
-                        scope.launch {
-                            val ok = withContext(Dispatchers.IO) {
-                                folder?.findFile(target)?.delete() == true
-                            }
-                            if (ok) {
-                                refreshKey++
-                            } else {
-                                snackbarHostState.showSnackbar(
-                                    "Could not delete — folder may be read-only. " +
-                                        "Re-add it via the + button."
-                                )
-                            }
-                        }
-                    }
-                ) { Text("Delete") }
-            },
-            dismissButton = {
-                TextButton(onClick = { pendingDelete = null }) { Text("Cancel") }
-            },
-        )
-    }
     pendingDeleteEverywhere?.let { entry ->
         DeleteEverywhereDialog(
             name = entry.name,
@@ -631,15 +473,6 @@ fun FolderBrowser(
 
 /** A folder/file row queued for the rename dialog, with what it is. */
 private data class RenameTarget(val name: String, val isFile: Boolean)
-
-/**
- * Alphas for a row with nothing left in it — an empty folder, a video
- * played to the end — so both read as the same "used up".
- */
-private object Dimmed {
-    const val ICON = 0.5f
-    const val LABEL = 0.62f
-}
 
 /**
  * Builds before the finished marker stored the duration itself as the
@@ -815,201 +648,6 @@ private fun FolderHeader(
                 )
             }
         }
-    }
-}
-
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun DirRow(
-    name: String,
-    isEmpty: Boolean,
-    starred: Boolean,
-    onToggleStar: () -> Unit,
-    onClick: () -> Unit,
-    onRename: () -> Unit,
-    onDelete: () -> Unit,
-) {
-    val menuState = rememberLongPressMenuState()
-    Box {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .longPressMenu(menuState, onClick)
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-        Icon(
-            Icons.Filled.Folder,
-            contentDescription = null,
-            tint = if (isEmpty) {
-                MaterialTheme.colorScheme.primary.copy(alpha = Dimmed.ICON)
-            } else {
-                MaterialTheme.colorScheme.primary
-            },
-            modifier = Modifier.size(40.dp),
-        )
-        Text(
-            text = name,
-            style = MaterialTheme.typography.bodyLarge,
-            color = if (isEmpty) {
-                MaterialTheme.colorScheme.onSurface.copy(alpha = Dimmed.LABEL)
-            } else {
-                Color.Unspecified
-            },
-            modifier = Modifier.padding(start = 12.dp),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        if (starred) FolderStar()
-        }
-
-        MediaRowMenu(
-            expanded = menuState.expanded,
-            pressOffset = menuState.pressOffset,
-            onDismiss = { menuState.dismiss() },
-            onRemove = null,
-            onDelete = onDelete,
-            onRename = onRename,
-            deleteLabel = "Delete folder",
-            extraItems = {
-                DropdownMenuItem(
-                    text = {
-                        Text(
-                            if (starred) "Unstar folder" else "Star folder",
-                            color = starOrange(),
-                        )
-                    },
-                    leadingIcon = {
-                        Icon(
-                            if (starred) Icons.Filled.Star else Icons.Filled.StarOutline,
-                            contentDescription = null,
-                            tint = starOrange(),
-                        )
-                    },
-                    onClick = {
-                        menuState.dismiss()
-                        onToggleStar()
-                    },
-                )
-            },
-        )
-    }
-}
-
-/**
- * [uri]'s finished flag and resume position, re-read whenever a progress write
- * lands (a video ending in the background while this list is on screen).
- * A finished video has no resume position: PositionStore.get is 0 for it.
- */
-private class WatchState(val finished: Boolean, val resumeMs: Long)
-
-@Composable
-private fun rememberWatchState(positions: PositionStore, uri: String): WatchState {
-    val revision by positions.changes.collectAsState()
-    return remember(revision, uri) {
-        WatchState(finished = positions.isFinished(uri), resumeMs = positions.get(uri))
-    }
-}
-
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-internal fun FileRow(
-    item: BrowseItem.Media,
-    positions: PositionStore,
-    onClick: () -> Unit,
-    onRename: () -> Unit,
-    onDelete: () -> Unit,
-    isSelected: Boolean = false,
-    selectionActive: Boolean = false,
-    onIconClick: () -> Unit = {},
-) {
-    val menuState = rememberLongPressMenuState()
-    val watch = rememberWatchState(positions, item.uri)
-    // Played to the end: the empty-folder treatment (see Dimmed). A selected
-    // row is being acted on, so it keeps full strength.
-    val dim = watch.finished && !isSelected
-    val dimIcon = if (dim) Modifier.alpha(Dimmed.ICON) else Modifier
-    Box {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(
-                    if (isSelected) MaterialTheme.colorScheme.primaryContainer
-                    else Color.Transparent
-                )
-                .longPressMenu(menuState, onClick)
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-        Box(
-            modifier = dimIcon
-                .size(40.dp)
-                .background(
-                    if (isSelected) MaterialTheme.colorScheme.primary
-                    else MaterialTheme.colorScheme.surfaceVariant,
-                    CircleShape,
-                )
-                .combinedClickable(
-                    onClick = onIconClick,
-                    onLongClick = { menuState.open() },
-                )
-                .semantics {
-                    contentDescription =
-                        if (isSelected) "Deselect ${item.name}" else "Select ${item.name}"
-                },
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = when {
-                    isSelected -> Icons.Filled.Check
-                    item.isVideo -> Icons.Filled.VideoFile
-                    else -> Icons.Filled.MusicNote
-                },
-                contentDescription = null,
-                tint = if (isSelected) MaterialTheme.colorScheme.onPrimary
-                    else MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .padding(start = 12.dp),
-        ) {
-            Text(
-                text = item.name,
-                style = MaterialTheme.typography.bodyMedium,
-                color = if (dim) {
-                    MaterialTheme.colorScheme.onSurface.copy(alpha = Dimmed.LABEL)
-                } else {
-                    Color.Unspecified
-                },
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (watch.resumeMs > PositionStore.RESUME_MIN_MS) {
-                Text(
-                    text = "Resume at ${formatTime(watch.resumeMs)}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.tertiary,
-                )
-            }
-        }
-        Icon(
-            Icons.Filled.PlayCircle,
-            contentDescription = "Play",
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = dimIcon.padding(start = 8.dp),
-        )
-        }
-
-        MediaRowMenu(
-            expanded = menuState.expanded,
-            pressOffset = menuState.pressOffset,
-            onDismiss = { menuState.dismiss() },
-            onRemove = null,
-            onDelete = onDelete,
-            onRename = onRename,
-        )
     }
 }
 

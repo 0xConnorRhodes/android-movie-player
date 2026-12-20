@@ -142,8 +142,10 @@ name = os.environ["E2E_NAME"]
 titles = sorted((y1, y2) for t, y1, y2 in nodes if t == name)
 if not titles:
     sys.exit("row not on screen: " + name)
+# In the unified (downloads-only) row the hint is a segment of the meta
+# line, so match it anywhere in the text.
 _, y2 = titles[0]
-print(next((t for t, h1, _ in nodes if t.startswith("Resume at") and y2 - 6 <= h1 <= y2 + 90), ""))'
+print(next((t for t, h1, _ in nodes if "Resume at" in t and y2 - 6 <= h1 <= y2 + 90), ""))'
 }
 assert_hint() { # NAME [empty] — the row has a "Resume at" line, or none
     local h
@@ -157,17 +159,18 @@ assert_hint() { # NAME [empty] — the row has a "Resume at" line, or none
     fi
 }
 wait_hint() { # NAME TEXT [TIMEOUT_S] — poll until the row's hint reads TEXT
+    # (TEXT matches anywhere in the meta line: duration and size share it)
     local t="${3:-25}" i h
     for i in $(seq 1 "$t"); do
-        h=$(row_hint "$1" 2>/dev/null) && [ "$h" = "$2" ] && return 0
+        h=$(row_hint "$1" 2>/dev/null) && [[ "$h" == *"$2"* ]] && return 0
         sleep 1
     done
     fail "'$1' never showed hint '$2' (last: '$(row_hint "$1" 2>/dev/null || echo NONE)')"
 }
-hint_seconds() { # "Resume at m:ss" — seconds
+hint_seconds() { # "... Resume at m:ss" — seconds
     python3 -c '
 import sys
-parts = [int(p) for p in sys.argv[1].removeprefix("Resume at ").split(":")]
+parts = [int(p) for p in sys.argv[1].split("Resume at ")[-1].split(":")]
 print(sum(v * 60 ** i for i, v in enumerate(reversed(parts))))' "$1"
 }
 shot() { # NAME — screenshot + dump + status bar check (played-gray pattern)

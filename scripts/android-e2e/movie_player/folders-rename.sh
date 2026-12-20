@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # movie_player folders-rename — long-press in the Folders tab opens the
-# fold-out menu (Rename + Delete) on both folder and file rows; Rename
+# fold-out menu (Rename + Delete everywhere) on both folder and file rows; Rename
 # rewrites the name on disk (SAF) and the list reflects it immediately.
 # Rename dialog modeled on the Notes app: extension stripped from the
 # editable field and shown as a fixed suffix. Screenshots folded + unfolded.
@@ -198,10 +198,10 @@ if ! e2e_wait_text "e2e-testsrc.mp4" 15; then
 fi
 e2e_wait_text "e2e-rename-dir" 10
 
-# --- 1. file long-press: fold-out menu with Rename + Delete file ---
+# --- 1. file long-press: fold-out menu with Rename + Delete everywhere ---
 long_press "e2e-testsrc.mp4"
 e2e_wait_text "Rename" 10
-e2e_assert_text "Delete file"
+e2e_assert_text "Delete everywhere"
 e2e_screenshot 01-file-menu-folded
 
 # --- 2. rename dialog: prefilled base, fixed .mp4 suffix ---
@@ -217,10 +217,10 @@ adb_e shell "ls /sdcard/sync/vids/e2e-testsrcx.mp4" >/dev/null 2>&1 || { echo "F
 adb_e shell "ls $VID" >/dev/null 2>&1 && { echo "FAIL: old name still on disk"; exit 1; }
 e2e_screenshot 03-file-renamed-folded
 
-# --- 4. folder long-press: same menu, Delete folder label ---
+# --- 4. folder long-press: same menu, Delete folder everywhere label ---
 long_press "e2e-rename-dir"
 e2e_wait_text "Rename" 10
-e2e_assert_text "Delete folder"
+e2e_assert_text "Delete folder everywhere"
 e2e_screenshot 04-folder-menu-folded
 
 # --- 5. rename the folder on disk ---
@@ -263,7 +263,7 @@ goto_tab "Folders" || exit 1
 e2e_wait_text "e2e-testsrcx.mp4" 20
 long_press "e2e-testsrcx.mp4"
 e2e_wait_text "Rename" 10
-e2e_assert_text "Delete file"
+e2e_assert_text "Delete everywhere"
 e2e_screenshot 07-file-menu-unfolded
 tap_retry "Rename" || exit 1
 e2e_wait_text "Rename file" 10
@@ -296,7 +296,7 @@ if [ -n "$FOLDABLE" ]; then
     e2e_wait_text "Rename" 10
     cover_shot 10-folded-cover-menu
     adb_e shell input keyevent 4   # BACK closes the fold-out menu
-    wait_gone "Delete file" 10 || true
+    wait_gone "Delete everywhere" 10 || true
 else
     adb_e shell wm size reset >/dev/null 2>&1 || true
     adb_e shell wm density reset >/dev/null 2>&1 || true

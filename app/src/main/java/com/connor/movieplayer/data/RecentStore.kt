@@ -10,7 +10,7 @@ data class RecentEntry(
     val title: String,
     val timestampMs: Long,
     val positionMs: Long = 0L,
-    /** Catalog relpath when known (selective downloads). */
+    /** Catalog relpath when known (downloads). */
     val relpath: String? = null,
     /** False for a catalog video not on this device yet. */
     val downloaded: Boolean = true,

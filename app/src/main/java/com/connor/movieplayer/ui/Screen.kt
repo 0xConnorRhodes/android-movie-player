@@ -13,7 +13,7 @@ sealed class Screen {
 
     data object Settings : Screen()
 
-    /** Download queue (selective downloads). */
+    /** Download queue. */
     data object Downloads : Screen()
 
     /** Search across the unified library. */

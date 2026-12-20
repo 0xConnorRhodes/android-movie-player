@@ -166,7 +166,7 @@ browser_pass() { # MODE POSTURE BGX BGY PREFIX
     if [ "$mode" = light ]; then
         long_press "e2e-testsrc.mp4"
         e2e_wait_text "Rename" 10 || fail "long-press menu did not open ($posture)"
-        e2e_assert_text "Delete file"
+        e2e_assert_text "Delete everywhere"
         e2e_screenshot "$prefix-menu-$posture"
         e2e_assert_status_bar_legible "$E2E_OUT/$prefix-menu-$posture.png" "$prefix-menu-$posture"
         adb_e shell input keyevent KEYCODE_BACK; sleep 1

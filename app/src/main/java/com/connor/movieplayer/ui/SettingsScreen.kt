@@ -687,14 +687,13 @@ private fun PreampSection(settings: SettingsStore) {
 }
 
 /**
- * Selective downloads: per-device. On for a device that cannot hold
- * the whole library (browse the server catalog, download selected
- * videos, mirror server deletions). Off for a device that syncs
- * the whole folder; the app then behaves as it always has.
+ * Downloads: the catalog server URL and the Wi-Fi rule. The library
+ * itself is always the full server catalog merged with the files on
+ * this device; remote videos download to the same relative path
+ * under the chosen folder.
  */
 @Composable
 private fun DownloadsSection(settings: SettingsStore) {
-    var showUndownloaded by settings.showUndownloadedState
     var wifiOnly by settings.wifiOnlyDownloadsState
     var url by settings.catalogUrlState
     var testResult by remember { mutableStateOf<String?>(null) }
@@ -706,114 +705,88 @@ private fun DownloadsSection(settings: SettingsStore) {
     Text("Downloads", style = MaterialTheme.typography.titleMedium)
     Spacer(Modifier.height(4.dp))
     Text(
-        "Browse the full library from your server and download only " +
-            "the videos you pick. For a device without room for the " +
-            "whole folder.",
+        "Browse the full library from your server (local files plus " +
+            "everything in the catalog) and download the videos you " +
+            "want on this device.",
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant
     )
     Spacer(Modifier.height(12.dp))
 
+    Spacer(Modifier.height(16.dp))
+    OutlinedTextField(
+        value = url,
+        onValueChange = { settings.setCatalogUrl(it) },
+        label = { Text("Catalog server URL") },
+        singleLine = true,
+        modifier = Modifier.fillMaxWidth()
+    )
+    Text(
+        "Uses your sync username and password above. Nothing " +
+            "else to enter.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+    Spacer(Modifier.height(8.dp))
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Button(
+            onClick = {
+                if (testing) return@Button
+                testing = true
+                testResult = null
+                scope.launch {
+                    testResult = App.get().catalogApi.testConnection(
+                        url,
+                        settings.syncUsername,
+                        settings.syncPassword,
+                    )
+                    testing = false
+                }
+            },
+            enabled = !testing
+        ) {
+            Text(if (testing) "Testing" else "Test connection")
+        }
+        testResult?.let { result ->
+            Spacer(Modifier.width(12.dp))
+            Text(
+                result,
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.weight(1f)
+            )
+        }
+    }
+    catalogError?.let { error ->
+        Spacer(Modifier.height(8.dp))
+        Text(
+            "Last catalog refresh failed: $error",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.error
+        )
+    }
+    Spacer(Modifier.height(16.dp))
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(modifier = Modifier.weight(1f)) {
-            Text("Show videos not on this device", fontWeight = FontWeight.Medium)
+            Text("Download on Wi-Fi only", fontWeight = FontWeight.Medium)
             Text(
-                if (showUndownloaded) "On" else "Off",
+                "Waiting downloads can be started one at a time " +
+                    "with Download now.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
         Switch(
-            checked = showUndownloaded,
+            checked = wifiOnly,
             onCheckedChange = {
-                settings.setShowUndownloaded(it)
-                if (it) {
-                    App.get().catalog.refreshInBackground()
-                    App.get().downloads.kick()
-                }
+                settings.setWifiOnlyDownloads(it)
+                if (!it) App.get().downloads.kick()
             }
         )
-    }
-
-    if (showUndownloaded) {
-        Spacer(Modifier.height(16.dp))
-        OutlinedTextField(
-            value = url,
-            onValueChange = { settings.setCatalogUrl(it) },
-            label = { Text("Catalog server URL") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth()
-        )
-        Text(
-            "Uses your sync username and password above. Nothing " +
-                "else to enter.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Spacer(Modifier.height(8.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Button(
-                onClick = {
-                    if (testing) return@Button
-                    testing = true
-                    testResult = null
-                    scope.launch {
-                        testResult = App.get().catalogApi.testConnection(
-                            url,
-                            settings.syncUsername,
-                            settings.syncPassword,
-                        )
-                        testing = false
-                    }
-                },
-                enabled = !testing
-            ) {
-                Text(if (testing) "Testing" else "Test connection")
-            }
-            testResult?.let { result ->
-                Spacer(Modifier.width(12.dp))
-                Text(
-                    result,
-                    style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.weight(1f)
-                )
-            }
-        }
-        catalogError?.let { error ->
-            Spacer(Modifier.height(8.dp))
-            Text(
-                "Last catalog refresh failed: $error",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.error
-            )
-        }
-        Spacer(Modifier.height(16.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text("Download on Wi-Fi only", fontWeight = FontWeight.Medium)
-                Text(
-                    "Waiting downloads can be started one at a time " +
-                        "with Download now.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            Switch(
-                checked = wifiOnly,
-                onCheckedChange = {
-                    settings.setWifiOnlyDownloads(it)
-                    if (!it) App.get().downloads.kick()
-                }
-            )
-        }
     }
 }

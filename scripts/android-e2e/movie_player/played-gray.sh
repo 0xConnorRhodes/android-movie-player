@@ -67,9 +67,11 @@ titles = sorted((y1, y2) for t, y1, y2 in nodes if t == name)  # the row sits ab
 if not titles:
     sys.exit("row not on screen: " + name)
 # The hint is the next line of the row: its top sits right under the title,
-# well above the next row (a row is ~190px tall at 440dpi).
+# well above the next row (a row is ~190px tall at 440dpi). In the unified
+# (downloads-only) row the hint is a segment of the meta line, so match it
+# anywhere in the text.
 _, y2 = titles[0]
-print(next((t for t, h1, _ in nodes if t.startswith("Resume at") and y2 - 6 <= h1 <= y2 + 90), ""))' \
+print(next((t for t, h1, _ in nodes if "Resume at" in t and y2 - 6 <= h1 <= y2 + 90), ""))' \
         || return 1
 }
 
@@ -93,10 +95,10 @@ wait_no_hint() { # NAME [TIMEOUT_S] — polls until NAME's row shows no hint
     return 1
 }
 
-hint_seconds() { # "Resume at h:mm:ss" | "Resume at m:ss" — seconds
+hint_seconds() { # "... Resume at h:mm:ss" | "... Resume at m:ss" — seconds
     python3 -c '
 import sys
-parts = [int(p) for p in sys.argv[1].removeprefix("Resume at ").split(":")]
+parts = [int(p) for p in sys.argv[1].split("Resume at ")[-1].split(":")]
 print(sum(v * 60 ** i for i, v in enumerate(reversed(parts))))' "$1"
 }
 

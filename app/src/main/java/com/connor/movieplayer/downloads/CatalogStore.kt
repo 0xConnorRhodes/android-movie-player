@@ -4,7 +4,6 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.core.content.edit
-import com.connor.movieplayer.data.SettingsStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -25,14 +24,11 @@ import java.security.MessageDigest
  * however it got there, hand-copied files included. There is no
  * empty-catalog guard; the catalog is the truth, even when empty.
  * A failed or offline refresh deletes nothing, because there is no
- * catalog then. The mirror applies only while the per-device
- * show-undownloaded setting is on (the selective-downloads mode);
- * a device that syncs the whole folder never mirror-deletes.
+ * catalog then.
  */
 class CatalogStore(
     context: Context,
     private val api: CatalogApi,
-    private val settings: SettingsStore,
     private val rootProvider: () -> String?,
     private val downloads: () -> DownloadQueue?,
     private val onLocalChanged: () -> Unit,
@@ -77,14 +73,6 @@ class CatalogStore(
      * the fetch failed (cache kept, nothing deleted).
      */
     suspend fun refresh(): Int {
-        if (!settings.showUndownloaded) return 0
-        if (settings.catalogConfig() == null) {
-            _lastError.value =
-                "Catalog server is not set up: enter the catalog " +
-                    "server URL and your sync username and password " +
-                    "in Settings."
-            return -1
-        }
         if (_refreshing.value) return 0
         _refreshing.value = true
         try {

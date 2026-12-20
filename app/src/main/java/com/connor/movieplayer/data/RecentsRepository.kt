@@ -25,8 +25,9 @@ class RecentsRepository(
     private val positions: PositionStore,
     private val sync: PlaybackSync,
     private val remoteWatch: RemoteWatchStore,
-    /** Catalog relpaths, for Continue Watching in selective-
-     *  downloads mode. Empty when the setting is off. */
+    /** Catalog relpaths, for Continue Watching: a video watched on
+     *  another device that is in the catalog but not downloaded here
+     *  still shows, marked as such. */
     private val catalogRelpaths: () -> Set<String> = { emptySet() },
 ) {
     /** Fast local-only load — no network. For showing cached data immediately. */
@@ -41,19 +42,26 @@ class RecentsRepository(
 
     suspend fun load(): List<RecentEntry> = withContext(Dispatchers.IO) {
         val byUri = LinkedHashMap<String, RecentEntry>()
+        val serverRows = sync.recent()
         for (e in presentLocal()) {
-            val entry = RecentEntry(
+            // A finished video keeps out of Recents: this device's marker,
+            // the server row's flag (a finish on any client), or the watched
+            // store for a known relpath. presentLocal keeps the relpath only
+            // for files not on the device, so the wider rule re-derives it.
+            val relpath = sync.relpath(e.uri)
+            if (isFinished(e)) continue
+            if (relpath != null &&
+                (remoteWatch.isFinished(relpath) ||
+                    serverRows.any { it.relpath == relpath && it.finished })
+            ) continue
+            byUri[e.uri] = RecentEntry(
                 e.uri, e.title, e.timestampMs, positions.get(e.uri),
                 relpath = e.relpath, downloaded = e.downloaded,
             )
-            // A finished video keeps out of Recents. A local entry that is
-            // not finished stays; the server rows below never hide one.
-            if (isFinished(entry)) continue
-            byUri[e.uri] = entry
         }
 
         val hidden = recents.hidden()
-        for (s in sync.recent()) {
+        for (s in serverRows) {
             val uriStr = sync.uriForRelpath(s.relpath) ?: continue
             if (uriStr in hidden) continue
             if (s.finished) {
@@ -68,8 +76,8 @@ class RecentsRepository(
                 continue
             }
             val onDevice = exists(Uri.parse(uriStr))
-            // Continue Watching includes undownloaded catalog videos
-            // in selective-downloads mode, marked as such.
+            // Continue Watching includes undownloaded catalog videos,
+            // marked as such.
             if (!onDevice && s.relpath !in catalogRelpaths()) continue
             val ts = parseIsoMillis(s.updatedAt).takeIf { it > 0 } ?: System.currentTimeMillis()
             val existing = byUri[uriStr]
@@ -93,9 +101,9 @@ class RecentsRepository(
 
     /**
      * Local recents still worth showing; prunes ghosts from the store.
-     * In selective-downloads mode a recent whose file was removed but
-     * whose catalog entry remains stays, marked not downloaded, so
-     * Continue Watching includes undownloaded videos.
+     * A recent whose file was removed but whose catalog entry remains
+     * stays, marked not downloaded, so Continue Watching includes
+     * undownloaded videos.
      */
     private fun presentLocal(): List<RecentEntry> {
         val catalog = catalogRelpaths()
@@ -129,12 +137,12 @@ class RecentsRepository(
     /**
      * The finished rule for a recent entry: this device's finished marker
      * (playback here, or a folder reconcile adopting a newer server doc),
-     * the server row's own flag (a finish on any client), or the watched
-     * store for a known relpath whose file is not on this device.
+     * the server row's own flag (checked by the caller against the fetched
+     * rows), or the watched store for a known relpath whose file is not on
+     * this device.
      */
-    private fun isFinished(entry: RecentEntry, serverFinished: Boolean = false): Boolean =
-        serverFinished
-            || positions.isFinished(entry.uri)
+    private fun isFinished(entry: RecentEntry): Boolean =
+        positions.isFinished(entry.uri)
             || entry.relpath?.let { remoteWatch.isFinished(it) } == true
 
     /** Display title for a server recent: the file name with extension. */

@@ -8,6 +8,47 @@ locked while the screen is off and sensor rotation resumes on wake.
 Importing settings now reconfigures the running app: the catalog refreshes and stale setup errors clear without a relaunch.
 
 * Theme setting: System, Light, or Dark (v168)
+* Downloads-only library: the whole-folder sync mode removed (v169)
+
+The app now has one library model: the folder shows the full server
+catalog merged with the files on the device, and a video not on the
+device downloads to the same relative path under the chosen folder.
+The per-device switch "Show videos not on this device" is gone, along
+with the mode it used to select, where the app listed only the files
+in the granted folder and treated it as the whole library. Every
+device now browses, downloads, and mirrors the same way:
+
+- Search and Downloads are always in the home app bar; the folder
+  list is always the unified one (thumbnails, download marks,
+  download-all on folders).
+- The catalog refreshes in the background on app open and after every
+  completed refresh the device mirrors the server: any file in the
+  root that is not in the catalog is deleted from the device. A
+  failed or offline refresh deletes nothing. Devices that previously
+  ran with the switch off should expect that first refresh to bring
+  them in line with the server catalog.
+- Delete always means everywhere (server plus every device), behind
+  the same confirmation. Bulk delete follows the same rule; a file the
+  server does not know still leaves this device.
+- Finishing a downloaded video offers Remove download over the
+  player, as before, now without a setting gating it.
+
+Settings migration: the stored switch value is deleted on first run
+(no reader for it remains, and a stale "off" must not come back in a
+future version). Catalog URL, sync credentials, positions, history,
+queued downloads, and folder grants are untouched. Setup on a device
+with no catalog yet is the same as it was: catalog server URL plus
+the sync username and password, with a Test connection button in
+Settings > Downloads.
+
+Unit suite: the plain (local-only) file row and its test are gone
+with the branch that rendered it; the finished-row behavior the test
+covered lives on in the unified row and the played-gray and
+catalog-watched e2e scenarios, which no longer seed the removed
+preference.
+
+* Theme setting: System, Light, or Dark (v167)
+
 
 Settings gains a Theme choice. System, the default, follows the
 device theme as before. Light and Dark pin the app to that scheme
@@ -56,6 +97,7 @@ the format from the upload and accepts every variant here, so a
 fallback clip is transcribed unchanged.
 
 * Finished videos keep out of Recents (v166)
+
 
 Recents is the resume list: what you pick up where you left off. A
 finished video has nothing to resume, yet it sat at the top of the

@@ -95,7 +95,7 @@ press_at_right() { # TEXT DY
 # node below <hierarchy> is the popup window's content root and its
 # bounds ARE the menu bounds. (An earlier version read the target
 # item's bounds instead, which is only right when the target is the
-# first item — the folder menu's "Delete folder" is the second.)
+# first item — the folder menu's "Delete folder everywhere" is the second.)
 menu_bounds() { # ITEM_TEXT
     e2e_dump | E2E_TARGET="$1" python3 -c "
 import os, re, sys
@@ -261,7 +261,7 @@ check_tab() { # TAB ROW ITEM LABEL SHOT
 check_tab "Recent" "e2e-testsrc.mp4" "Remove from Recents" "recent folded" 01-recent-folded
 check_tab "New" "e2e-testsrc.mp4" "Delete file" "new folded" 02-new-folded
 check_tab "Folders" "e2e-testsrc.mp4" "Rename" "folders file folded" 03-folders-file-folded
-check_tab "Folders" "e2e-menu-dir" "Delete folder" "folders folder folded" 04-folders-folder-folded
+check_tab "Folders" "e2e-menu-dir" "Delete folder everywhere" "folders folder folded" 04-folders-folder-folded
 
 # --- folded: press near the right edge clamps fully on screen ---
 goto_tab "Recent" || exit 1

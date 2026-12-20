@@ -3205,10 +3205,10 @@ fun PlayerScreen(
             }
         }
 
-        // Finish bar (selective downloads): a downloaded catalog
-        // video that just ended offers Remove download in a
-        // non-blocking bar over the player. Auto-dismisses; autoplay
-        // advance changes the item and hides it.
+        // Finish bar: a downloaded catalog video that just ended
+        // offers Remove download in a non-blocking bar over the
+        // player. Auto-dismisses; autoplay advance changes the item
+        // and hides it.
         FinishRemoveBar(ended = ended, uri = uri)
 
     }
@@ -3484,13 +3484,12 @@ internal fun ChromeScroller(
 /**
  * Non-blocking bar over the player when a downloaded catalog video
  * finishes: Remove download frees the device copy and keeps the
- * server copy. Shows only in selective-downloads mode, only for a
- * video in the catalog, and auto-dismisses after a few seconds.
+ * server copy. Shows only for a video in the catalog, and
+ * auto-dismisses after a few seconds.
  */
 @Composable
 private fun BoxScope.FinishRemoveBar(ended: Boolean, uri: String?) {
     val app = App.get()
-    if (!app.settings.showUndownloadedState.value) return
     val catalog by app.catalog.items.collectAsState()
     val relpath = remember(uri) {
         val root = app.library.roots().firstOrNull()

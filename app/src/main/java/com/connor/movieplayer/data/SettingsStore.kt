@@ -205,25 +205,14 @@ class SettingsStore(
         onConnectionChanged?.invoke()
     }
 
-    // --- Selective downloads (server catalog) ---
+    // --- Downloads (server catalog) ---
 
-    // Per-device: on for a device that cannot hold the whole library
-    // (it browses the server catalog and downloads selected videos),
-    // off for a device that syncs the whole folder. Default off, so
-    // an existing install behaves exactly as before.
-    val showUndownloadedState =
-        mutableStateOf(prefs.getBoolean(KEY_SHOW_UNDOWNLOADED, false))
-    val showUndownloaded: Boolean get() = showUndownloadedState.value
-
-    fun setShowUndownloaded(on: Boolean) {
-        prefs.edit { putBoolean(KEY_SHOW_UNDOWNLOADED, on) }
-        showUndownloadedState.value = on
-        onConnectionChanged?.invoke()
-    }
-
-    // Catalog server URL. Auth reuses the sync username and password
-    // above (the server validates them against its sync store), so
-    // the URL is the only new thing to enter. Nothing is baked in.
+    // The library is always the full server catalog merged with the
+    // files on this device; remote videos download to the same
+    // relative path under the chosen folder. The catalog server URL
+    // is the only download-specific setting. Auth reuses the sync
+    // username and password above (the server validates them against
+    // its sync store). Nothing is baked in.
     val catalogUrlState =
         mutableStateOf(prefs.getString(KEY_CATALOG_URL, null) ?: "")
 
@@ -243,6 +232,14 @@ class SettingsStore(
         prefs.edit { putString(KEY_CATALOG_URL, url.trim()) }
         catalogUrlState.value = url.trim()
         onConnectionChanged?.invoke()
+    }
+
+    init {
+        // Drop the old per-device mode switch: downloads-only is the
+        // only mode now, so the stored value has no reader and a stale
+        // "off" must never resurrect the old behavior in a future
+        // version. Removing a key from an absent file is a no-op.
+        prefs.edit { remove("show_undownloaded") }
     }
 
 
@@ -335,7 +332,6 @@ class SettingsStore(
         // on upgrade, so the values stay as they are.
         private const val KEY_AGENT_URL = "winter_url"
         private const val KEY_AGENT_TOKEN_ENC = "winter_token_enc"
-        private const val KEY_SHOW_UNDOWNLOADED = "show_undownloaded"
         private const val KEY_CATALOG_URL = "catalog_url"
         private const val KEY_WIFI_ONLY_DOWNLOADS = "wifi_only_downloads"
         private const val KEY_CLIPS_TREE = "clips_tree"

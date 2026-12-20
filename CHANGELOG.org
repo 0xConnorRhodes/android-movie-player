@@ -1,3 +1,18 @@
+* Downloads retry themselves after a stream reset
+
+A large download could die partway with a stream reset error and
+sit failed until a manual retry, even though the partial file was
+intact and resume already worked. The transfer now retries
+transient failures by itself: a reset stream, a dropped
+connection, a body that ends early, or a server error. Each
+attempt resumes from the partial file's real length, with a short
+backoff between attempts. An attempt that moves bytes resets the
+failure count, so a big file reset repeatedly still finishes,
+while a download that moves nothing gives up after six failures
+and shows the raw error. Local failures such as a full disk or a
+read-only folder, and client errors such as a missing file, still
+surface at once without retrying.
+
 * Finished videos keep out of Recents (v166)
 
 Recents is the resume list: what you pick up where you left off. A

@@ -1,4 +1,4 @@
-* Real launcher icon on pre-26 launchers: legacy PNG fallbacks generated from the adaptive icon
+* Real launcher icon on pre-26 launchers: legacy PNG fallbacks generated from the adaptive icon (v165)
 
 Apps on launchers older than Android 8 need plain bitmap mipmaps: the
 adaptive icon XML in mipmap-anydpi-v26 is ignored below API 26, and a

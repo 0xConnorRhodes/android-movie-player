@@ -40,7 +40,7 @@ items = [{"relpath": f"e2e-multiselect/{name}", "size": 240000,
           "durationMs": 240000, "thumb": False} for name in sys.argv[2:]]
 print(json.dumps({"generatedAt": "e2e", "probing": False, "movies": items}))
 PYEOF
-python3 - "$STUBDIR" <<'PYEOF' > "$STUBDIR/delete_handler.py"
+cat > "$STUBDIR/delete_handler.py" <<'PYEOF'
 import sys
 from http.server import HTTPServer, BaseHTTPRequestHandler
 root = sys.argv[1]
@@ -65,9 +65,12 @@ PYEOF
 python3 "$STUBDIR/delete_handler.py" "$STUBDIR" "$CPORT" \
     > "$E2E_OUT/catalog-stub.log" 2>&1 &
 CATALOG_STUB_PID=$!
-sleep 1
-curl -s -m 5 "http://127.0.0.1:$CPORT/api/app/catalog" | grep -q "$A" \
-    || fail "catalog stub never served the catalog"
+# Poll, don't assume: under emulator-boot load python startup can lag.
+for i in $(seq 1 15); do
+    curl -s -m 5 "http://127.0.0.1:$CPORT/api/app/catalog" | grep -q "$A" && break
+    [ "$i" = 15 ] && fail "catalog stub never served the catalog"
+    sleep 1
+done
 
 tap_retry() { # TEXT [TRIES]
     local text=$1 tries=${2:-10} i c
@@ -149,6 +152,33 @@ XML
 e2e_launch "$PKG"
 e2e_wait_text "Movie Player" 30
 e2e_dismiss_cling
+
+# --- sync credentials: delete-everywhere reuses the sync username and
+# --- password for the catalog call, so they must be set (typed once in
+# --- Settings; the password is stored Keystore-encrypted, nothing seeded)
+TESTPW='e2e-multiselect-pw'
+e2e_tap_text "Settings"
+e2e_wait_text "Accent color" 15 || fail "settings did not open"
+e2e_scroll_to_text "Server username" 24 || fail "username field never appeared"
+e2e_tap_text "Server username"
+sleep 1
+adb_e shell input text 'connor'
+adb_e shell input keyevent KEYCODE_BACK
+sleep 1
+e2e_scroll_to_text "Server password" 24 || fail "password field never appeared"
+e2e_tap_text "Server password"
+sleep 1
+adb_e shell input text "$TESTPW"
+sleep 2
+adb_e shell input keyevent KEYCODE_BACK
+sleep 1
+adb_e shell input keyevent KEYCODE_HOME
+sleep 2
+adb_e shell am force-stop "$PKG"
+e2e_launch "$PKG"
+e2e_wait_text "Movie Player" 30
+e2e_dismiss_cling
+
 open_ms_folder || exit 1
 
 # --- 1. tap file icon: selection starts, bulk bar visible ---
@@ -188,6 +218,9 @@ if best is None: sys.exit(1)
 print(best[0], best[2])') && adb_e shell input tap $c
 e2e_wait_gone "Delete 3 files?" 15 || { echo "FAIL: bulk confirm stayed after Delete tap"; exit 1; }
 e2e_wait_gone "selected" 10 || { echo "FAIL: bulk bar still visible after delete"; exit 1; }
+# The server delete landed: the rows read as catalog entries without a
+# local file now.
+e2e_wait_text "Not downloaded" 15 || { echo "FAIL: deleted rows never turned not-downloaded (server delete failed?)"; exit 1; }
 # The videos are deleted everywhere: gone from this device, still in the
 # catalog, so their rows stay listed as not downloaded. The unselected
 # file keeps its downloaded row.

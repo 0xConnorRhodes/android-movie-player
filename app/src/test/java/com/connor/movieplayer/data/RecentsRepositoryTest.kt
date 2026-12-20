@@ -177,10 +177,8 @@ class RecentsRepositoryTest {
     fun `a watched store mark hides a recents entry with that relpath`() = runBlocking {
         // File removed from the device (store kept the entry), watched on
         // another client: the catalog reconcile marked the store.
-        val file = File(root, "show/06.mp4").apply { writeBytes(ByteArray(16)) }
-        val uri = FileRoots.uriFor(file.absolutePath).toString()
-        recents.record(uri, file.name)
-        file.delete()
+        val uri = localRecent("show/06.mp4")
+        File(root, "show/06.mp4").delete()
         val catalog = setOf("show/06.mp4")
         remoteWatch.markFinished(listOf("show/06.mp4"))
 

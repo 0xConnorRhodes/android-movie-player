@@ -54,9 +54,19 @@ class RecentsRepository(
 
         val hidden = recents.hidden()
         for (s in sync.recent()) {
-            if (s.finished) continue
             val uriStr = sync.uriForRelpath(s.relpath) ?: continue
             if (uriStr in hidden) continue
+            if (s.finished) {
+                // A finish on any client hides the video here too — including
+                // a local entry recorded before the finish synced down. A
+                // rewatch already in progress locally (position past the
+                // resume threshold) keeps its slot.
+                val local = byUri[uriStr]
+                if (local == null || local.positionMs <= PositionStore.RESUME_MIN_MS) {
+                    byUri.remove(uriStr)
+                }
+                continue
+            }
             val onDevice = exists(Uri.parse(uriStr))
             // Continue Watching includes undownloaded catalog videos
             // in selective-downloads mode, marked as such.

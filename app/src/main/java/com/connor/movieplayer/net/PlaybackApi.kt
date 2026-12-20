@@ -99,7 +99,8 @@ open class PlaybackApi(
         }
     }
 
-    suspend fun recent(limit: Int = 50): List<ServerRecent> = withContext(Dispatchers.IO) {
+    /** Open so a fake can serve canned recents in tests. */
+    open suspend fun recent(limit: Int = 50): List<ServerRecent> = withContext(Dispatchers.IO) {
         try {
             val auth = authHeader ?: return@withContext emptyList()
             val n = limit.coerceIn(1, 500)

@@ -1,4 +1,4 @@
-* Runs on Android 7.0 (API 24): minSdk lowered from 26
+* Runs on Android 7.0 (API 24): minSdk lowered from 26 (v159)
 
 The app installs and runs on Android 7.0 devices; the MediaPad M3
 runs stock 7.0. The floor moves from API 26 to API 24, targetSdk

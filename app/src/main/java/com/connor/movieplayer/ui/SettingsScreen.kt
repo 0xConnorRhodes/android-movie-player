@@ -57,6 +57,7 @@ import com.connor.movieplayer.App
 import com.connor.movieplayer.PlayerAction
 import com.connor.movieplayer.PlayerGesture
 import com.connor.movieplayer.data.SettingsStore
+import com.connor.movieplayer.data.ThemeMode
 import com.connor.movieplayer.data.testAgentConnection
 import com.connor.movieplayer.net.ConnectionTestResult
 import com.connor.movieplayer.net.PlaybackApi
@@ -98,6 +99,12 @@ fun SettingsScreen(
                 pendingUri = pendingImportUri,
                 onPendingConsumed = onPendingImportConsumed,
             )
+
+            Spacer(Modifier.height(24.dp))
+            HorizontalDivider()
+            Spacer(Modifier.height(24.dp))
+
+            ThemeSection(settings)
 
             Spacer(Modifier.height(24.dp))
             HorizontalDivider()
@@ -186,6 +193,33 @@ fun SettingsScreen(
             Spacer(Modifier.height(24.dp))
 
             ClipsSection(settings)
+        }
+    }
+}
+
+/** Theme choice: System follows the device, Light and Dark pin it. */
+@Composable
+private fun ThemeSection(settings: SettingsStore) {
+    Text("Theme", style = MaterialTheme.typography.titleMedium)
+    Spacer(Modifier.height(4.dp))
+    Text(
+        "System follows the device theme. Light and Dark stay put " +
+            "when the device theme changes.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+    Spacer(Modifier.height(12.dp))
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf(
+            ThemeMode.SYSTEM to "System",
+            ThemeMode.LIGHT to "Light",
+            ThemeMode.DARK to "Dark",
+        ).forEach { (mode, label) ->
+            FilterChip(
+                selected = settings.themeModeState.value == mode,
+                onClick = { settings.setThemeMode(mode) },
+                label = { Text(label) },
+            )
         }
     }
 }

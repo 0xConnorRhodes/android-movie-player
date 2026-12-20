@@ -1,3 +1,10 @@
+* Theme setting: System, Light, or Dark
+
+Settings gains a Theme choice. System, the default, follows the
+device theme as before. Light and Dark pin the app to that scheme
+regardless of the device theme, and the choice persists across
+restarts and updates. The video player stays dark in every mode.
+
 * Finished videos keep out of Recents (v166)
 
 Recents is the resume list: what you pick up where you left off. A

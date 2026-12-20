@@ -254,11 +254,14 @@ private fun AppRoot() {
     }
 
     // Bar icons track the effective backdrop: the player is dark even
-    // in light mode, everything else follows the system theme.
+    // in light mode, everything else follows the theme setting.
     val systemDark = isSystemInDarkTheme()
+    val themeMode = App.get().settings.themeModeState.value
     val activity = LocalContext.current as? MainActivity
-    LaunchedEffect(current, systemDark) {
-        activity?.applyBarStyle(current is Screen.Player || systemDark)
+    LaunchedEffect(current, systemDark, themeMode) {
+        activity?.applyBarStyle(
+            current is Screen.Player || themeMode.isDark(systemDark)
+        )
     }
 
     BackHandler(enabled = backStack.size > 1) { backStack.removeAt(backStack.lastIndex) }

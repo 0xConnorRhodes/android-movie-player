@@ -25,6 +25,20 @@ class SettingsStore(
 
     val accentState = mutableStateOf(loadAccent())
 
+    // --- Theme ---
+
+    /** System (default), Light, or Dark. Live state: the theme reads it
+     *  on every recomposition, so changing it applies at once. */
+    val themeModeState = mutableStateOf(
+        ThemeMode.fromStored(prefs.getString(KEY_THEME_MODE, null))
+    )
+    val themeMode: ThemeMode get() = themeModeState.value
+
+    fun setThemeMode(mode: ThemeMode) {
+        prefs.edit { putString(KEY_THEME_MODE, mode.name) }
+        themeModeState.value = mode
+    }
+
     // --- Preamp (apps/android/learnings/preamp-db-standard.md) ---
 
     val defaultGainDbState = mutableStateOf(prefs.getFloat(KEY_DEFAULT_GAIN, 0f))
@@ -298,6 +312,7 @@ class SettingsStore(
 
     companion object {
         private const val KEY_ACCENT = "accent"
+        private const val KEY_THEME_MODE = "theme_mode"
         private const val KEY_DEFAULT_GAIN = "defaultGainDb"
         private const val KEY_SYNC_ENABLED = "sync_enabled"
         private const val KEY_DEVICE = "device_name"

@@ -12,13 +12,15 @@ import com.connor.movieplayer.App
 
 /**
  * App theme. The browser (and everything reached from it) follows the
- * system: light scheme in light mode, dark scheme in dark mode. The
- * video player is the one exception. It wraps itself in
- * [DarkMovieTheme] and stays dark in both modes.
+ * user's theme setting: System (the default) tracks the device theme,
+ * Light and Dark pin the scheme regardless of it. The video player is
+ * the one exception. It wraps itself in [DarkMovieTheme] and stays dark
+ * in every mode.
  */
 @Composable
 fun MovieTheme(content: @Composable () -> Unit) {
-    MovieTheme(darkTheme = isSystemInDarkTheme(), content = content)
+    val mode = App.get().settings.themeModeState.value
+    MovieTheme(darkTheme = mode.isDark(isSystemInDarkTheme()), content = content)
 }
 
 /** Forces the dark scheme regardless of the system theme. Player only. */
@@ -93,4 +95,7 @@ private val StarOrangeLight = Color(0xFFEF6C00)  // material orange 800, light m
 private val StarOrangeDark = Color(0xFFFFB74D)   // material orange 300, dark mode
 
 @Composable
-fun starOrange(): Color = if (isSystemInDarkTheme()) StarOrangeDark else StarOrangeLight
+fun starOrange(): Color {
+    val mode = App.get().settings.themeModeState.value
+    return if (mode.isDark(isSystemInDarkTheme())) StarOrangeDark else StarOrangeLight
+}

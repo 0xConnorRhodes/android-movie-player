@@ -1,4 +1,4 @@
-* Theme setting: System, Light, or Dark (v167)
+* Theme setting: System, Light, or Dark (v168)
 
 Settings gains a Theme choice. System, the default, follows the
 device theme as before. Light and Dark pin the app to that scheme

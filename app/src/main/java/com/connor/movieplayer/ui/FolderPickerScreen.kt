@@ -134,11 +134,12 @@ fun FolderPickerScreen(
 
             val state = rememberLazyListState()
             val subdirs = remember(dir, grants) { listDirs(dir) }
+            // The raw read failure, cleared as soon as the folder lists.
             LaunchedEffect(subdirs) {
-                if (subdirs == null) {
-                    error = "${dir.absolutePath}: listFiles() returned null " +
+                error = if (subdirs == null) {
+                    "${dir.absolutePath}: listFiles() returned null " +
                         "(unreadable or missing)"
-                }
+                } else null
             }
             when (subdirs) {
                 null -> {}
@@ -153,7 +154,6 @@ fun FolderPickerScreen(
                                 headlineContent = { Text("..") },
                                 supportingContent = { Text("Parent folder") },
                                 modifier = Modifier.clickable {
-                                    error = null
                                     dir = dir.parentFile!!
                                 },
                             )
@@ -166,7 +166,6 @@ fun FolderPickerScreen(
                                 Icon(Icons.Filled.Folder, contentDescription = null)
                             },
                             modifier = Modifier.clickable {
-                                error = null
                                 dir = f
                             },
                         )

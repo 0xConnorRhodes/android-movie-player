@@ -1,3 +1,13 @@
+* Subfolder listings in file-path libraries, picker error line
+
+The file-path library fix for the browser in v163 shipped one bug:
+the Folders tab listed the granted folder's contents under every
+subfolder (the cached listing was keyed by stamps from the subfolder
+itself, so the wrong pairing survived rescans). Subfolders now list
+their own files. The folder picker also clears its raw read-failure
+line once the folder lists — the message is re-shown whenever the
+folder becomes unreadable again.
+
 * Videos folder without the system picker (file-path library roots) (v163)
 
 The "Add folder" entry points now open an in-app folder browser on

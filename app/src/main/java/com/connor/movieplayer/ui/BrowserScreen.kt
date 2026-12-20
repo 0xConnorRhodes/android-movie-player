@@ -1080,7 +1080,7 @@ internal fun refreshFolderListing(
     if (cached != null && !FolderCache.shouldScan(cached.stamps, stamps)) {
         return FolderRefreshResult(doc, cached.items, scanned = false, changed = false)
     }
-    val fileResult = FileRoots.pathOf(treeUri)
+    val fileResult = FileRoots.pathOf(doc.uri)
         ?.let { FolderListing.listFile(File(it)) }
     val items = fileResult?.items ?: runCatching {
         FolderListing.list(context, treeUri, doc)

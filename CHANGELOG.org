@@ -1,4 +1,4 @@
-* Subfolder listings in file-path libraries, picker error line
+* Subfolder listings in file-path libraries, picker error line (v164)
 
 The file-path library fix for the browser in v163 shipped one bug:
 the Folders tab listed the granted folder's contents under every

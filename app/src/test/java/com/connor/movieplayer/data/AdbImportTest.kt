@@ -52,19 +52,23 @@ class AdbImportTest {
     }
 
     @Test
-    fun validBlobThroughVerifiedReceiverWithGrantIsSilentAndApplies() {
+    fun validBlobThroughVerifiedProviderWithGrantIsSilentAndApplies() = kotlinx.coroutines.test.runTest {
         AdbImport.setApproved(context, true)
         val gate = AdbImport.gate(true, bundle(validFields), AdbImport.approved(context))
         val ready = gate as AdbImport.Gate.Ready
         assertTrue("grant + verified adb caller: no tap needed", ready.silent)
 
-        val store = SettingsStore(context, PlainCipher())
-        val applied = SettingsImport.apply(ready.bundle, store)
+        // probe=false: no network in unit tests; the surfaces always probe
+        val (applied, _) = AdbImportApplier.applyAndProbe(
+            context, ready.bundle, probe = false,
+            store = SettingsStore(context, PlainCipher()),
+        )
         // bundle order is not stable across org.json builds: compare sets
         assertEquals(
             setOf("syncServerUrl", "syncUsername", "syncPassword"),
             applied.toSet(),
         )
+        val store = SettingsStore(context, PlainCipher())
         assertEquals("https://db.example.com", store.apiBase)
         assertEquals("movie-player", store.syncUsername)
         assertEquals("pw-123", store.syncPassword)

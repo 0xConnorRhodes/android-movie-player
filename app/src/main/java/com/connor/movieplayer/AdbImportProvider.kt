@@ -6,11 +6,10 @@ import android.database.Cursor
 import android.net.Uri
 import android.os.Binder
 import android.os.Bundle
-import android.os.Process
 import android.util.Log
 import com.connor.movieplayer.data.AdbImport
+import com.connor.movieplayer.data.AdbImportApplier
 import com.connor.movieplayer.data.SettingsImport
-import com.connor.movieplayer.ui.RealImportTester
 import kotlinx.coroutines.runBlocking
 
 /**
@@ -23,8 +22,9 @@ import kotlinx.coroutines.runBlocking
  * `adb shell content call` prints) and logcat tag AdbSettingsImport
  * carry the outcome:
  *
- *     adb shell content call --uri content://com.connor.movieplayer.adbimport \
- *         --method import --extra blob:s:'<json>'
+ *     adb shell content call \
+ *         --uri content://com.connor.movieplayer.adbimport \
+ *         --method import --arg '<blob json>'
  *
  * Result bundle: result=applied|rejected, reason=… (when rejected),
  * fields=… (sorted names), test.<section>=ok|fail.
@@ -72,28 +72,14 @@ class AdbImportProvider : ContentProvider() {
                 result
             }
             is AdbImport.Gate.Ready -> {
-                // The provider binds during app start: a call can land
-                // before onCreate finished wiring the stores. Wait for
-                // it (a second call, or anything touching the app since,
-                // has it done already).
-                val app = requireContext().applicationContext as App
-                if (!App.awaitInit()) {
-                    Log.w(AdbImport.TAG, "RESULT REJECTED reason=app_init_timeout")
-                    result.putString("result", "rejected")
-                    result.putString("reason", "app_init_timeout")
-                    return result
-                }
-                val store = app.settings
                 // Binder thread: blocking here is fine (the shell command
                 // waits for the probes to finish and prints the result).
-                val applied = runBlocking {
-                    val names = SettingsImport.apply(gate.bundle, store)
-                    val tests = RealImportTester.run(store, names)
-                    for (t in tests) {
-                        Log.i(AdbImport.TAG, "TEST ${t.section} ${if (t.ok) "ok" else "fail"}")
-                        result.putString("test.${t.section}", if (t.ok) "ok" else "fail")
-                    }
-                    names
+                val (applied, tests) = runBlocking {
+                    AdbImportApplier.applyAndProbe(requireContext(), gate.bundle)
+                }
+                for (t in tests) {
+                    Log.i(AdbImport.TAG, "TEST ${t.section} ${if (t.ok) "ok" else "fail"}")
+                    result.putString("test.${t.section}", if (t.ok) "ok" else "fail")
                 }
                 Log.i(
                     AdbImport.TAG,

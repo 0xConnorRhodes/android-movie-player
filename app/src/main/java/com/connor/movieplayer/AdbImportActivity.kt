@@ -1,5 +1,6 @@
 package com.connor.movieplayer
 
+import android.content.Intent
 import android.graphics.Typeface
 import android.os.Bundle
 import android.util.Log
@@ -7,13 +8,12 @@ import android.view.ViewGroup
 import androidx.activity.ComponentActivity
 import androidx.lifecycle.lifecycleScope
 import com.connor.movieplayer.data.AdbImport
+import com.connor.movieplayer.data.AdbImportApplier
 import com.connor.movieplayer.data.ImportBundle
 import com.connor.movieplayer.data.ImportSectionResult
 import com.connor.movieplayer.data.SettingsImport
-import com.connor.movieplayer.ui.RealImportTester
 import kotlinx.coroutines.launch
 
-import android.content.Intent
 import android.widget.Button
 import android.widget.CheckBox
 import android.widget.LinearLayout
@@ -22,16 +22,16 @@ import android.widget.TextView
 
 /**
  * The screen twin of the ADB settings import: `adb shell am start -n
- * com.connor.movieplayer/.AdbImportActivity --es content "$(cat
- * blob.json)"` (exported, explicit component only — no intent
- * filter). An activity cannot verify who started it, so this surface
- * NEVER applies silently: it renders [AdbImport.Gate] — refused →
- * the raw reason; otherwise the field-names-only summary with the
- * one approval tap the in-app import has, plus the "Allow future ADB
- * imports" checkbox that arms the receiver's silent path. Results
- * land in logcat under AdbSettingsImport and raw on screen; values
- * never appear in either. The uid-verified silent path lives in
- * [AdbImportReceiver].
+ * com.connor.movieplayer/.AdbImportActivity --es content "$(cat blob.json)"`
+ * (exported, explicit component only — no intent filter). An activity
+ * cannot verify who started it, so this surface NEVER applies
+ * silently: it renders [AdbImport.Gate] — refused → the raw reason;
+ * otherwise the field-names-only summary with the one approval tap
+ * the in-app import has, plus the "Allow future ADB imports"
+ * checkbox that arms the provider's silent path. Results land in
+ * logcat under AdbSettingsImport and raw on screen; values never
+ * appear in either. The uid-verified silent path lives in
+ * [AdbImportProvider].
  */
 class AdbImportActivity : ComponentActivity() {
 
@@ -85,14 +85,13 @@ class AdbImportActivity : ComponentActivity() {
     }
 
     // ------------------------------------------------------------------
-    // apply + probes: the same store setters and probe calls the
-    // settings import section uses, then the logcat result lines.
+    // apply + probes: through AdbImportApplier, the same store setters
+    // and probe calls the settings import section uses, then the
+    // logcat result lines.
 
     private fun applyAndProbe(bundle: ImportBundle) {
-        val store = App.get().settings
         lifecycleScope.launch {
-            val applied = SettingsImport.apply(bundle, store)
-            val tests = RealImportTester.run(store, applied)
+            val (applied, tests) = AdbImportApplier.applyAndProbe(applicationContext, bundle)
             Log.i(
                 AdbImport.TAG,
                 // sorted: JSON field order is not stable across devices

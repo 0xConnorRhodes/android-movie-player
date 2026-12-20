@@ -1,6 +1,8 @@
 package com.connor.movieplayer.data
 
+import android.app.Activity
 import android.content.Context
+import android.os.Build
 import android.os.Process
 
 /**
@@ -9,13 +11,15 @@ import android.os.Process
  * can bootstrap a device without touching the screen. Two exported
  * surfaces (explicit component only — no intent filters):
  *
- *  - `.AdbImportReceiver`, driven with `adb shell am broadcast --es
- *    content '<blob json>'`. A broadcast carries the sender's uid, so
- *    the receiver can VERIFY the caller: only the adb shell (2000) or
- *    root (0) gets anything, every other app is refused outright.
- *    With the one-time grant on, this is the silent path: apply +
- *    probe with no screen and no tap. Without the grant it refuses
- *    with reason=needs_grant.
+ *  - `.AdbImportProvider`, driven with `adb shell content call --uri
+ *    content://com.connor.movieplayer.adbimport --method import --arg '<blob json>'`.
+ *    A provider call carries the sender's Binder uid, so the provider
+ *    can VERIFY the caller: only the adb shell (2000) or root (0)
+ *    gets anything, every other app is refused outright. With the
+ *    one-time grant on, this is the silent path: apply + probe with
+ *    no screen and no tap; the outcome comes back as the call's
+ *    result bundle (and to logcat). Without the grant it refuses with
+ *    reason=needs_grant.
  *  - `.AdbImportActivity`, driven with `adb shell am start --es
  *    content '<blob json>'`. The screen twin of the in-app import:
  *    field-names-only summary, one approval tap (plus the "Allow
@@ -26,7 +30,7 @@ import android.os.Process
  *
  * Security model (README, "Settings import over ADB"):
  *
- *  - The silent path needs BOTH a verified adb caller (receiver) and
+ *  - The silent path needs BOTH a verified adb caller (provider) and
  *    the one-time grant ("Allow future ADB imports without asking",
  *    flipped on the activity's approval screen or toggled in the
  *    import section). Revoke any time; the silent path is refused
@@ -40,8 +44,10 @@ import android.os.Process
  *    file's error is shown raw on screen (it may quote the file) but
  *    the logcat line carries the reason only.
  *
- * Result over adb: logcat, tag AdbSettingsImport, lines
- * "RESULT APPLIED fields=a,b" (sorted) / "TEST <section> ok|fail" /
+ * Result over adb: the provider call's result bundle
+ * (result=applied|rejected, reason=…, fields=… sorted,
+ * test.<section>=ok|fail) and logcat, tag AdbSettingsImport, lines
+ * "RESULT APPLIED fields=a,b" / "TEST <section> ok|fail" /
  * "RESULT REJECTED reason=...". After the command,
  * `adb logcat -d -s AdbSettingsImport` reads them back.
  */
@@ -57,12 +63,7 @@ object AdbImport {
     private const val PREFS_FILE = "adb_import"
     private const val KEY_APPROVED = "approved"
 
-    /** The uids an adb-driven broadcast carries: the shell, or root
-     *  when the command ran through su. Everything else is refused. */
-    fun isAdbCaller(uid: Int): Boolean =
-        uid == Process.SHELL_UID || uid == Process.ROOT_UID
-
-    /** The one-time grant: the verified adb receiver may import
+    /** The one-time grant: the verified adb provider may import
      *  without any screen. Revoking (import section, or the activity's
      *  checkbox) returns the app to the tap path. */
     fun approved(context: Context): Boolean =
@@ -74,13 +75,18 @@ object AdbImport {
             .edit().putBoolean(KEY_APPROVED, value).commit()
     }
 
+    /** The uids an adb-driven call carries: the shell, or root when
+     *  the command ran through su. Everything else is refused. */
+    fun isAdbCaller(uid: Int): Boolean =
+        uid == Process.SHELL_UID || uid == Process.ROOT_UID
+
     /** What one import attempt does. Pure, so the security legs are
      *  unit tests: a valid blob applies (silently only through the
-     *  uid-verified receiver with the grant on), another app's blob
+     *  uid-verified provider with the grant on), another app's blob
      *  is refused by name, a malformed blob is refused, and neither
-     *  the tap-less receiver nor the untapped activity writes
+     *  the grant-less provider nor the untapped activity writes
      *  anything. [fromVerifiedAdb] is true only when the caller's
-     *  identity was already checked (the receiver's Binder uid). */
+     *  identity was already checked (the provider's Binder uid). */
     sealed class Gate {
         /** Parse ok; apply now ([silent] when no tap is needed). */
         data class Ready(val bundle: ImportBundle, val silent: Boolean) : Gate()
@@ -102,7 +108,7 @@ object AdbImport {
         if (blobText.isNullOrEmpty()) {
             return Gate.Refused(
                 "no_blob",
-                "No settings blob. Start the activity (or broadcast the receiver) " +
+                "No settings blob. Start the activity (or call the provider) " +
                     "with --es content \"$(cat blob.json)\" (or --es path <file>).",
                 null,
             )
@@ -139,4 +145,38 @@ object AdbImport {
             else -> Gate.Confirm(parsed)
         }
     }
+}
+
+/**
+ * The per-app half of the ADB import: the store the settings page
+ * writes, plus apply + the per-section probes (the exact calls the
+ * import section makes after its approval tap). Both ADB surfaces go
+ * through this, so the ADB paths can never drift from the in-app
+ * import's writes and probes.
+ */
+object AdbImportApplier {
+
+
+    /** The store the settings screen writes: the app singleton's
+     *  instance (App.awaitInit has run before the provider applies —
+     *  the provider binds during app start, before onCreate is done). */
+    fun store(context: Context): SettingsStore =
+        (context.applicationContext as com.connor.movieplayer.App).settings
+
+    /** Applies and probes. probe=false skips the connection probes
+     *  (unit tests: no network); the ADB surfaces always probe. */
+    suspend fun applyAndProbe(
+        context: Context,
+        bundle: ImportBundle,
+        probe: Boolean = true,
+        store: SettingsStore? = null,
+    ): Pair<List<String>, List<ImportSectionResult>> {
+        val s = store ?: store(context)
+        val applied = SettingsImport.apply(bundle, s)
+        val tests = if (probe) {
+            com.connor.movieplayer.ui.RealImportTester.run(s, applied)
+        } else emptyList()
+        return applied to tests
+    }
+
 }

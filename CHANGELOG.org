@@ -1,3 +1,15 @@
+* Finished videos leave Recents (v166)
+
+A video played to the end no longer shows in the Recent tab: its row
+drops from the list (with nothing else played, the tab shows its empty
+state), and a finished snapshot from another device no longer opens a
+Continue Watching slot unless the position on it is actually in
+progress. The entry itself is kept — the Folders listing still shows
+the file (dimmed, as before), search still finds it, and rewatching it
+past the resume threshold brings the row back. Videos paused partway
+keep their Recents slot the whole time; entries watched on other
+devices follow the same rule through the server's finished flag.
+
 * Real launcher icon on pre-26 launchers: legacy PNG fallbacks generated from the adaptive icon (v165)
 
 Apps on launchers older than Android 8 need plain bitmap mipmaps: the
@@ -19,14 +31,2051 @@ full-bleed, glyph where the vector draws it, nothing zoomed or cropped
 circle. The glyph sits well inside the launcher safe zone (radius 22
 of 31), and the adaptive icon itself is unchanged.
 
-* Finished videos leave Recents (v166)
+* Subfolder listings in file-path libraries, picker error line (v164)
 
-A video played to the end no longer shows in the Recent tab: its row
-drops from the list (with nothing else played, the tab shows its empty
-state), and a finished snapshot from another device no longer opens a
-Continue Watching slot unless the position on it is actually in
-progress. The entry itself is kept — the Folders listing still shows
-the file (dimmed, as before), search still finds it, and rewatching it
-past the resume threshold brings the row back. Videos paused partway
-keep their Recents slot the whole time; entries watched on other
-devices follow the same rule through the server's finished flag.
+The file-path library fix for the browser in v163 shipped one bug:
+the Folders tab listed the granted folder's contents under every
+subfolder (the cached listing was keyed by stamps from the subfolder
+itself, so the wrong pairing survived rescans). Subfolders now list
+their own files. The folder picker also clears its raw read-failure
+line once the folder lists — the message is re-shown whenever the
+folder becomes unreadable again.
+
+* Videos folder without the system picker (file-path library roots) (v163)
+
+The "Add folder" entry points now open an in-app folder browser on
+Android versions where the system folder picker offers no storage
+roots (on stock Android 7.0 the picker lists only Recents, so a
+folder grant could never complete there). The browser asks for
+storage permission, lists the folders on shared storage, and grants
+the picked folder; the granted folder behaves exactly like a picker
+grant — its videos list in the Folders and New tabs, and playback,
+resume positions, sync, rename, delete, downloads, and clips all
+work, because sync keys a file by its path under the folder the same
+way SAF keys by document id. The storage permissions are declared
+for API 25 and below only; Android 8 and newer see no change — the
+system picker, SAF grants, and every listing path are untouched. If
+a folder cannot be read, the raw system error shows in the folder
+view instead of an empty list.
+
+* Settings import over ADB: the bundle applies from adb shell, gated like the in-app import (v162)
+
+The settings bundle the in-app import takes now also arrives over
+adb, on two explicit-component surfaces built for headless
+bootstrap. The receiver (`am broadcast … --es content '<json>'`) is
+the silent path: a broadcast carries the sender's uid, so only the
+adb shell (or root) can drive it, and with the one-time grant armed
+it applies through the same encrypted store, probes the filled
+sections exactly like the in-app import, and reports `RESULT
+APPLIED`, per-section `TEST` outcomes, and `RESULT REJECTED`
+reasons on logcat tag AdbSettingsImport — no screen, no tap. The
+activity (`am start … --es content '<json>'`) is the screen twin:
+an activity cannot verify who started it, so it never applies
+silently — field-names-only summary, the one approval tap (plus
+"Allow future ADB imports without asking" arming the grant), raw
+results on screen.
+
+Security: without the grant the receiver refuses
+(reason=needs_grant) and the activity asks; a wrong-app bundle is
+refused by name, a malformed one refused with its raw error shown
+on screen only (it can quote the file — the logcat line carries the
+reason, never blob contents), values never reach screen or log.
+The grant lives in its own prefs file (an import can never grant
+itself) with Allow/Revoke in the import section. Below Android 14
+the launching uid is invisible, so the receiver (broadcast uid) is
+the only verified surface everywhere. Unit tests cover the four
+security legs (valid applies, wrong-app refused by name, malformed
+refused, grant-less broadcast + untapped screen write nothing) plus
+the caller rule; the adb-import e2e scenario drives both surfaces
+end to end (gate, tap, needs_grant, silent broadcast, revocation
+from the import section).
+
+* Runs on Android 7.0 (API 24): minSdk lowered from 26 (v159)
+
+The app installs and runs on Android 7.0 devices; the MediaPad M3
+runs stock 7.0. The floor moves from API 26 to API 24, targetSdk
+unchanged, and nothing changes on newer devices. java.time stays
+everywhere it is used (sync timestamps, telemetry, playback
+records): core library desugaring supplies it on API 24/25, so no
+call site was rewritten. The APK grows by about 0.8 MB for the
+desugared JDK libraries.
+
+Two places needed version guards. Downloads create their
+notification channel only on API 26+ (below that the notification
+falls back to pre-channel behavior) and start the foreground
+service through startService instead of startForegroundService.
+Picture-in-picture refuses below API 26, where the params-based
+API does not exist, and reports the refusal through the same
+telemetry path as the other PiP refusals.
+
+Clip export on API 24/25 no longer touches the API 26
+FileDescriptor MediaMuxer constructor: the muxer writes a cache
+file that is copied into the chosen document when the clip
+finishes, while API 26+ keeps writing into the document directly.
+Verified on API 24 hardware (install, launch, diagnostics log with
+desugared timestamps) and an API 24 emulator (folder grant,
+playback, recents), with the unit suite green at the new floor.
+
+* Watched catalog rows, starred folders, full screen that survives a task switch (v158)
+
+Catalog rows for videos that are not downloaded now carry the same
+watched dim as downloaded rows. The watched state comes from the synced
+playback records: a finished record for that relpath — written by any
+device, or by this one before its download was removed — marks the row,
+so a course video watched on the TV reads as watched here without ever
+having been downloaded. Matching is by the full library-relative path
+only, never by title, so two same-named files in different folders
+cannot mark each other. Marks land when a folder or catalog refresh
+settles and after a playback finish pushes, and they survive a restart;
+nothing is pushed by the check itself. The evidence scenario renders the
+three row kinds side by side (downloaded watched, not-downloaded
+watched, not-downloaded unwatched) with pixel-measured dimming
+(scripts/android-e2e/movie_player/catalog-watched.sh).
+
+Folders take a star: long-press a folder row and choose "Star folder"
+("Unstar folder" once starred), and the row shows the filled orange star
+of the estate's starred treatment, right-justified to the left of the
+row's download button. Stars are per-device, survive restart and catalog
+refresh, and the existing menu actions (download all, rename, delete)
+are untouched. Used to mark the course currently being worked through.
+
+Full-screen playback also survives switching apps and back. The system
+bars are hidden as a standing decision that is re-applied on every
+foreground regain (resume and window focus), not only when the decision
+changes — some devices (Alldocube tablet) re-show the bars behind the
+app on a task-switch return, which used to leave them stuck visible
+until the toolbar toggle was used twice. The toolbar's explicit
+non-fullscreen choice is part of the decision and is preserved across
+the switch: a manual bars-up stays up. Verified on the phone AVD with a
+deterministic bars probe and screenshots of both states
+(scripts/android-e2e/movie_player/immersive-resume.sh); the Alldocube
+itself was not reachable from the build host during this change.
+
+* Settings import: fill connection sections from a bundle file (v157)
+
+First setup on a new device no longer means typing server values by
+hand. Settings gains an Import settings section: pick a settings
+bundle file from the synced folder (or open one straight from the
+folder browser, which routes into the app as a VIEW intent), see
+which connection sections it fills and which fields this app does
+not use, approve once, and every value lands in the same encrypted
+storage the settings page writes through. The password and the Ask
+agent token are stored Keystore-encrypted exactly as if typed.
+
+After the import the three connection sections are probed with the
+values as stored, and each outcome is shown verbatim: OK (HTTP …)
+or the raw error text the section's own Test connection button
+would show. Values are never displayed anywhere in the flow — the
+summary names fields, the results name sections.
+
+A bundle addressed to another app is refused by name before any
+approval is offered, a malformed file shows the raw parse error, and
+fields the app does not know are reported as unused rather than
+silently dropped, so one bundle shape can carry a superset for
+several apps.
+
+The bundle format is generic across apps: JSON with the app id, a
+format version, and simple scalar fields keyed by stable names.
+
+Verified end to end on the pooled phone AVD (scripts/android-e2e/movie_player/settings-import.sh):
+a bundle opened through a MediaStore content URI lands on the import
+summary with nothing written until the approval tap, the sync, Ask
+agent, and Downloads probes each reach a local receiver through adb
+reverse and report OK, the imported password exists only as its
+encrypted pref, another app's bundle is refused with no Import
+button, and a broken file shows the raw error. Unit tests cover
+parse (wrong app, malformed, scalar coercion), the write-through
+apply (encrypted at rest, survives a store rebuild), and the section
+UI (gate before approval, raw outcomes, refusals) — 15 new tests,
+176 green in the suite.
+
+* Player toolbar in portrait, search focus, downloaded-row thumbnails (v156)
+
+Three findings from a tablet pass (600dp smallest width, portrait).
+
+The player OSD at exactly 600dp smallest width chose the one-row
+bottom bar, and one row cannot hold it there: the chrome content
+overflows, the scroller arms, and the trailing controls sit
+off-screen behind the fixed transport — the Ask agent button was
+reachable only by discovering that the chrome row scrolls, and the
+transport clipped the preamp pill mid-label at the scroller's
+edge. The shared bar now starts at 690dp smallest width, the
+narrowest width where the full line verifiably fits (font scale
+1.3, the fold inner display's geometry); 600dp-class tablets fall
+back to the stacked two-row layout in both orientations —
+transport row on top, whole chrome row below — where every control
+including the Ask agent snowflake is visible, unclipped, and one
+tap away with no scrolling. Fold inner displays and phones keep
+their layouts.
+
+Opening Search from the library left the field unfocused: typing
+did nothing until the field was tapped. The field now takes focus
+and the keyboard raises on open.
+
+In a catalog folder, a row's thumbnail loader was disabled once the
+video counted as downloaded, so a downloaded video swapped the
+server thumbnail for a generic video-file icon while the same
+folder's undownloaded rows kept theirs. The loader now runs for
+every row whose catalog entry has a thumbnail; the generic icon
+stays the fallback for entries without art and for cache misses
+while offline.
+
+Verified on the 600dp tablet itself, installed over the deployed
+build: a portrait accessibility dump shows the stacked rows (the
+Back 30s band entirely above the Lock band), the preamp "0dB" pill
+fully inside the viewport, and the Ask agent node in bounds;
+tapping its dumped center with no scrolling runs the handler (the
+voice-first path: playback paused and the microphone prompt
+appeared, and denying it fell back to the text composer with the
+raw permission error, the shipped behavior). The same assertions
+pass in a
+forced-landscape dump and screenshots. Search opened from the
+library reports the field focused in the tree with the keyboard
+shown, and typed text filters results with no prior tap. In a
+mixed catalog folder, the downloaded row now renders the catalog
+thumbnail like its undownloaded neighbors (screenshot). Unit
+tests: all green on the build host.
+
+* Ask agent: voice first — the snowflake records your message (v155)
+
+Tapping the snowflake now pauses playback, captures the file,
+position, and frame at that moment, and starts recording
+immediately — no composer first. A bottom sheet sized to its
+content shows the captured context, the elapsed time, and a live
+level meter, with Stop and send as the primary action and Cancel
+labeled "type instead". The recording is the Notes app's
+send-voice setup: OGG/Opus, ten-minute cap, auto-send at the cap.
+
+A voice send posts the audio with an empty message (the endpoint
+transcribes it and composes the movie message from the transcript)
+plus the same video context and frame. The sent confirmation shows
+the transcript the endpoint echoed back with the file and position
+it was attached to, dismisses itself after about two seconds, and
+resumes playback if it was playing before the tap. When the server
+answers without a transcript field the confirmation shows anyway.
+
+"type instead" stops and discards the recording and opens today's
+text composer with the same attachments; long-pressing the
+snowflake opens the composer directly, no recording. A denied
+microphone permission falls back to the composer with the raw
+permission error shown. A failed send keeps the recording, shows
+the raw error (HTTP status and response body verbatim), and offers
+Retry reusing the same send_id — the endpoint dedupes on it, so a
+retry after a lost response cannot double-send — plus the typing
+fallback.
+
+Settings are unchanged: the same endpoint URL and token drive both
+paths, and the Test connection button (v154) probes the same pair.
+
+* Ask agent: Test connection button, and the token saves as typed (v154)
+Two flaws in the Ask agent settings section, one visible, one not.
+
+The section had no Test connection button (Connor's rule: every
+server-connection settings section gets one, asked for repeatedly
+across apps; the sync and downloads sections here already have
+theirs). It now has the same button: a labeled no-action POST
+through the same endpoint, token header, and multipart shape the
+send path uses, reading the same store fields Send reads at tap
+time. The result sits next to the button: OK (HTTP code), or the
+raw server status plus response body, or the raw exception text for
+an unreachable endpoint. Blank fields fail without a request,
+naming what is missing.
+
+The invisible one: the token only committed on keyboard Done or
+focus loss. Pasting a token and leaving Settings fires neither (the
+field leaves composition still focused), so the paste was silently
+dropped and Send reported the section unconfigured even though the
+value was right there on screen. The token now persists on every
+change, like every other field on the screen. The app's own e2e had
+masked this for two releases: its helper pressed Done to commit, a
+path a human pasting never takes.
+
+Verified at every layer: the store test (token survives a fresh
+instance, encrypted at rest), a Robolectric UI test that types with
+no Done and navigates away (red against the shipped logic before
+the fix), a probe unit test (200, raw 401 body, unreachable,
+blank-fields), and the new agent-test-button e2e scenario: types the
+token with no Done, leaves Settings and returns with the label
+flipped to "set", exercises the button against a working pair, a
+wrong token, and an unreachable URL, then sends for real and checks
+the receiver saw both the labeled probe and the full multipart.
+
+* Selective downloads: unified library and download queue (v153)
+
+For a device without room for the whole library folder. A new
+per-device setting, "Show videos not on this device" (off by
+default, so existing installs behave as before), browses the full
+server catalog in the same library list: undownloaded videos show
+their server thumbnail, duration, and size, marked not downloaded,
+and folders show how many of their videos are on the device.
+Search and Continue Watching include undownloaded videos too.
+
+Tap an undownloaded video to download it (no streaming; it plays
+once downloaded). A download button sits on each undownloaded row,
+folders get Download all, and multi-select gains Download.
+Downloads land at the same relative path under the chosen folder,
+so progress sync keeps working unchanged. The queue runs in the
+background with a progress notification, is Wi-Fi only by default
+(a waiting download can be started one at a time with Download
+now), and resumes from the stopping point after the app or device
+restarts. Partial files never appear playable. File sizes and
+free space are shown, and a download that will not fit is blocked
+with both sizes named. Nothing is auto-deleted to make room.
+
+The catalog is cached on device, so the library opens instantly
+and downloaded videos browse and play fully offline; undownloaded
+entries stay visible, marked unavailable. After each completed
+catalog refresh the device mirrors the server: any file in the
+folder that is not in the catalog is deleted from the device,
+however it got there. A failed or offline refresh deletes
+nothing. Finishing a downloaded video offers Remove download in a
+bar over the player; removing frees device space and keeps the
+server copy. Delete always means everywhere (server and every
+device) behind one confirmation.
+
+Setup is the catalog server URL in Settings; auth reuses the sync
+username and password already stored on the device. Test
+connection probes the catalog with the values as typed and shows
+the raw result.
+
+* Ask agent: generic naming for the toolbar send feature (v151)
+
+The snowflake send feature is labeled Ask agent everywhere: the
+toolbar button, the composer, the Settings section, and the
+not-configured error. Public product language stays generic; the
+agent it messages is configuration (endpoint URL and token in
+Settings), not part of the app. Stored preference keys keep
+their existing names so a configured endpoint and token survive
+the upgrade.
+
+* Ask agent: snowflake on the player toolbar messages your agent with the (v149)
+  frame, position, and file (v149)
+
+Feature (Connor, 2026-12-17): a snowflake joins the player's chrome
+row. Tapping it pauses playback, captures the exact frame at the
+current position (MediaMetadataRetriever OPTION_CLOSEST, scaled to a
+1920px long edge, JPEG compressed under the 2 MiB gadget cap), and
+opens a fixed composer showing the frame thumbnail, the file name,
+and the position beside the message field. Send posts the
+=movie_player= source to the notes/send endpoint (the same one the
+Notes app's Send to Agent uses) with the video path, title, and
+position; the endpoint attaches the frame as a real image in the
+main chat. A failed send keeps the composer open with the raw
+server error shown verbatim and the draft intact for a retry.
+Cancel or send resumes playback only if it was running at tap time.
+
+Settings gains an Ask agent section: endpoint URL plus a token
+stored Keystore-encrypted (token commits on Done or focus loss).
+Nothing is baked into the app; the feature is off until configured.
+
+Verified end to end: the agent-send e2e scenario drives the toolbar
+and composer on the fold AVD (folded and unfolded screenshots),
+asserts the full multipart at a local receiver, and exercises the
+raw-error display on a 401; a live leg sends a marked test message
+through the real endpoint (200, composer closes). The endpoint side
+landed in the forge repo: /notes/send now accepts source=movie_player
+with video context and a frame image, delivered to the main chat.
+
+* Portrait video no longer stretched before the decoder reports its size (v148)
+
+Bug (Connor, 2026-12-16): on the Alldocube iPlay 20, a 16:9 video
+opened in portrait filled the whole screen, stretched vertically,
+with no letterboxing. The same video letterboxed correctly on the
+phone.
+
+Cause: the player view sets its frame aspect only from the decoder's
+video-size report. On the tablet's slower decoder that report arrives
+seconds after the first frame, and a video opened paused at the
+start can sit stretched until playback has run long enough for the
+report to land. The phone's decoder reports instantly, so the flaw
+never showed there.
+
+The player screen now reads the current item's display aspect from
+the container metadata (width, height, rotation) as soon as the item
+is known, and pins the content frame to it. The decoder's report
+still wins whenever it is valid, and the pin re-applies if the report
+drops back to unknown. Nothing device-specific: any slow or silent
+decoder gets the same behaviour.
+
+Verified on the tablet: the reported video, cold-opened from Recent,
+renders at 1200x675 in portrait from the first observable frame. The
+previous build showed 1200x1920 (full screen) for the first seconds
+after opening.
+
+* Playback speed and preamp pills hold their width while the label changes (v147)
+
+Bug (Connor, 2026-12-12, with a screen recording): in the player's
+bottom control bar, the speed pill changed width every time its label
+did — "1x" is narrower than "1.15x" — so every control to its right
+(the dB readout, the clip button, picture-in-picture) shifted
+sideways, and the whole bar jiggled while the speed slider was
+dragged. The dB pill has the same flaw: "0dB" is narrower than
+"-12dB".
+
+Both pills now reserve the width of the widest label their range can
+produce ("1.95x" for speed, "-25dB" for the preamp) and centre the
+current label inside it. The pills never change size, so the controls
+around them stay put through any speed or gain change — including
+during a drag, when the label changes fastest. Nothing else about the
+bar moved: the reserved width is exactly the width the pill already
+reached at its widest label today.
+
+Verified on the fold AVD in both postures (folded cover, unfolded
+inner display): the scenario steps the speed through 1x, 1.15x, 1.35x
+and 2x and compares the on-screen position of every control in the
+bar against its position at 1x — identical at every speed, pixel
+identical in the screenshots. The same run against the previous build
+shows the old +57px shift, so the check really tests this.
+
+* Settings: gestures get their own page; Server URL joins the main sync fields; Test connection button
+
+Three changes to the Settings page (Connor, 2026-12-12, after using
+v145 on the phone).
+
+The gesture assignments were a wall of chips rendered inline on the
+Settings page and made it very long. They now live on a dedicated
+Gestures page, opened from a single "Gestures" row where the wall
+used to be. The page shows the assignments and nothing else, it
+scrolls, and back returns to Settings. Assignment behavior is
+unchanged: same chips, same selection state, same persistence.
+
+The Server URL field came out of the "Advanced" expander into the
+main sync setup group, with Device name, Server username, and Server
+password, always visible. It is a required part of sync setup and
+hiding it made a fresh setup look complete when it was not. Nothing
+else remained under Advanced, so the expander is gone, and the setup
+hint no longer points under it.
+
+A "Test connection" button sits below the sync fields. Tapping it
+makes one authenticated request against the sync database (a GET on
+=media-playback_history=) with the credentials as typed in the
+fields, saved or not. The result shows inline next to the button:
+"OK (HTTP 200)" on success; the raw HTTP status or exception text on
+failure. The test is one-shot and read-only: it writes nothing to
+the database, changes no settings, and runs off the playback path.
+
+* No default folder: the app starts empty until a folder is picked (v145)
+
+The app shipped with a hardcoded default folder (the device's
+sync/vids location): the picker opened there, and when that folder
+was granted the app browsed it (or descended into =vids= from a
+share-root grant) without asking. The assumption is gone.
+
+Now the app assumes nothing. Until the user grants a folder through
+the system picker, the Folders tab shows an empty state with the
+picker; the granted folder becomes the library (browse target and
+sync root alike; the first granted root when several are picked).
+The picker no longer opens at a preset location.
+
+Existing installs keep working with no re-pick: a folder picked
+before this change is still granted and stays the browse target
+after the update. Grants persist across app updates; they are tied
+to the app's signing key, which release builds never change.
+
+* Clips from HEVC + Opus files save instead of failing on the muxer
+
+Bug (Connor, 2026-12-07): making a clip from ai-hero-1.mp4 (HEVC video
+with Opus audio in an MP4) failed in the New clip screen with "Failed
+to add the track to the muxer".
+
+Root cause: ClipExporter picked the output container from the audio
+mime as well as the video mime, so an Opus track forced the WebM
+muxer. The video track is added first, and the WebM muxer rejects the
+HEVC format, which is the error above. (Opus is valid WebM audio; the
+HEVC video was the track it refused.) Android's MP4 muxer has the
+opposite gap: it cannot take an Opus track at all.
+
+Fix: the video codec alone picks the container. An MP4 whose audio is
+not AAC keeps the video as a stream copy and transcodes only the audio
+to AAC (MediaCodec decode/encode pump interleaved by presentation
+time, rebased onto the first video sample, cut at the clip end), so
+these files now produce a playable MP4 clip with audio. Files the
+muxer already accepts keep the pure stream-copy path, and WebM files
+keep the existing behavior. Raw errors still surface unchanged.
+
+* Folders tab refreshes in place: new folders appear without a restart
+
+Bug (Connor, 2026-12-07): a folder created in the file manager inside
+the scanned location never showed up in the Folders tab; only a force
+quit and relaunch revealed it. The tab listed whatever it had scanned
+when it was first composed and never looked again.
+
+Fix: the tab is cache-first with a background refresh. A new
+FolderCache persists each folder's last listing (plus the child
+stamps it was computed from) across process death, so entering the
+Folders tab — at cold start too — renders the cached list on the
+first frame instead of a spinner. A refresh then runs on entering
+the section (including pager tab activation, which composition alone
+does not signal), on navigating between folders, and on returning to
+the foreground: it compares the folder's current child stamps (one
+projected query: names, mtimes, sizes) against the cached ones and
+only runs the full listing when they differ, so an unchanged folder
+costs one query, not a rescan. A changed listing swaps in place
+through the LazyColumn's stable keys with a hoisted list state, so
+scroll position survives. Playback is untouched: all refresh work
+stays in the browser, off the playback path. Every refresh logs a
+FolderRefresh line (scanned=/changed=) and a folder_refresh telemetry
+event; folder_open now fires only when a full scan actually ran.
+
+Covered by FolderCacheTest (persistence, the stamp decision, the
+cap) and the new folder-refresh e2e scenario: a folder created on
+disk while the app runs appears after re-entering the tab with the
+app pid unchanged, and an unchanged re-entry logs scanned=false.
+* Playback sync uses a scoped account; telemetry stays on the device (v144)
+
+
+Split out of the Forge monorepo into this repo, with its full
+history back to 2026-07-01.
+
+Sync no longer ships with a CouchDB admin credential baked into
+the app. Movie Player now syncs as a scoped CouchDB user with
+access to the media-playback_history database only. The server
+address, username, and password are entered once in Settings and
+stored encrypted on the device; until that one-time setup is
+done, sync stays off and playback is unaffected. Positions
+recorded on other clients still arrive through the same sync
+once setup is complete.
+
+Telemetry is local-only. The diagnostics log and the crash
+record stay on the device, and a Settings toggle (default off)
+gates every write, the crash record included. Nothing is
+uploaded.
+
+Releases now come from this repo: bin/android-release in the home repo builds on
+the ThinkPad, verifies the signing certificate against the APK
+store's deployed build, and publishes the APK to this repo's
+GitHub Releases.
+
+* Folder list adopts server playback state on open (no open-first) (v141)
+
+Watched state in the Folders tab came only from the local PositionStore;
+server writes from other clients (movies web app, mpv) showed nothing
+until each file was opened once. The 2026-12-10 case: 12 course episodes
+finished server-side, folder list showed all unwatched.
+
+Fix: when a folder is listed, BrowserScreen hands its files to
+PlaybackSync.reconcileFolderUris, which fetches the folder's server docs
+in one mango `_find` request (new PlaybackApi.getMany, `$in` over the
+relpaths, newest doc per relpath by parsed updatedAt) and adopts each
+file whose updatedAt is newer than the local last-sync record — same
+discipline as the player reconcile (isNewerTimestamp over
+lastSyncUpdatedAt, adoptServer semantics, last-sync recorded). Pull-only;
+silent no-op when sync is off, offline, or the fetch fails, so browsing
+never blocks (the listing renders local state first, the fetch trails).
+Rows re-render from PositionStore as adoptions land. The per-file player
+reconcile is untouched; a later open still pulls and never re-adopts
+(lastSync now matches).
+
+Telemetry: new folder_reconcile event (files/adopted) per folder open
+with a fetch.
+
+Tests: FolderReconcileTest (Robolectric, stubbed PlaybackApi + forced-
+offline NetworkMonitor — both classes opened for it) covers adopt-newer,
+skip-older, no-push, offline/sync-off fetch nothing, outside-root
+ignored. New e2e scenario scripts/android-e2e/movie_player/folder-sync.sh
+seeds a throwaway CouchDB podman container (--userns=keep-id — the
+default userns can't exec the Debian image on this host) and points the
+app's Server URL at it via 10.0.2.2; needs the new debug-only cleartext
+exemption (app/src/debug networkSecurityConfig, 10.0.2.2 only) — the
+platform default silently blocked the app's http:// calls to the host
+loopback, which looked like a feature bug and wasn't.
+
+* Bottom toolbar: preamp, clip and PiP dead again on the Fold (v138)
+
+Recurrence of the v125/v126 bug, caught on video (Connor, 2026-12-09
+~07:40 CST): unfolded Pixel 9 Pro Fold, Movie Player v132, taps with
+visible tap indicators on the preamp (8dB) pill, the scissors and the
+PiP button do nothing; the speed pill in the same row works; exactly
+one toolbar_click (control=preamp) in the telemetry window.
+
+Mechanism (this time with the taps' coordinates, from the gesture
+telemetry): not layout overlap — the chrome row's
+Modifier.horizontalScroll arms a drag detector over every control, and
+any touch that drifts horizontally past touch slop (~8dp) is claimed
+by the scroller, which cancels the click of the control under the
+finger. At the Fold's width the row's content fits (zero travel), so
+the scroller steals taps with zero feedback — the row cannot even
+move to show why. Synthetic input tap never drifts, which is why the
+toolbar-controls e2e stayed green through v132. Connor's dead taps
+show up in telemetry as 20-86ms pan events at the pill coordinates;
+his one slow touch is the lone toolbar_click; the bottom-edge flicks
+that look like PiP attempts are home-swipes (auto-PiP), not button
+taps.
+
+Fix, by construction (PlayerScreen ChromeScroller + PlayerConfig.
+ChromeOverflowToleranceDp): the row is a plain Row while the controls
+fit it, and only arms the scroller past a 12dp overflow tolerance
+(below that, overflow only eats the trailing control's invisible
+touch padding). The transport group moves OUT of the scroller — it
+was inside behind a weight(1f) spacer, which measures against
+unbounded width, collapses to zero, and parked Back 30s against PiP
+(at sw615dp it fell out of the window entirely); the transport is now
+fixed at the bar's end, outside the scroller. Pill paddings trimmed
+1-2dp so the Fold's real geometry fits at font scales 1.0-1.3 with
+no scroller at all. Drifted taps (input swipe, ~13dp of drift) now
+verified for preamp/clip/PiP in BOTH postures in toolbar-controls;
+they fail on the pre-fix build. While wiring that up, another e2e
+bug surfaced: the preamp assertion polled for text "Preamp", which
+matches the pill's own content-desc, so it passed vacuously with the
+panel closed. It polls "Default" now, which only exists in the open
+panel.
+
+* Videos played to the end gray out in the folder list like empty folders (v132)
+
+Bug (Connor, 2026-12-03): in the Folders tab, videos watched to the
+end showed "Resume at 40:19" (their full length) at full strength,
+indistinguishable from an episode in progress. He wanted them to look
+used up: the empty-folder treatment (dimmed icon and name) and no
+resume line.
+
+Root cause: on STATE_ENDED PlayerConnection cleared the stored
+position and then called pushNow(finished = true), which saves
+currentPosition, and an ended player reports the duration as its
+position. The 5s save loop then rewrote that same value every tick for
+as long as the app lived (it never looked at the playback state). So
+every finished video carried a "position" at its end, forever, with
+nothing local to tell it apart from a part-watched one.
+
+Fix: PositionStore now keeps a per-video finished marker. It drops
+the resume position and get() returns 0 for a finished video, so every
+reader (player start, rows, Recents) sees "restart from the top". A
+later position past the 1s resume threshold lifts it (the video is
+being rewatched); a sub-second blip does not. PlayerConnection marks
+finished on natural end and on a newer server snapshot that says
+finished (PositionStore.adoptServer; an in-progress snapshot adopts
+the position and lifts the marker), and saves nothing while the player
+sits ended. PlaybackService's autoplay advance marks the ended file
+the same way. In the Folders tab a finished row reuses the
+empty-folder alphas (icon 0.5, label 0.62, now one Dimmed object
+shared by folder and file rows) on the icon circle, the name and the
+play arrow, and shows no "Resume at". Rows re-read the store on every
+progress write, so a video that ends while its folder is on screen
+grays out in place. The mini player and playback are unchanged.
+
+Existing library: every video finished under an older build holds a
+position equal to its length. On folder open the browser converts a
+stored position within 5s of the file's end into finished, using the
+duration the player reported (stored from now on) or one
+MediaMetadataRetriever probe per never-played file, cached. It runs
+after the list is up and only touches videos holding a position; a
+legacy_finished telemetry event carries the folder and the count.
+
+Covered by PositionStoreTest (end marks finished with no resume
+position; a finished server snapshot marks it and an in-progress one
+lifts it; a new position lifts, a blip does not), FinishPlayedOutTest
+(legacy conversion from a cached and from a probed duration) and
+FileRowTest (finished row has no hint, the row follows the store
+live). New e2e scenario played-gray drives a video to the end and
+asserts no hint from the dump plus label and icon ink on the
+screenshot against the reference row (138 vs 222 and 79 vs 156 in
+light, 129 vs 207 and 65 vs 128 in dark, unfolded), across a restart,
+legacy seeded positions and a rewatch that brings a row back to full
+strength; partial rows keep their hint throughout. Regression runs on
+the same build: empty-folder-gray, autoplay-next, multi-select,
+recents-menu, context-menu-position, osd-seek and autoplay-screen-off
+all pass. New lib.sh primitives for other apps: e2e_ink_contrast,
+e2e_set_night, e2e_session_state / e2e_session_wait.
+
+Not changed: the Recents tab still shows "Resume at <end>" for
+server-merged finished entries, and the mini player's Playing/Paused
+label can sit stale after an in-place pause (both read state the
+compose does not observe). See $home_repo/apps/android/learnings/finished-video-resume-at-end.md.
+* Dismissing picture-in-picture keeps the audio playing (v131)
+
+Bug (Connor, 2026-12-03): dragging the PiP window to the X stopped
+playback entirely. He wants the dismissal to hand off to audio-only
+background playback instead: the window goes away, the audio keeps
+playing.
+
+Mechanism: playback lives in PlaybackService, which already plays in
+the background under its media notification (locked-phone playback
+uses the same path). The only teardown on dismissal was
+MainActivity.onStop: stopped while still flagged as PiP on a lit
+screen, it called PlayerConnection.stop(), which pushed the position
+and stopped the service player.
+
+Fix: onStop now asks PipDismissal (new pure decision, unit-tested).
+A stop while in PiP on a lit screen is a dismissal and maps to
+CONTINUE_IN_BACKGROUND: PlayerConnection.continueInBackground()
+keeps stop()'s position bookkeeping (pushNow) but never stops the
+service player, so the audio continues under the media notification.
+Screen-off while floating still leaves the player entirely alone
+(the PiP window returns after unlock), expanding PiP back to full
+screen is unchanged, and no other stop path is touched. Covered by
+PipDismissalTest and the pip-screen-off e2e scenario, whose dismissal
+leg now asserts the session stays PLAYING with the saved position
+advancing after the window is gone (it previously asserted the stop).
+
+* Autoplay advance moves into PlaybackService so it fires with the screen off (v130)
+
+v130. Bug (Connor, 2026-12-01): autoplay apparently did not advance
+to the next file in the folder while the phone was asleep, and only
+advanced when he picked the phone up and turned the screen on.
+
+Investigation: the simple screen-off case did not reproduce on the
+emulator (a new autoplay-screen-off e2e leg advanced 01 -> 02 with
+the display asleep on the old code too). The mechanism that can
+stall exactly that way was in the code, though: the ended -> advance
+trigger lived on the UI side, in PlayerConnection's MediaController
+listener, and the autoplay flag lived only in PlayerConnection. The
+advance therefore depended on the controller connection being
+serviced, which is not guaranteed while the app is asleep in the
+background.
+
+Fix: the trigger now lives in PlaybackService, on a listener on the
+raw ExoPlayer next to the player itself. The autoplay flag moved to
+the shared AutoplayState holder, which PlayerConnection's toggle
+writes and the service reads. On STATE_ENDED the service resolves
+the next file (AutoplayNext, unchanged semantics: same folder,
+displayed order, videos only for a video, no wrap) and plays it
+directly, with the same resume position, per-file preamp, and
+recents entry as a tap. PlayerConnection keeps the ended-state
+bookkeeping (clear position, finished push) and the
+toggle-on-while-ended advance. Skip silence, speed, and preamp
+behavior are unchanged. Covered by new AutoplayNextTest cases for
+the service-side advance guards and the new autoplay-screen-off
+e2e scenario; autoplay-next still passes.
+
+* Multi-select from the file icon, with a bulk action bar (v129)
+
+v129. Feature (Connor, 2026-11-30): in the Folders and New file
+lists, tapping a row's circular file icon starts a multi-selection
+with that file selected. Selected rows are highlighted and their
+icon becomes a checkmark. While a selection is active, tapping a
+row toggles it instead of playing it, and a bar at the bottom of
+the list shows the selection count and the bulk actions.
+
+The bar mirrors the bulk-applicable actions of the per-file
+long-press menu. Rename is a single-file action, so the bar's
+action is Delete, directly tappable with no overflow menu. Delete
+asks once for the whole selection, naming the count ("Delete 3
+files?"), then deletes every selected file. The bar sits in the
+list's bottom slot, above the host's now-playing bar and bottom
+navigation, so it never overlaps or is hidden by them. Back press,
+the bar's clear button, or deselecting the last file exits
+selection mode and hides the bar. Outside selection mode nothing
+changes: row tap plays, and a long press on a row, including on
+its icon, still opens the per-file menu at the press point.
+
+Covered by BulkSelectionTest (toggle logic) and the new
+multi-select e2e scenario: icon tap starts selection in a seeded
+subfolder, two more rows are selected (with a deselect/reselect
+toggle), bulk delete removes exactly those three files from the
+list and from disk while the unselected file remains, and the bar
+hides on deselect-last and on back press, in folded and unfolded
+postures with status-bar legibility checks. Regression runs:
+folders-rename, recents-menu, empty-folder-gray,
+context-menu-position (its long-press-at-icon presses caught the
+first version, where the icon's plain click handler swallowed the
+long press; the icon now uses combinedClickable with its own
+onLongClick opening the row menu), toolbar-controls,
+gesture-defaults and autoplay-next all pass. A single full-suite
+run did not finish inside a 50-minute cap; the scenarios above are
+the ones covering the touched surfaces.
+
+* Skip silence no longer desyncs audio from video (v128)
+
+v128. Bug: with skip silence on, audio and video fell out of sync
+during playback, audio ahead of video, and the offset grew with
+the amount of silence skipped. Playback with skip silence off was
+fine.
+
+Cause: the audio sink computes the playback position as the audio
+track position plus the silence processor's skipped-frame count,
+and the video syncs to that position. The count is only re-based
+when the sink reconfigures or seeks. Changing the skip tuning
+(v122) swapped in a fresh processor mid-playback, resetting the
+count to zero with no re-base, so the reported position fell back
+by all the silence skipped so far while the audio track kept
+playing at the true position. The swapped processor also never
+entered the sink's configured pipeline, so the live retune did
+not actually apply to the playing video either.
+
+Fix: a tuning change now only records the new tuning in the
+processor chain. The new processor takes over when the audio sink
+next reconfigures (the next video, or an app restart), where the
+position is re-based, so the skipped count always matches the
+processor actually dropping frames. Tuning no longer applies
+mid-video; that is the trade for staying in sync. Covered by
+SkipSilenceChainTest, which fails on the old chain, and the
+skip-silence e2e scenario passes. Real lip sync can only be
+judged on the phone; the emulator has no real audio timing.
+
+* Autoplay advance keeps the playback speed; preamp dB audit (v127)
+
+v127. Bug: with autoplay on, the next video played at 1x while the
+player UI still showed the speed set on the previous video (for
+example 1.4x). The speed only came back when the speed was adjusted
+again by hand on the new video.
+
+Cause: playback speed was stored per file, and play() applied the
+new file's own saved speed when it loaded. An unplayed file's saved
+speed is the 1x default, so every autoplay advance reset the player
+to 1x. The on-screen speed is session state and never re-read the
+player after the advance, so the display kept showing the old speed.
+
+Fix: speed is now a session setting in PlayerConnection. The first
+item of a session seeds it from that file's saved speed; every later
+item, however it is reached (autoplay advance, manual next, folder
+tap), gets the session speed. PlayerConnection tracks the session
+speed from the player's own playbackParameters changes (the UI
+sliders and gestures write to the controller directly), reapplies
+it on every media item transition and again when the new item
+reaches READY, and the player screen's poll now reads the displayed
+speed back from the player's actual speed whenever the user is not
+dragging, so the pill and the player cannot diverge. The carry
+decision is PlaybackSpeed.forNewItem, unit-tested in
+PlaybackSpeedTest.
+
+Preamp dB audit: the app does have a dB adjustment, the per-file
+preamp (-25..+25 dB). It does not have the divergence bug. The gain
+is per-file by design (fleet preamp standard), the UI value is
+keyed by the file's uri, and play() applies that same file's gain
+to the preamp effect, so display and effect move to the new file's
+value together on an advance. PlayerConnection now also reapplies
+the new file's gain on media item transition, so no load path can
+leave a previous file's gain in effect under a new file's label.
+
+New e2e scenario autoplay-speed: seeds 1.4x and -5 dB on the first
+fixture file and -3 dB on the next ones through the app's own
+store keys, enables autoplay, and after the natural advance reads
+the actual playback speed from the media session's PlaybackState
+speed= field in dumpsys: 1.4, with no manual speed interaction
+after the advance, in folded and unfolded postures. The preamp
+pill reads back the new file's -3 dB after the advance.
+
+* Bottom toolbar: preamp, clip and PiP hardened; toolbar e2e folds for real (v126)
+
+v126. On the Pixel 9 Pro Fold the preamp pill, make-a-clip button
+and PiP button in the playback toolbar did nothing when tapped;
+the brightness and speed pills left of them worked. The three
+dead controls are the trailing items of the chrome row, and in
+the two-row (narrow) layout that row was fixed-width: any width,
+density or font-scale combination that makes its content outgrow
+the window pushes exactly those trailing items out of the
+hittable area while the left-hand controls keep working. The
+chrome row is now horizontally scrollable in both layouts, so no
+toolbar control can be laid out outside the reachable width.
+
+Because the failure was silent, the three controls now emit a
+toolbar_click telemetry event, and maybeEnterPip telemeters
+every refusal reason (already in PiP, no PiP feature, no
+controller, no media item) plus the enterPictureInPictureMode
+result. A dead button now leaves evidence in the telemetry
+database: a tap that produces no toolbar_click never reached
+the control; one that does is followed by its outcome.
+
+The toolbar-controls e2e now folds for real with adb emu fold.
+Its previous folded leg never folded: the pooled fold AVD boots
+unfolded, so the leg silently re-tested the wide single-row
+layout and the narrow two-row row was never exercised, and the
+unfolded leg used a wm density override that still produced
+the single-row layout. Both postures now tap preamp (panel
+opens, slider moves the readout, Default resets), clip (trim
+overlay opens) and PiP (window pins), and compare the four
+pill heights.
+
+* Toggling autoplay on in the ended state starts the next video (v125)
+
+v125. Follow-up to the v123 autoplay toggle. If a video has played
+to its natural end and playback has stopped in the ended state
+with autoplay off, toggling autoplay on now starts the next video
+in the folder at once, resolved and opened exactly like a v123
+auto-advance (same folder order, same play path). Autoplay stays
+on, so when the resumed video ends naturally it advances again.
+Toggling on in any other state (playing, paused or stopped
+mid-video) only arms autoplay, as before. Toggling on while ended
+on the last video in the folder starts nothing: the player stays
+ended and the toggle still turns on. Toggling off never interrupts
+playback.
+
+The decision is AutoplayNext.shouldAdvanceOnToggle (off-to-on
+transition plus ended state), unit-tested in AutoplayNextTest;
+PlayerConnection.setAutoplayNext feeds it the controller's
+STATE_ENDED and reuses advanceToNextInFolder, which re-checks the
+ended state after its folder listing. The autoplay-next e2e now
+covers it: off stops at the end of 01; toggling on there starts 02
+immediately and 02 ending advances to 03; replaying 03 with
+autoplay off, letting it end, and toggling on starts nothing.
+Folded and unfolded postures.
+
+* Toggle pills match the text pills' height; toolbar-controls e2e (v124)
+
+v124. The skip silence and autoplay toggle pills in the playback
+toolbar now render at the same height as the speed and preamp
+pills next to them. The icon-only toggles were just their 6dp
+vertical padding plus the 18dp icon, while the text pills are
+driven by the text line height, so the toggles looked visibly
+shorter (and the gap grew with font scale). Both toggle
+composables now take an explicit height from the theme text line
+height plus the same padding, so all four pills match in the
+narrow transport row and the wide chrome row alike.
+
+Also adds the toolbar-controls e2e scenario: with both toggles
+on, it taps the preamp pill (panel opens, the slider changes the
+readout), the clip icon (trim overlay opens) and the PiP icon
+(enters picture-in-picture), and asserts the four pills render
+at the same height, in folded and unfolded postures.
+
+* Autoplay next video in folder: toolbar toggle (v123)
+
+v123. The playback toolbar gains an autoplay toggle, an icon-only
+pill next to the skip silence toggle (skip-next icon, same pill
+styling) in both the narrow transport row and the wide chrome row.
+Off on cold start; the state is session-only and never persisted,
+so a fresh launch always starts with autoplay off. Tapping it
+turns autoplay on, and it then stays on across videos until
+tapped off again.
+
+With autoplay on, when a video plays to its natural end the next
+video in the same folder starts, in the folder's displayed order
+(alphanumeric, top to bottom): the video immediately after the
+one that just ended. Playback never crosses into another folder
+and does not wrap: when the last video in the folder ends,
+playback stops. The next video opens through the same play path
+as tapping it in the folder, so resume position, speed, recents,
+and the title bar all behave as usual (the title bar now follows
+the currently playing item, so it names the new video after an
+autoplay advance). Only a natural end advances; backing out,
+pausing, or stopping does not. The folder is resolved from the
+finished video's own document id at end time, so autoplay works
+no matter which tab playback started from. For a video, only
+videos count as the next item (an audio file sorted between two
+videos is skipped).
+
+New e2e scenario autoplay-next covers it with three 8-second
+fixture videos in one folder plus one in a second folder: off
+stops at the end; on chains first to second to third and the
+toggle is still on after an advance; the last video ends and
+nothing else starts (no wrap, no cross-folder); and the unfolded
+posture shows the toggle on in the wide chrome row and advances
+the same way. Selection logic is unit-tested in AutoplayNextTest.
+
+* Skip silence tuning: icon-only toggle, long-press sheet, real parameters
+
+v122. Follow-up to the v121 Skip silence toggle, design Option A
+from the skip-silence tuning mockups, with the shortest-pause
+floor at 0.1 seconds. The toolbar toggle is now icon only (the
+Skip silence text label is gone; hearing icon when on,
+hearing-disabled when off, same pill styling as v121) in both the
+narrow transport row and the wide chrome row. A tap still toggles
+the feature. A long press opens a tuning sheet: a bottom sheet
+sized to fit its content, not scrollable, with the feature switch
+and its on/off state, three preset chips (Gentle, Balanced,
+Aggressive), and two sliders, one for the silence kept around
+each cut (0 to 2 seconds) and one for the shortest pause worth
+skipping (0.1 to 3 seconds), with a readout of the current values
+in words. Moving a slider off a preset shows a Custom chip
+instead of claiming a preset. Changes apply live and persist in
+the settings store next to the v121 key (skipSilenceKeptSeconds
+and skipSilenceShortestSeconds floats; the default tuning is
+Balanced).
+
+v121 used ExoPlayer's built-in skipSilenceEnabled with its fixed
+parameters. Tuning is now real: PlaybackService builds a custom
+DefaultAudioSink through a DefaultRenderersFactory override,
+with a custom AudioProcessorChain holding Media3's
+SilenceSkippingAudioProcessor next to the Sonic processor.
+Mapping from the settings to the processor (in
+SkipSilenceTuning.kt): the shortest-pause slider is the
+processor's minimum silence duration; the kept slider is its
+maximum silence to keep, with the retention ratio set to 1.0 so
+the kept amount is the absolute cap rather than a fraction of
+each pause; the silence threshold and minimum volume keep the
+processor defaults (1024 and 10 percent). The processor's
+parameters are constructor-fixed, so retuning swaps a new
+processor into the chain and toggles skipSilenceEnabled off and
+on so the sink rebuilds its pipeline with the new values, without
+restarting the item. Presets: Gentle keeps 1.5s and needs a 2.0s
+pause, Balanced keeps 0.4s and needs 0.6s, Aggressive keeps 0.05s
+and sits on the 0.1s floor. Balanced is in the same range as the
+v121 built-in behavior (which kept 20 percent of each pause and
+started skipping at 0.1s). Note: the preset values and slider
+ceilings are the values implemented here; the mockup Space's spec
+section was not in the repo when this was built.
+
+Verification. SkipSilenceTuningTest covers the mapping,
+coercion to the slider ranges (including the 0.1s floor), preset
+matching and the Balanced default. SkipSilenceProcessorTest
+feeds tone, 12s of digital silence, tone through the processors
+the presets build and measures the surviving silence exactly:
+Gentle kept 1.5s and Aggressive kept 0.05s of the 12s. The full
+unit suite passes. The skip-silence e2e scenario was extended:
+it asserts the toggle has no text label, long-presses it to open
+the sheet, checks the preset chips and both sliders, taps
+Aggressive and verifies both persisted floats, drags the
+shortest-pause slider and verifies the Custom chip and the
+changed persisted value, then force-stops and relaunches the app
+and verifies the tuning survived the restart in both the
+persisted floats and the sheet readout. On the silence asset it
+compares Gentle and Aggressive by extrapolated session position
+6 seconds after play starts just before the silence (two runs
+per preset, summed; single samples on the emulator carry a few
+hundred milliseconds of noise because the media session
+republishes position only every 3 seconds): Aggressive sat
+further into the asset than Gentle, and both had skipped most of
+the silence. The pre-existing legs (toggle flip continuity, off
+plays through, on skips, fold cycles, status bar legibility)
+still pass, and the scenario passes end to end. Screenshots of
+the open sheet were read in both postures: folded (portrait
+phone size) and unfolded (2076x2152 override); the sheet content
+fits fully with no scrolling in both, and the icon-only toggle
+shows correctly in the narrow and wide rows. The osd-seek
+scenario currently fails intermittently on both this branch and
+unmodified main under heavy emulator host load (could not reach
+paused and OSD), so it is not a regression from this change;
+speed-adjust-matrix cannot run on the pooled emulator at all
+(it needs a wav-audio boot), also pre-existing.
+
+* Skip silence toggle in the player toolbar
+
+v121. The player now has a Skip silence toggle in the bottom
+toolbar, matching the Podcasts app. It is a pill in the playback
+controls row (the transport row on narrow screens, the single
+chrome row when unfolded wide), with a hearing icon and a Skip
+silence label. On, the pill is filled with the theme primary
+color; off, it is translucent with the hearing-disabled icon. The
+setting is persisted (skipSilence in the settings store, a
+StateFlow so the playback service can follow it live) and
+defaults to on, same as Podcasts. PlaybackService sets
+ExoPlayer's skipSilenceEnabled at setup and collects the setting,
+so toggling mid-playback takes effect on the playing item without
+restarting playback or the app.
+
+The new skip-silence e2e scenario checks the toggle is present in
+the bottom toolbar and reflects the persisted setting, that
+tapping it flips the persisted setting and the player's flag while
+playback continues on the same item without a position reset, and
+that actual skipping happens: on a synthesized asset (120 seconds
+of tone, 12 seconds of digital silence, 5 seconds of tone) the
+toggle off plays through the silence in real time, and the toggle
+on crosses it far faster than real time (session position jumped
+119s to 132s in 2 seconds of wall time). Folded and unfolded legs
+run two fold cycles with the toggle present and on and the status
+bar legible on the app Home screen in each posture. The scenario
+passes on the phone pool and on the fold device class.
+
+* Clip editor timeline opens at a 229 second visible span
+
+v120. Making a clip used to open the trim timeline zoomed to five times
+the 15 second selection, about 75 seconds across the screen, so a longer
+clip meant pinching out first every time. The timeline now opens showing
+229 seconds across its full width, the zoom Connor pinched to and
+measured (24:25 to 28:14 visible on his screenshot). The default is a
+visible span in seconds (DEFAULT_CLIP_WINDOW_MS / initialClipWindowMs in
+TrimOverlay.kt), not a scale factor, so the same span holds folded and
+unfolded. A video shorter than 229 seconds opens fitting the whole
+video. The window opens centered on the selection. Pinch zoom, drag to
+pan, tap to seek, and the zoom range limits are unchanged.
+
+Unit tests cover the span rule (229s default, long videos capped at it,
+short videos fit whole). The trim e2e scenario now reads the window edge
+labels at open and asserts a 229 second span (plus or minus 5) on the 240
+second test video, then asserts pinch in shrinks the span and pinch out
+grows it back. Verified on the fold pool: folded leg passed the span
+assert, unfolded measured 229s at open, 114s after pinch in, 228s after
+pinch out. On the phone pool the same leg measured 229s at open, 115s
+after pinch in, 228s after pinch out.
+
+* File browser follows the system theme: light in light mode, dark in dark mode
+
+v119. The browser used to render dark no matter what the phone was set
+to, because MovieTheme always built a darkColorScheme. It now builds a
+light scheme when the system is in light mode and the same dark scheme
+as before in dark mode. That covers the Recent, New, and Folders
+screens, the bottom navigation bar, the now-playing bar, the
+long-press menus, and the dialogs and sheets the browser presents,
+rename and delete confirmations and Settings included. They all
+already painted from MaterialTheme.colorScheme, so the scheme swap
+carries them. Two spots needed help: the pastel accent palette washes
+out as a light-mode primary, so the light scheme darkens the accent
+for primary roles and lightens it for containers, and the now-playing
+bar's play button now takes onPrimary instead of a hardcoded black
+(identical in dark mode, legible on the darkened light primary).
+System bar icon color follows the effective backdrop instead of a
+white pin: dark icons over the light browser, white icons over the
+dark browser.
+
+The video player does not change. PlayerScreen is wrapped in a forced
+dark theme (DarkMovieTheme), so playback and its controls render
+exactly as before in both system modes, and the bar icons stay white
+while it is up.
+
+Unit tests cover the scheme builder: light surfaces with dark text at
+contrast, the darkened light primary, and the dark scheme unchanged
+(raw accent, same surfaces). The new browser-theme e2e scenario flips
+the emulator with cmd uimode night and screenshots Folders, Recent
+(with the now-playing bar), and a long-press menu in each mode, folded
+and unfolded, on both the phone pool (wm-size posture) and the fold
+pool (real emu fold/unfold). It asserts the Folders background pixel
+luminance in each mode and runs the status bar legibility pixel check
+on every browser screenshot. Verified on the fold pool: light
+background luminance 250 with dark icons, dark 19 with white icons,
+player screenshot in light mode still black with white controls.
+folders-rename, context-menu-position, and recents-menu still pass.
+
+* Long-press menus open at the touch point, like a right-click menu
+
+v118. Long-pressing an item used to open its menu centered horizontally
+on the row, wherever the finger actually landed. The menu now opens with
+its top-left corner at the press point, extending right and down from
+the finger, on every screen that has one: Recent and New rows, and file
+and folder rows in the Folders browser. If the press is near the right
+or bottom edge, the menu shifts only as much as needed to stay fully on
+screen. Contents, actions, dismissal, and normal taps are unchanged.
+
+All four menus share one mechanism in TouchMenu.kt: the row records the
+pointer-down position, and a single popup position provider places the
+menu at the anchor top-left plus that offset, clamped to the window.
+Unit tests cover the clamping math and the press capture. The new
+context-menu-position e2e scenario long-presses each row type at a known
+point, folded and unfolded, and asserts the opened menu's top-left
+corner sits at the press point, plus a right-edge press asserting the
+clamped menu stays fully on screen. The recents-menu scenario now
+asserts the same at-press placement instead of the old centered one.
+
+* Clip name field starts empty in the trim editor: no more pre-filled generated title
+
+v117. Making a clip used to hand you a text box already stuffed with the
+auto-generated name (`<video>_<start>_<end>`) — saving the clip under your
+own title meant wiping that string out first. The field now starts empty,
+with a "My clip" hint in the box while it's empty, and whatever you type
+is the saved file's name, verbatim. Leaving it blank still saves fine: the
+generated name applies at save time as a fallback and is never written
+back into the field.
+
+The name field + Save button moved into their own ClipNameRow composable
+(naming rules in ClipNaming), so the contract has unit tests (Robolectric
+compose: starts empty, typed title wins, blank falls back, no back-fill).
+The trim e2e scenario now runs the clip flow folded AND unfolded on the
+fold pool (it used to be a single flat-phone leg) and asserts the empty
+field on open, the blank-save fallback filename
+(`<video>_<A>_<B>.mp4`), and the typed-save filename — plus the whole
+existing flow (shuttle, From A auto-pause, handle drag, pinch zoom,
+stream-copy duration). Seeding fixes along the way: the API-35 SAF picker
+needs its ALLOW tap after USE THIS FOLDER, and typed spaces go through
+`input text` as %s.
+
+* Brightness below the screen minimum: 0% = the real backlight floor, negative percentages dim further with an overlay
+
+v116. The brightness slider bottomed out at 1% — an artificial floor that
+sat ABOVE the screen's actual minimum. On a phone auto-dimmed past that
+(auto brightness + reduce white point), opening the player and dragging
+down RAISED the screen to the app floor: exactly backwards in a dark room.
+
+The range is now -100%..100%. 0% is the screen minimum itself (a
+screenBrightness override of 0 — the old slider never went below 1%);
+dragging down through it keeps the override pinned at that floor and dims
+the picture further with a translucent black overlay — the Screen Filter
+method: alpha compositing multiplies the window's light output by
+(1 - alpha), so the picture goes far darker than the backlight floor
+without (and cannot) touching the backlight. The overlay is an in-window
+Compose Box instead of a system overlay window: no permission, scoped to
+the player, continuous across the floor (overlay alpha starts at 0 exactly
+where the override bottoms out — no jump), -100% = fully black. It covers
+video AND OSD/HUD (uniform dimming preserves contrast, so the chrome stays
+usable relative to the picture), is draw-only (gestures pass through), and
+clears with the override in PiP/background where the system slider owns
+the screen.
+
+Everything that moves brightness covers the full range: the OSD slider,
+the two-finger swipe, and the double-tap-hold drag; step gestures too.
+Because a drag-down is only ever a value decrease — the slider seeds from
+the current system level when untouched — dragging down can never raise
+the screen, from any starting point including sub-floor system levels.
+Top end unchanged (100% = 1.0 override); the setting persists as before
+(per-session override, restored on exit). Pill and slider label round
+signed ("Brightness -45%", "-50%" in the OSD row).
+
+New e2e scenario brightness-dim-below-floor runs the whole story on the
+fold pool, folded AND unfolded: seeded from a 1/255 system level (under
+the old floor), a drag down must land NEGATIVE (the regression, asserts
+the old clamp is gone), a full drag sweeps deep negative (<= -40%, never
+past -100%), the SAME paused frame at a positive value vs deep negative
+shows the overlay scaling captured pixels (~0.4x median at -60% — a clean
+overlay assertion since backlight level never shows in a screencap),
+playback advances at deep dim, and the OSD slider taps label negative on
+the left quarter and strongly positive far right.
+
+e2e fixes along the way (gesture-defaults had been failing on main):
+7d's in-flight swipe pushed the pointer off the display and was cancelled
+mid-gesture (now starts mid-screen); the zoomed swipe-up compared
+mid-flight values across phases, which only passed while the old 1% clamp
+pegged the park (now asserts its own rising trajectory, and stays on
+screen); 7f's unguarded play_state died silently under set -e (guarded,
+per the e2e-hud-linger learning). New learning:
+apps/android/learnings/e2e-screencap-eats-next-input.md — screencap -d
+swallows the next input event on the software emulator, and injected drags
+that leave the display get cancelled.
+
+* Fold-aware full screen: system bars on the folded cover in portrait, sticky toolbar toggle
+
+v115. The player hid the status and navigation bars unconditionally. On the
+Pixel 9 Pro Fold that made the folded cover a dead end: video ran edge to
+edge with no gesture bar, so getting home meant hunting for the transient
+bars instead of one swipe up. Now the ONLY automatic exit from full screen
+is the folded cover display held in portrait — there the status bar and the
+swipe bar stay visible (one swipe home); folded landscape and every
+unfolded orientation stay immersive. The rule re-evaluates live: the
+manifest already handles orientation|screenSize|smallestScreenSize|density
+in place, so folding or rotating mid-video re-applies the right bar state
+without dropping playback.
+
+Fold detection is smallestScreenWidthDp < 600 (cover ~443dp vs inner ~852dp
+on the Pixel 9 Pro Fold — the same breakpoint the OSD wide-layout and
+speed-swipe checks already use), gated on the device reporting a folding
+feature (android.hardware.sensor.hinge / foldable / sensor.hinge_angle) so
+ordinary phones keep immersive video in portrait.
+
+New toolbar button toggles full screen. Exiting is a sticky override: the
+bars stay shown through every fold state and orientation until the same
+button toggles back in or the player closes. Toggling back in hands control
+to the automatic rule, which immediately re-exits full screen if the phone
+is folded + portrait at that moment (intended). The icon and
+contentDescription ("Enter/Exit full screen") always reflect the effective
+state.
+
+Fixes:
+
+- the OSD title bar pads by statusBars union displayCutout, so it clears
+  the status bar in the states where the bars are shown
+- the full-screen toggle rides with the transport row on narrow screens
+  (the chrome row had no spare width: one more 48dp button pushed the pip
+  button off 411dp phones) and with the chrome row on wide screens, where
+  the row also scrolls horizontally as overflow insurance
+- PiP untouched: no PiP code path changed; the pip e2e scenario is green on
+  the new build
+
+New e2e scenario fullscreen-fold: all four automatic combinations plus the
+sticky manual-out cycle and the toggle-back-in edge case, driven in ONE app
+process across every fold/rotate transition (no restarts). Bar state is
+asserted from the OSD's own inset geometry (this image's a11y tree never
+exposes SystemUI status-bar nodes; the nav-bar inset moves the chrome row
+~59px, which separates shown from hidden across postures), each leg asserts
+the screenshot's pixel dimensions (which display and rotation really
+rendered), status-bar legibility is asserted where bars are shown, and
+screenshots for every state are in the artifacts.
+
+Also in e2e: lib.sh gained e2e_player_pause / e2e_player_paused —
+deterministic pause for any scenario that must dump a PLAYING player (the
+OSD auto-hides 3s into playback and dumps land too late): media-session
+dispatch, then the notification-shade media card, then a show-OSD dance
+kept alive by chrome gutter taps, with the Pause bounds cached for later
+settlings. pip.sh and pip-screen-off.sh use it, and their PiP/OSD asserts
+poll instead of firing once.
+
+* PiP audio keeps playing through lock / screen-off
+
+v114. Locking the phone (or the screen turning off) while a video floated
+in picture-in-picture stopped playback. MainActivity.onStop treated every
+onStop while the activity was still flagged as PiP as an X-dismissal and
+stopped the player — but a screen-off in PiP stops the activity the same
+way, and the PiP window survives lock and returns after unlock, so the
+dismissal reading was wrong exactly when it mattered.
+
+Fixes:
+
+- the onStop dismissal stop is now gated on PowerManager.isInteractive:
+  only a dismissal on a lit screen stops playback; lock / screen-off in
+  PiP keeps playing (audio through the MediaSessionService foreground
+  notification, as with any other background playback)
+- PlaybackService sets WAKE_MODE_LOCAL so ExoPlayer holds a partial
+  wakelock while playing and local decode cannot stall on CPU suspend
+  with the display asleep
+- MainActivity pins white status/nav icons via enableEdgeToEdge
+  (SystemBarStyle.dark): the app is dark-only, and the default style
+  follows the system theme, which drew dark icons over the near-black
+  background on light-theme devices
+
+New e2e scenario pip-screen-off: playing + HOME → PiP, KEYCODE_POWER,
+asserts session PLAYING and the app-saved position advancing through a
+14s screen-off window (same pid), PiP window back after wake, and the
+control case — dismissing the PiP window on a lit screen still stops
+playback (session leaves PLAYING, saved position frozen). A-leg
+verified the bug unfixed (session NONE at screen-off), B-leg green on
+phone + fold AVDs; folded and unfolded posture screenshots read, status
+bar legibility asserted on both.
+
+* Folders tab: long-press opens the fold-out menu; folders and files rename in place
+
+v113. Long-pressing a folder or file row in the Folders tab used to jump
+straight to the delete confirm dialog. It now opens the fold-out context
+menu the Recent and New rows already use (the centered 220dp DropdownMenu
+adapted from the Notes app's per-row long-press menu): Rename, then Delete
+in error red ("Delete folder" / "Delete file" per row type). The old
+delete dialog is unchanged, just reached through the menu.
+
+Rename follows the Notes app's RenameDialog: the field prefills with the
+current name minus its extension, files show the extension as a fixed
+suffix outside the editable text (folders have no suffix), blank names
+and names containing "/" are rejected inline, and a blocked SAF rename
+(read-only folder, name already taken) keeps the dialog open with the
+error instead of failing silently. Confirm runs DocumentFile.renameTo
+against the real file or folder on disk and bumps the listing's refresh
+key, so the row shows the new name immediately. Positions and recents
+keep keying on the old URI (a renamed file loses its resume point),
+matching how delete already behaved.
+
+The name-splitting and validation rules live in RenameSupport, plain Kotlin
+with no android.* imports, covered by 9 JVM unit tests (extension split,
+dots-in-name folders, leading dots, blank/'/' rejection, rebuild). New e2e
+scenario folders-rename verifies menu contents, file + folder rename on
+disk (`ls` probes), cancel-leaves-name, and both postures: folded menu,
+dialog, renamed list and cancel on the phone AVD, then the unfolded layout
+either via wm-size override (phone pool) or real `emu unfold`/`emu fold`
+cycling with cover-display screenshots (fold pool). All screenshots read;
+menu and dialog stay centered and unclipped in every posture.
+
+* Speed crackle fix round two: coarser drag steps, throttled writes on both speed surfaces
+
+v111 stopped the hold-still crackle but Connor still heard
+"a little crackling when adjusting" on the Pixel. Reproduced it this
+time: the wav-capture AVD (scripts/android-e2e/movie_player/
+speed-adjust-matrix.sh + crackle_metric.py) measured 2.9-6.7 audio pops
+per second during fine adjustments, slow drags, direction reversals and
+slider drags on v111 — roughly one pop per playbackParameters write
+when writes land 50-500ms apart — while no-gesture controls read 0.0.
+The pops track the writes, not the step size: bursts compressed under
+100ms coalesce cleanly (fast flicks, discrete jumps), sustained 1-15
+writes/s dribble pops per write.
+
+Changes (one mechanism, applied to both speed surfaces):
+
+- the live swipe quantizes to 0.05x steps (was 0.01x) — the same
+  granularity as the OSD speed slider, =SpeedSwipeQuantumDenom= 100 -> 20
+- the swipe's player-write interval is 150ms (was 50ms), =SpeedApplyMin-
+  IntervalMs=
+- the OSD slider's player write is throttled the same way (per-frame
+  writes were only guarded against identical values before), flushing
+  the final value in =onValueChangeFinished=
+
+The pill still tracks the finger per move event, the audio follows
+within ~150ms, and the per-file saved speed / remappable gestures are
+untouched.
+
+Measured on the AVD (pops/s, vs control ~0.0-0.4): fine 3.2-4.1 ->
+0.0 (two of three boots; the third showed a single 14-pop burst),
+slow-ramp 5.9-6.7 -> 0.0 x3, fast-ramp -> 0.0 x3, reversals 2.9-5.2 ->
+0.0 x3, hold clean throughout. An AudioTrack.setPlaybackParams
+delegation experiment (route speed through the platform mixer) was
+tried and REVERTED: on this emulator it silently no-ops — playback
+parameters change with no audible effect — so it can't be validated
+here and risks silent speed breakage on unknown devices.
+
+AVD note: tonight the emulator's wav capture sink degraded badly under
+concurrent load (stalls, truncations, SystemUI ANRs). The OSD-slider
+scenarios measured 1 valid run on v111 (2.87 pops/s) and 0 valid runs
+on this build — the slider fix is verified by mechanism (identical
+150ms throttle that took every swipe scenario to 0.0) rather than by
+its own three clean runs. If Connor still hears slider-drag crackle on
+the phone, the next lever is a longer interval or a coarser slider
+quantum, at the cost of audio-lag/pill granularity.
+
+* Speed swipe no longer crackles audio while the pill is engaged
+
+Tap, swipe to a speed, then rest the thumb on the pill while deciding:
+audio crackled for the whole hold and stopped the moment the pill
+dismissed — even when the displayed speed never moved.
+
+Root cause: the live swipe wrote =playbackParameters= on every pointer
+move event, and the raw pixel→speed Float compared unequal on nearly
+every event. Touch digitizers keep reporting ±1–2px jitter moves while
+a resting thumb is perfectly still, so ExoPlayer's audio time-stretch
+pipeline (SonicAudioProcessor) was re-rated at pointer-event rate —
+measured in the AVD: 196–264 player writes during one 6s hold, with a
+sustained high-discontinuity burst in the captured wav. The Float
+equality guard =if (newSpeed != speed)= was real but useless against
+jitter: raw positions never repeat exactly.
+
+Fix (all inside the continuous tap-swipe speed path plus one guard on
+the OSD speed slider):
+
+- the drag quantizes the speed to 1/100 x (the pill label's 2 decimals,
+  via =PlayerConfig.SpeedSwipeQuantumDenom=; integer math so 1x and 2x
+  land exactly), so jitter can no longer produce a "changed" value —
+  the pill always shows exactly the speed that applies.
+- player writes are coalesced to one per
+  =SpeedApplyMinIntervalMs= (50ms) during the drag, and the final
+  value flushes at lift (and when a second finger takes over), so the
+  per-file save always stores what the audio ends playing. A write the
+  interval skips is not lost — later moves re-evaluate.
+- a new gesture never re-applies the speed playback is already running
+  (=lastAppliedSpeed= init from the controller), and the OSD speed
+  slider only writes on a real value change (M3 fires =onValueChange=
+  per frame even when the stepped value is unchanged).
+
+The pill still tracks the finger per move event exactly as before;
+only the audio pipeline writes are quantized/coalesced. Discrete
+SPEED_UP/DOWN mappings, per-file saved speed, and gesture remapping
+are untouched.
+
+e2e: new =speed-hold-crackle.sh= replays the bug on a wav-backend AVD
+(MT.java =holdjitter= command: tap, swipe, then rest with ±1.5px
+jitter for 6s). Post-fix: 0 player writes during the hold, 0s crackle
+burst; pre-fix baseline on the same harness: 196 writes, 3s burst.
+Applies-count telemetry went into the gesture trace
+(=applies=N= in the continuous=1 note) and a debug-only logcat line
+(=SpeedSwipe=) ships for future audio diagnostics.
+
+* Brightness hold arms at 600ms; a moving second press is always a swipe
+
+The double-tap-hold brightness gesture false-triggered on the speed
+tap-swipe: a swipe that starts moving slowly has crossed little
+distance by the old 300ms arm, so brightness armed and owned the
+gesture before the swipe revealed itself. Two fixes:
+
+- =PlayerConfig.DoubleTapHoldArmMs= doubled, 300ms -> 600ms. A real
+  hold is deliberate, so the longer still window costs little, and a
+  real swipe gets twice as long to reveal itself first.
+- Arm cancellation now measures TOTAL travel from the second press's
+  down point against touch slop, checked at the top of the
+  single-finger branch on every event. The old checks were per-frame
+  (a slow swipe moves only a few px per frame, so they never tripped)
+  and missing entirely on the scrub / pan-axis paths. Past slop the
+  press is a swipe, never a hold: =significantMove= latches, the
+  arming job and fingertip glow are cancelled, and the gesture falls
+  through to tap-swipe speed/volume, scrub, or pan exactly as before
+  the brightness gesture existed. No brightness HUD can follow from a
+  cancelled press.
+
+e2e: =dtap-hold-brightness.sh= updated to the 600ms timing (still-hold
+legs now hold 750ms), plus two new legs that bracket and discriminate:
+a 450ms hold then drag does NOT arm (still tap-swipe volume), and a
+new =MT.java creepswipe= shape (creep 40px in ~3px steps, rest still
+across the whole arming window, then drag) is taken as tap-swipe
+SPEED with no brightness pill. Comment-only timing updates in
+=tap-swipe-speed.sh= and =gesture-defaults.sh= (their 250ms dwells are
+still under the arm window, unchanged behavior).
+
+* Double-tap, hold + drag adjusts brightness
+
+A new one-finger brightness gesture: tap once, press a second time and
+HOLD STILL — after 300ms the fingertip glow fills (the same arming glow
+the two-finger hold uses, now at one fingertip) and the armed ring flash
+locks the gesture in. From there vertical dragging sweeps brightness
+continuously (up = brighter, full screen height = the whole 0..1 range,
+clamped to 1%..100%), with the center pill live during the drag and ~2s
+after lift. Once armed the gesture owns the screen: no pan, no scrub, no
+tap-swipe, no zoom change. Lifting with less than a swipe-slop of travel
+fires nothing — in particular not the double-tap play/pause.
+
+The still hold is the discriminator: a plain long press already toggles
+zoom at 400ms, and a second-press DRAG is already the tap-swipe input
+(volume/speed). The long-press arming slot was already refused for
+second-of-double-tap touches, so the hold was free — and since the
+preceding tap rules out a plain long press, 300ms is enough (500ms after
+two taps feels sluggish). Motion past touch slop before the hold
+completes cancels the arming glow and falls back to exactly the old
+behavior (tap-swipe volume/speed, else pan). A quick normal double tap
+is unchanged.
+
+Threshold lives in =PlayerConfig.DoubleTapHoldArmMs= (300ms). Like the
+two-finger swipe, continuous tracking applies only while both new
+entries stay bound to their default brightness actions — remapping
+either in Settings falls back to the discrete fire-on-lift dispatch
+(=BrightnessGestureStep=). Telemetry gets its own =doubleTapHoldSwipe=
+trace type (armed, dir, continuous/discrete, final brightness).
+
+- Settings lists the two new entries ("Double-tap, hold + swipe
+  up/down", default =Brightness up/down=); stored gesture maps from
+  older versions gain them with defaults on load (per-entry defaulting
+  was already how =loadGestureMap= works).
+- e2e: new =dtap-hold-brightness.sh= (arming glow mid-fill, arm+drag
+  down/up, in-flight pill, nodrag fires nothing, armed drag doesn't scrub
+  with the OSD up, early-move fallback still does tap-swipe volume, quick
+  double tap still toggles play/pause, zoomed leg); MT.java gained
+  =dtaphold= and =tapramp=. Slow injected tap-swipes now get eaten by the
+  arming window by design, so tap-swipe-speed's in-flight legs use the
+  ramp (fast start, slow climb) and gesture-defaults' slow-double-tap and
+  lazy-dwell volume legs tightened to 250ms second-press dwell — still
+  past the old 200ms long-press threshold they guard, but under the new
+  300ms arming window. gesture-settings' scroll helpers use long cycled
+  swipes: a short 500px injected drag gets claimed by whatever it starts
+  on (chip line, preamp slider), and the two new chips moved one into
+  the old fixed swipe-start line, wedging the scroll loop.
+
+* Scrub overlay: delta-only pill
+
+The seek-slide overlay used to show two lines: the landing time in large
+text and the signed delta in smaller bracketed text underneath. The
+landing time is gone; the delta is now the sole readout, sized 28sp (the
+old primary's size) and rendered without brackets — `+5s`, `-10s`,
+`+2m14s` (minutes appear once a slide exceeds 60s). It sits on the same
+translucent pill the volume HUD uses (=RoundedCornerShape(50) +
+0x88000000 + padding), so it stays readable over bright video; the old
+text shadow is dropped since the pill does that job.
+
+- e2e: osd-seek.sh asserts the new text shape (`[+-]N...s` present during
+  the slide, gone after lift) and screenshots the overlay mid-slide;
+  osd-fold-layout.sh gained a scrub-overlay leg that screenshots it in
+  both fold states (the overlay only exists while the finger is down, so
+  the screenshot now runs before the multi-second uiautomator dump).
+  Verified visually on the Pixel 9 Pro Fold AVD: pill renders over the
+  bright color bars folded (1080x2424) and unfolded (2076x2152).
+
+* OSD bottom bar: ~30dp gaps above and below the buttons
+
+The seek bar's 32dp touch box left only ~26dp of visual space between the
+playback line and the button glyphs, and the strip kept ~24dp below them.
+Both gaps now target ~30dp: the buttons container pads 4dp (plus the 14dp
+slack under the drawn track and the 12dp icon inset) and the strip's bottom
+padding grows 12dp → 18dp (plus the 12dp icon inset). Buttons stay anchored
+to the screen edge; applies to both folded and unfolded OSD layouts.
+
+* One OSD bar on wide screens instead of two stacked rows
+
+On the unfolded foldable the player OSD stacked the transport buttons (Back
+30s / play / Forward 30s) on their own row above the chrome row, wasting a
+band of video — width is not the constraint there. The two rows now only
+appear on phone-width screens (smallest width < 600dp), where a single line
+really does collide (the pip button used to sit on top of Back 30s). On
+unfolded foldables and tablets the transport group shares the chrome row's
+bottom bar: chrome start-aligned, transport end-aligned after a weighted
+spacer. Folded behavior is untouched.
+
+Threshold lives in =PlayerConfig.OsdSingleRowMinSmallestWidthDp= (600dp,
+same breakpoint as the speed-swipe wide constant) so the layout and the
+gesture widths can be tuned independently.
+
+- e2e: new =osd-fold-layout.sh= on the Pixel 9 Pro Fold AVD — folded, the
+  Back 30s node must sit entirely above the Lock node (two rows); unfolded,
+  they must share one vertical band. Screenshots of both states.
+
+* Empty folders are grayed out in the Folders list
+
+An empty subfolder used to look identical to one holding videos. The Folders
+list now dims empty ones: folder icon at 50% alpha, name at 62%. They stay
+tappable — opening one still shows the normal "No media files in this folder"
+state. Emptiness = no visible children (subfolders or media), so a grayed row
+always opens to the empty state.
+
+Cost: one extra projected child query per subfolder, early-exiting at the
+first visible child — same single-query discipline as the listing itself,
+no DocumentFile probes.
+
+- e2e: new =empty-folder-gray.sh= — seeds an empty and a non-empty subfolder,
+  screenshots the list (portrait + unfolded), and taps the empty folder to
+  prove it opens.
+
+* Seek slide is finer, shows how far you moved, and loses to brightness
+
+A full-width slide used to jump the whole file, and the two-finger
+brightness hold would also seek if the first finger had already started
+a slide. The slide is now 10 seconds per centimeter of finger travel
+(MX Player's default), so the distance means the same thing on a short
+clip and a long movie. While the finger is down a center readout shows
+the landing time and, smaller and in brackets, the signed delta
+(`[+00:31]`). It goes away when the finger lifts. A second finger
+cancels the slide and puts the playhead back, so the brightness swipe
+does not also seek. Controls hidden: horizontal movement still only pans.
+
+- e2e: =osd-seek.sh= expects the centimeter mapping, sees the bracketed
+  delta mid-slide and gone after lift, and a held two-finger swipe
+  leaves the position alone.
+
+* Horizontal slide seeks while the controls are up, and still pans when they're hidden
+
+With the on-screen controls visible, a one-finger slide left or right scrubs
+the video: a full screen width sweeps the whole file (same mapping as dragging
+the seek bar; right = forward), the seek bar and time label track the finger,
+and the frame follows. The slide owns the gesture, so it does not also pan a
+zoomed picture. A vertical slide still pans when zoomed. Controls hidden: a
+horizontal slide pans when zoomed and does nothing at 1x, as before.
+
+A finger that starts on the OSD chrome is left to the chrome (the seek bar
+keeps its own fine scrub). A tap-then-swipe still adjusts speed or volume —
+that gesture stays armed through its own slop, so the new scrub can't steal
+it. Visibility, position, and duration are mirrored into a plain holder the
+gesture coroutine reads; snapshot reads inside =pointerInput= go stale.
+
+- e2e: new =osd-seek.sh= — right/left scrub while the controls are up (and
+  the controls stay up), vertical slide and controls-hidden slide do not
+  seek, and the same split holds after zooming in.
+
+* System manual rotate icon now appears over the player when auto-rotate is off
+
+The auto-rotate respect commit (v-series, 666a65c) locked the player with
+=SCREEN_ORIENTATION_LOCKED= when the system auto-rotate toggle is off. LOCKED
+is a fixed orientation request, and the system suppresses its manual rotate
+suggestion (the corner icon shown after rotating the device) for any app
+requesting a fixed orientation — so the icon that appears over every other
+app never appeared over this one. The player now requests
+=SCREEN_ORIENTATION_UNSPECIFIED= when auto-rotate is off: the user rotation
+lock still holds the current orientation (no auto-rotate), but the system's
+icon appears and tapping it rotates once, exactly like other apps.
+Auto-rotate ON still uses =SCREEN_ORIENTATION_FULL_SENSOR= (unchanged).
+
+- e2e: new =manual-rotate.sh= scenario. Legs: player requests UNSPECIFIED
+  when auto-rotate is off (dumpsys =mCurrentAppOrientation=), display holds
+  across device rotations, the system icon appears over the immersive player
+  and tapping it rotates once, and auto-rotate ON still follows the sensor.
+  The icon leg needs the API-36 AVD (=forge-test-movie_player-36=): the
+  android-35 google_apis image never renders the suggestion for any app
+  (=apps/android/learnings/rotate-suggestion-avd-image.md=). On the default
+  AVD the scenario covers the behavior legs and skips the icon leg.
+
+* Speed swipe sweep is fold-aware: half the width unfolded, full width closed
+
+On an unfolded foldable the inner display is ~2x the cover width, so the
+full-width 1x..2x sweep needed a thumb-numbing drag. The sweep distance
+now adapts: when =smallestScreenWidthDp= >= 600
+(=SpeedSwipeWideMinSmallestWidthDp=; Pixel 9 Pro Fold is ~443dp folded,
+~852dp unfolded) half the window width sweeps the whole range
+(=SpeedSwipeWideSweepFraction= = 0.5); phone/cover widths keep the
+full-width sweep. The sweep is anchored at the touch-down point, so a
+swipe across exactly half the unfolded screen lands on 2x as advertised
+(the pre-slop travel re-enters as an imperceptible ~0.06x step at
+commit). The fraction is read outside the gesture coroutine and keyed
+into =pointerInput=, so it can't go stale across a fold/unfold.
+
+- e2e: new =tap-swipe-speed-fold.sh= on the Pixel 9 Pro Fold AVD —
+  folded half-width → ~1.5x, unfolded half-width → 2x, unfolded
+  quarter-width → ~1.5x; skips on non-foldable AVDs. Phone-width
+  behavior unchanged (=tap-swipe-speed.sh= green).
+- Harness fix: =android-e2e= no longer forces phone-size =hw.lcd.*= onto
+  foldable AVDs — the override shrank the unfolded Pixel 9 Pro Fold to
+  1080px, which also silently broke the unfolded half of podcasts'
+  fold scenario (=apps/android/learnings/fold-avd-harness-lcd-clobber.md=).
+
+* Tap-swipe speed: tap, then swipe left/right adjusts playback speed
+
+Speed used to live only behind the Speed pill in the controls OSD. Now
+horizontal tap-swipes drive it directly on the video: tap, then swipe
+right = faster, left = slower (new =TAP_SWIPE_RIGHT= / =TAP_SWIPE_LEFT=
+gestures bound to new =SPEED_UP= / =SPEED_DOWN= actions). Like volume,
+the default binding tracks CONTINUOUSLY mid-gesture — a full screen width
+of travel sweeps the whole 1x..2x range (=MinPlaybackSpeed= /
+=MaxPlaybackSpeed=, now shared with the OSD slider) — while any other
+mapping keeps the discrete fire-on-lift dispatch (=SpeedGestureStep=
+= 0.25x per fire).
+
+- Feedback mirrors the volume slider: a live speed pill (Speed icon,
+  horizontal fill bar, "Speed 1.5x" label) pinned to the LEFT or RIGHT
+  edge — the side the swiping finger moves AWAY from (right-swipe pins
+  it left), so the finger never covers its own feedback and the pill
+  never overlaps the OSD chrome. Held up for the whole gesture, lingers
+  ~2s after a discrete step.
+- The swipe axis is picked once at commit (dominant horizontal vs
+  vertical travel past =TapSwipeSlopDp=) and never switches; the axis
+  owner wins the gesture, so a sloppy speed swipe can't pan/zoom/fling
+  even a zoomed picture, and a second finger joining aborts the swipe.
+- e2e: new =tap-swipe-speed.sh= (park at 1x, up/down, clamp at 2x,
+  OSD-chip agreement, away-from-finger pill placement, live in-flight
+  climb, plain-drag no-op, vertical-still-volume, tap-prefix doesn't
+  toggle the OSD, single/double-tap regressions);
+  =tap-swipe-volume.sh= step 6 now asserts horizontal tap-swipe fires
+  the speed pill and NOT volume; =gesture-settings.sh= scroll budget
+  raised for the two new action rows (see
+  =$home_repo/apps/android/learnings/e2e-hud-linger-vs-dump-latency.md=).
+
+* Player respects the system auto-rotate toggle
+
+The player forced SCREEN_ORIENTATION_FULL_SENSOR, so video rotated on the
+sensor even with auto-rotate off in quick settings. Now auto-rotate on →
+full sensor (unchanged); auto-rotate off → SCREEN_ORIENTATION_LOCKED
+(stays in current orientation). A ContentObserver on ACCELEROMETER_ROTATION
+re-applies live, so flipping the toggle mid-playback takes effect
+immediately.
+
+* Preamp: per-session DynamicsProcessing (LE negatives were broken)
+
+Per-session LoudnessEnhancer with a negative target gain grossly
+over-attenuates on current stacks: a -5 dB dial produced ~-56 dB of real
+attenuation (effectively mute) on an AVD, matching "barely audible past
+-4" reports. The player preamp now attaches a per-session
+=DynamicsProcessing= (true dB) as the primary path, keeping
+LoudnessEnhancer as the fallback. Verified by capturing the emulator's
+actual audio output: a -5 dial attenuated the real output by 5.02 dB
+(scripts/android-e2e/movie_player/05-volume.sh).
+
+* Preamp: default + per-file dB slider (true dB, fleet-standard scale)
+
+New preamp in the player controls (GraphicEq pill next to Speed): a dB
+slider over -25..+25, stored per file, over a Settings default. Applied
+live via LoudnessEnhancer with true millibels — the same dB value sounds
+the same as in the podcasts and audiobook players
+(=apps/android/learnings/preamp-db-standard.md=). "Default" in the
+expanded row clears the file's override.
+
+* Two-finger brightness swipe is HELD into: fingertip arming glow, pinch suspended once armed
+
+While zoomed in, sloppy two-finger brightness swipes could still land on
+the wrong side of the live classifier (fingers traveling unevenly make
+the differential finger motion outpace the focal travel, committing
+PINCH — the swipe brightness died and the span drift zoomed instead).
+Ask: make the swipe explicit instead of inferred.
+
+- The two-finger swipe is now armed by RESTING both fingers on the
+  video for 500ms (=TwoFingerHoldMs=): a soft glow fills at each
+  fingertip over the hold, flashes at lock-in, and from then on
+  vertical focal motion drives brightness continuously while pinch
+  interpretation is suspended — finger spread, however large, can
+  never zoom or hijack the drag, at 1x or zoomed in. Same paradigm at
+  any zoom; non-default swipe mappings keep fire-on-lift dispatch (a
+  hold that never drags fires nothing).
+- Motion before the hold completes classifies as pinch/pan only, so an
+  instant (no-hold) vertical swipe is a deliberate no-op at 1x and a
+  two-finger pan while zoomed. A quick two-finger tap is unchanged.
+- Settings labels: "Two-finger hold + swipe up/down".
+- e2e: =hswipe2= MT injection (hold-then-drag) for every brightness
+  swipe; new asserts — the arming glow on screen mid-hold (vision),
+  instant swipe firing nothing, and a hold-then-spread-farther-than-
+  traveled drag still brightening (a guaranteed pinch under motion
+  classification). All 7 scenarios green.
+
+* Two-finger swipes + double-tap/tap-swipe work while zoomed in; zoom needs a real pinch
+
+Gesture telemetry showed two ways a zoomed-in video escaped zoom under
+gestures meant for something else. First, the live two-finger classifier
+ran different rules at zoom > 1x — any two-finger motion committed PINCH —
+so a vertical brightness swipe just panned the zoomed video, and the
+200-700px span drift of real swipes then melted the zoom back to 1x
+(type=pinch traces like 1.13->1). Brightness was a 1x-only gesture by
+design; that design is gone. Second, the 200ms long-press
+(TOGGLE_ZOOM) fired from the lazy first press of a slow double tap or
+the tap half of a tap-swipe — type=tapSwipe docs carrying an
+action=TOGGLE_ZOOM note are the smoking gun (the long-press event fired
+mid-gesture into the same trace).
+
+- The SWIPE/PINCH slops now apply at ANY zoom: a parallel vertical
+  two-finger gesture (focal travel outpaces differential finger motion,
+  dominant vertical, 20dp) commits SWIPE — brightness — even while
+  zoomed; PINCH needs a real 30dp span change (a pinch, at any zoom) or
+  non-swipe-shaped motion while zoomed (the two-finger pan path).
+  Vertical two-finger pan while zoomed is the deliberate trade: one
+  finger pans vertically.
+- Long-press zoom toggle is harder to hit by accident: the threshold is
+  400ms (Android's standard long-press timeout, was 200), and a press
+  that could still be the second half of a double tap or the swipe half
+  of a tap-swipe never arms the long-press at all.
+- e2e: gesture-defaults covers zoomed two-finger swipes (vertical
+  brightens, horizontal pan doesn't), the slow double tap (dtap) and
+  lazy-dwell tap-swipe (tapswipe2) hijack regressions while zoomed, and
+  the deliberate 500ms hold still toggling zoom off. MT.java gained
+  both injections.
+
+* Brightness override only applies while foreground, only if modified
+
+The player's two-finger/gesture brightness override used to persist on
+the window after swiping home: floating in PiP (or hidden, playing only
+audio), the phone's system brightness slider had no effect on the app.
+
+The window override now applies only while the user has actually
+modified brightness this session AND the player is the visible
+foreground UI. Entering PiP (button or swipe-home auto-enter) or being
+hidden to the background clears the override — the system slider owns
+the screen there — and returning to the foreground re-applies the
+modified value. An untouched player never overrides at all.
+
+e2e: new =brightness-override= scenario asserting the PowerManager
+window-brightness override (=mScreenBrightnessOverrideFromWindowManager=
+from =dumpsys power=, NaN = none): NaN fresh, set after a two-finger
+swipe, cleared in both PiP paths and while hidden, re-applied on every
+return.
+
+* Filmstrip clip editor: cut 10-15s spans out of a video without transcoding
+
+New scissors button in the player OSD opens a full trim overlay (the
+"filmstrip trim editor" from =docs/clip-ux-options/=):
+
+- Thumbnail filmstrip with two drag handles (A = start, B = end); the
+  video under a handle previews live while dragging. Pinch zooms the
+  timeline window from the full file down to 2s across the screen for
+  frame-level edges; drag pans; tap seeks.
+- Transport in the overlay: play/pause, ±30s and ±1s shuttle, and a
+  "From A" button. Playback started inside the span auto-pauses at B, so
+  "play up to the right anchor" verifies the end exactly. Starting
+  outside the span (or at its end) jumps back to A first.
+- Save = stream copy (MediaExtractor → MediaMuxer, no re-encode): an
+  h264/hevc+aac lecture becomes a new .mp4 in well under a second;
+  vp8/vp9/av1/opus sources become .webm. Stream copies start at the key
+  frame at-or-before A (a copy can't start mid-GOP); the end is exact.
+- Clip name defaults to =<original>_<start>_<end>= and is editable
+  before saving; files land in a =Clips= subfolder next to the video, or
+  in a user-chosen folder via the new Settings → Clips section
+  (SAF tree picker, persisted grant).
+
+Trim state lives in =TrimOverlay.kt=; export in =data/ClipExporter.kt=.
+While the overlay is open the player's video gestures and OSD stand down
+(same gating pattern as the PiP path). e2e: new =trim= scenario —
+open/close, ±30s seek, From-A + auto-pause-at-B (media session
+assertions), handle drag, pinch zoom, and an exported-clip ffprobe
+check.
+
+* Volume slider overlay appears opposite the swiping finger
+
+The tap-swipe volume slider was pinned to the right edge, so a
+right-thumb swipe covered its own feedback with the swiping hand
+(the "I can't see it" report). The slider now hugs whichever edge is
+OPPOSITE the finger that summoned it: the side is recorded from the
+gesture's own down position (=first.position.x= vs screen midline)
+when a continuous swipe commits, and from the dispatch position for
+remapped discrete =VOLUME_UP/DOWN= tap-swipes. e2e gained 3b: a
+right-half swipe must land the slider's label left of mid-screen and
+vice versa.
+
+* Long-press menu is anchored to the pressed row, horizontally centered
+
+The context menu was a modal bottom sheet, so it always rose from the
+screen bottom — a long-press on a row near the top meant reaching all
+the way down for the options. Each Recent/New row now opens a
+=DropdownMenu= anchored at itself: the options drop down right beside
+the finger. The menu has a fixed 220dp width and its popup offset is
+=(screenWidth − menuWidth)/2=, so it centers horizontally over the list
+instead of hanging off the row's left edge (=DropdownMenu= can only
+offset from the anchor's left edge, and its natural width isn't known
+until layout). Same items as before (Remove from Recents / Delete file
+on Recent, Delete file on New); delete still confirms first. The
+e2e asserts the menu window's center lands mid-screen.
+
+* Recents long-press opens a context sheet; New tab gets long-press delete
+
+Long-pressing a Recent entry used to jump straight to the "remove from
+recent?" dialog. It now opens a modal bottom sheet with the file name
+and multiple options:
+
+- /Remove from Recents/ — same as before, keeps the file.
+- /Delete file/ — permanently deletes the underlying file via the same
+  SAF =DocumentsContract= delete the Files tab uses, then clears the
+  recents entry and the saved position. Works from the sheet because the
+  recents/new uris are document uris covered by the tree grant.
+
+New tab rows also get long-press delete with the same confirm dialog.
+The delete runs in the page's coroutine scope, not the dialog's — the
+dialog's scope is cancelled when it unmounts, which silently skipped the
+recents cleanup after a successful delete (caught by the new =recents-menu=
+e2e scenario).
+
+* Tap-swipe volume now drives the system media volume (STREAM_MUSIC), not a player multiplier
+
+The first cut of the tap-swipe gesture set =player.volume= — a
+per-player preamp layered under the system level, so swiping down only
+attenuated and the hardware volume keys still owned the real level.
+
+- The gesture now writes the system media stream via AudioManager:
+  continuous tracking maps the drag to =setStreamVolume(STREAM_MUSIC)=,
+  discrete =VOLUME_UP= / =VOLUME_DOWN= steps use =adjustStreamVolume=.
+  One shared level — exactly what the hardware volume keys change,
+  visible to every app.
+- The slider HUD reads the stream back after every change, so it shows
+  the device's real integer steps and follows externally-driven changes
+  (keys, other apps) instead of a private 0-1 float.
+- Drops the SettingsStore volume persistence (the OS holds the level;
+  nothing app-side to remember) and the =VolumeGestureStep= tunable.
+- e2e: assertions now check the actual stream index parsed from
+  =dumpsys audio= — parked at 0, raised, lowered, untouched by a plain
+drag, and equal across an app restart.
+
+* Tap-swipe volume gesture: tap, then swipe up/down adjusts the in-app volume with a right-edge slider
+
+A single tap followed by a one-finger swipe up or down anywhere on the
+video now adjusts the player's volume — same interaction shape as MX
+Player's double-tap-and-drag.
+
+- New gestures =TAP_SWIPE_UP= / =TAP_SWIPE_DOWN= bound by default to new
+  actions =VOLUME_UP= / =VOLUME_DOWN=; both are remappable in Settings
+  like every other gesture (non-default mappings fire discretely on
+  lift; the defaults track continuously).
+- Recognition rides the double-tap machinery: a second press within
+  =TapSwipeWindowMs= (400ms) and double-tap slop of a recent video tap
+  that turns dominantly vertical past =TapSwipeSlopDp= (24dp) commits to
+  volume tracking. The swipe owns the gesture — pan/zoom/fling never
+  apply, so even a zoomed picture can't be dragged by it. A second
+  finger joining aborts it. Plain vertical drags (no tap) and tap +
+  horizontal swipes don't arm.
+- Feedback: a vertical level slider on the right edge (volume-side
+  convention; the brightness pill stays center) tracks the drag live —
+  one screen height of travel sweeps the full 0-100% — and lingers ~2s
+  after lift / discrete steps, same as the brightness pill.
+- Volume is a player multiplier persisted in SettingsStore, so the
+  level survives app restarts and remaps live.
+- Telemetry: =type=tapSwipe= gesture docs with direction and final
+  volume.
+- e2e: new =tap-swipe-volume= scenario (raise/lower, live in-flight
+  slider, plain-drag + horizontal negatives, single/double-tap
+  regressions, persistence across restart); MT.java gains =tapswipe=
+  (tap + timed press-drag in one process so the inter-press gap lands
+  inside the 400ms window).
+
+* Two-finger swipe gestures classify live; brightness swipe now actually triggers (and tracks continuously)
+
+On-device telemetry showed deliberate two-finger brightness swipes almost
+never fired: the old classifier ran once, on lift, and required net focal
+travel to beat the finger-span drift — real swipes drift the span by
+200-700px (vertically-stacked fingers make the drift collinear with the
+swipe), so swipes kept resolving as pinches, sometimes leaving a stray
+zoom behind.
+
+- The two-finger gesture now commits to a mode mid-motion. SWIPE: both
+  fingers moved the same way (focal travel outpaces the differential
+  finger motion), dominant vertical, at 1x. PINCH: anything else — span
+  change beyond slop, or any two-finger motion while zoomed (which pans,
+  as before).
+- Committed swipes drive brightness continuously (one screen height of
+  focal travel = the full 0-1 range) with the level pill on screen for
+  the whole gesture; zoom/pan are never touched by a swipe. Undecided
+  motion applies no transform, so an aborted swipe can't leave a stray
+  zoom.
+- Brightness swipes are 1x-only: while zoomed, two-finger motion always
+  pans/zooms (the existing behavior the pinch-pan relies on).
+- Non-default swipe mappings keep the discrete fire-on-lift dispatch
+  through the gesture map.
+- New tunables =TwoFingerSwipeSlopDp= (20) / =TwoFingerPinchSlopDp= (30)
+  replace =TwoFingerSwipeMinDp=.
+- e2e: MT injector gains =swipe2x= (independent per-finger deltas for
+  sloppy human swipes); =gesture-defaults= now covers converging swipes,
+  stacked-finger swipes, the in-flight pill (two mid-gesture dumps), and
+  pinch/pan-while-zoomed not firing brightness.
+
+* Picture-in-picture (system PiP): player toolbar button, auto-enter on home, playback keeps running while floating
+
+The player now pops the video out into the system picture-in-picture
+window (built-in Android PiP, same surface as YouTube / Google Maps).
+
+- New PiP button at the end of the bottom toolbar's chrome row
+  (history / lock / brightness / speed / pip); the window is declared
+  =supportsPictureInPicture= with the aspect ratio taken from the
+  video's size. Entering is explicit user intent, so it works paused
+  too.
+- While floating, all chrome stands down (OSD, brightness HUD,
+  gestures) — the window is bare video; returning from PiP re-shows
+  the controls. Taps on the floating window belong to the system
+  (expand / dismiss), as in every other PiP app.
+- YouTube-style auto-enter: leaving the app while playing pops the
+  video out — =setAutoEnterEnabled= kept in sync with play state on
+  S+, =onUserLeaveHint= fallback for API 26-30. HOME while paused
+  does not enter PiP.
+- Playback is served by the existing MediaSessionService, so it keeps
+  running and advancing while floating and across expand. Dismissing
+  the PiP window stops playback; the video ending while floating
+  leaves PiP (no frozen last-frame window).
+- Layout fix that fell out of this: the transport row (Back 30s /
+  play / Forward 30s) and the chrome row used to overlap in one
+  line — in portrait the new button landed exactly on top of Back
+  30s. They now stack (transport above chrome).
+- e2e: new =pip= scenario (button, auto-enter, playback continuity,
+  expand, no-pip-while-paused), deterministic via =mWindowingMode=pinned=
+  and the active media-session record. All three movie_player scenarios
+  green with the layout pass.
+
+* Configurable player gestures; new defaults (tap=controls, hold=zoom, double-tap/two-finger-tap=play/pause), two-finger swipe brightness
+
+Player inputs are now user-configurable instead of hard-coded. New default
+map: single tap toggles the on-screen controls (was long press), long press
+toggles zoom in/out centered on the hold (was single tap), double tap
+toggles play/pause (new input), two-finger tap still toggles play/pause,
+and two new inputs — two-finger swipe up/down — raise/lower screen
+brightness in 12.5% steps with a transient center-screen level pill
+(the OSD brightness slider row only exists while controls are visible).
+
+- New =Gestures.kt= (=PlayerGesture= / =PlayerAction= enums + defaults)
+  and =SettingsStore= persistence (=gesture_<NAME>= prefs keys); the map
+  is live snapshot state, so remapping applies without a restart.
+- Settings gains a "Player gestures" section: per-action FilterChip rows
+  map gestures to functions (each gesture drives one action; enabling a
+  chip takes it over from its previous action), plus reset-to-defaults.
+  Extra mappable functions beyond the defaults: seek back/forward 30s.
+- =PlayerScreen= dispatches every tap-like input through the map: single
+  tap waits out the double-tap window when double tap is mapped
+  (standard single-tap-confirmed delay); long press fires at the usual
+  200ms; a two-finger vertical swipe (focal-Y travel dominant over X
+  travel and pinch-span change, ≥48dp) undoes the incidental live
+  pinch/pan before firing, so a brightness swipe never disturbs zoom.
+  Down-pointers are tracked by PointerId across input devices (a
+  MotionEvent only lists the pointers of the device that produced it).
+- Fixed a latent bug: OSD hit-rect checks now only apply while the
+  controls are visible — stale rects after hiding could swallow
+  long-presses/taps in those screen regions.
+- Pinch zoom, pan, fling, seek bar, transport buttons, lock/unlock, and
+  speed/brightness sliders are unchanged. Every tap-like gesture now
+  emits a =gesture= telemetry doc (=type= singleTap/doubleTap/longPress/
+  twoFingerTap/twoFingerSwipe with =action=) for remote verification.
+- E2E: new =scripts/android-e2e/movie_player/= scenarios
+  (gesture-defaults, gesture-settings) run the whole map on the thinkpad
+  emulator — defaults, remap live, restart persistence, reset — via a
+  multi-pointer injector (=MT.java=, app_process + InputManagerGlobal;
+  the emulator's own touch devices cannot deliver two-finger input).
+  =lib.sh= dumps to =/data/local/tmp= now (/sdcard dumps truncated large
+  listings). See
+  =$home_repo/apps/android/learnings/movie-player-e2e-multitouch-and-dumps.md=.
+
+* Default folder is now sync/vids (was Movies/vidsync)
+
+The video library moved on-device to /storage/emulated/0/sync/vids
+instead of Movies/vidsync. DefaultFolder.kt
+now matches tree id =primary:sync/vids= (browsed as-is when granted
+ directly) with a =primary:sync= fallback descending into =vids=; old
+grants (=primary:Movies/vidsync=, =primary:sync/movies=) are ignored, so
+re-grant sync/vids once after updating. Telemetry keys renamed
+=moviesRoot= → =syncShareRoot=. (The server-side layout this change
+mirrored is private; the default itself was removed entirely in the
+no-default-folder entry above.)
+
+* Emacs→phone progress sync broken: mixed updatedAt formats + paused pushes clobbered newer server state
+
+Watched on the phone, continued in Emacs (mpv couch-sync.lua), returned to
+the phone: Emacs progress never arrived, and the phone then overwrote the
+CouchDB doc with its stale position. Telemetry + the doc's revision chain
+(=?revs=true=) showed two stacked causes:
+
+1. =updatedAt= string comparison across two ISO-8601 spellings. Android
+   writes =Instant.now().toString()= (…=T01:48:38.475786Z=), mpv/vplay write
+   =os.date("!%Y-%m-%dT%H:%M:%S+00:00")= (…=T01:48:33+00:00=). ='+'= sorts
+   before ='.'=, so a newer mpv write compares older than an Android one in
+   the same second window — reconcile's =server.updatedAt > lastAt= said
+   "not newer" and never seeked. Same raw-string compare in
+   =PositionStore.setLastSync= and =PlaybackApi.findByRelpath=.
+2. =saveCurrent='s 30s periodic push had no isPlaying gate, so a paused
+   app republished its frozen position forever, each with a fresh
+   =updatedAt= — in the incident it physically overwrote mpv's newer
+   1728799ms with the phone's stale 853573ms five seconds after mpv wrote
+   it.
+
+Fixes, mirroring the audiobook player stack (which already solved both):
+
+- new =sync/Timestamps.kt= (parse =Z= and =+00:00= via OffsetDateTime,
+  compare Instants) used by reconcile, =setLastSync=, and the newest-doc
+  pick in =findByRelpath=
+- periodic pushes only while playing (=PositionUpdater= semantics);
+  pause/stop/seek transitions still push once via =pushNow=
+- new =reconcileBeforeResume()=: re-pull on play/resume gated by a 5s
+  window (audiobook =RECONCILE_MIN_INTERVAL=), so remote progress reaches
+  a file that sat loaded-but-paused — previously the only pull was at file
+  open
+
+Divergence kept: the movie player seeks directly on a newer remote position
+(the audiobook prompts via RemotePositionDialog); newest-position-wins is
+the right model for movies.
+
+Full write-up:
+=$home_repo/$home_repo/apps/android/learnings/progress-sync-one-direction.md=.
+
+* Duplicate couch docs from un-gated transition pushes
+
+Other devices showed a stale position for videos the app had advanced.
+v73
+(commit 8065d370d) dropped the =if (shouldPush)= gate in
+=saveCurrent()= when the lastSync capture was added, so every 5s tick
+pushed instead of the intended 30s debounce + suppress-while-reconciling.
+During =play(newFile)= Media3 reports the new =currentMediaItem= while
+=currentPosition= still returns the previous video's position (item and
+position arrive in separate PlayerInfo dispatches), so listener
+callbacks in that window pushed cross-wired =(newUri, oldPosition)=
+tuples — e.g. the 20260528 Christian Nationalist file got Boulter's
+final 6473731ms under a 4319887ms runtime. With no couch doc yet for
+the new file, each racing push ran =_find= -> miss -> POST, minting
+duplicate =media-playback_history= docs per relpath. The app then kept
+updating one doc while server-side readers watched a stale stray
+holding the garbage position, and the real doc stayed invisible.
+
+Fixes:
+
+- restore the =if (shouldPush)= gate around =sync.push= in =saveCurrent=
+- new couch docs get a deterministic =_id= (=rp-= + md5(relpath)) so
+  racing writers can't create duplicates; the loser 409s and heals via
+  the pending queue
+- =findByRelpath= picks the newest =updatedAt= when stray duplicates
+  exist (server-side readers got the same newest-wins rule)
+
+Stray dup docs were deleted from CouchDB. First release containing
+this: v74.

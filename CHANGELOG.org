@@ -1,4 +1,4 @@
-* Finished videos keep out of Recents
+* Finished videos keep out of Recents (v166)
 
 Recents is the resume list: what you pick up where you left off. A
 finished video has nothing to resume, yet it sat at the top of the

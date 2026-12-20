@@ -233,7 +233,7 @@ class DownloadQueue(
         }
         setStatus(record.relpath, DownloadStatus.DOWNLOADING, error = null)
         try {
-            withContext(Dispatchers.IO) { transfer(root, record) }
+            withContext(Dispatchers.IO) { transferWithRetry(root, record) }
             when {
                 cancelRequested == record.relpath -> {
                     cancelRequested = null
@@ -272,15 +272,58 @@ class DownloadQueue(
     }
 
     /**
+     * Run [transfer], retrying transient failures (a reset stream,
+     * a dropped connection, an early end of body, a server error)
+     * with backoff. Each attempt resumes from the partial file's
+     * real length, so a reset at 30 percent continues at 30
+     * percent. Gives up only after repeated failures that move no
+     * bytes, on a failure retrying cannot fix, or when paused or
+     * cancelled.
+     */
+    private fun transferWithRetry(root: String, record: DownloadRecord) {
+        var failuresWithoutProgress = 0
+        var lastDone = record.bytesDone
+        while (true) {
+            try {
+                transfer(root, record)
+                return
+            } catch (e: Exception) {
+                if (pauseRequested == record.relpath ||
+                    cancelRequested == record.relpath
+                ) throw e
+                val done = recordFor(record.relpath)?.bytesDone ?: 0L
+                val madeProgress = done > lastDone
+                lastDone = done
+                val count = DownloadRetry.nextFailureCount(
+                    failuresWithoutProgress, madeProgress, e
+                ) ?: throw e
+                failuresWithoutProgress = count
+                // Back off, but stay responsive to pause and cancel.
+                var waited = 0L
+                val backoff = DownloadRetry.backoffMs(count)
+                while (waited < backoff) {
+                    if (pauseRequested == record.relpath ||
+                        cancelRequested == record.relpath
+                    ) return
+                    Thread.sleep(250)
+                    waited += 250
+                }
+            }
+        }
+    }
+
+    /**
      * Stream the file into its .part sibling, resuming from the
      * partial's real length. Returns when complete (renamed into
      * place), paused, or cancelled; throws on failure with the
-     * partial kept for a later resume.
+     * partial kept for a later resume. Progress is reported as
+     * bytes land, including on the failure path, so the retry
+     * loop can tell a progressing attempt from a stuck one.
      */
     private fun transfer(root: String, record: DownloadRecord) {
         val folderRelpath = record.relpath.substringBeforeLast('/', "")
         val folder = SafFiles.folderFor(appContext, root, folderRelpath, create = true)
-            ?: throw IOException(
+            ?: throw NonRetryableDownloadException(
                 "Could not create the download folder. " +
                     "The granted folder may be read-only."
             )
@@ -299,8 +342,11 @@ class DownloadQueue(
         }
         val free = SafFiles.freeBytes(appContext, root)
         if (free >= 0 && record.size - offset > free) {
-            throw IOException(notEnoughSpaceMessage(record.size - offset, free))
+            throw NonRetryableDownloadException(
+                notEnoughSpaceMessage(record.size - offset, free)
+            )
         }
+        reportProgress(record.relpath, offset)
         api.openDownload(record.relpath, offset).use { stream ->
             if (stream.restarted) {
                 part?.delete()
@@ -309,7 +355,7 @@ class DownloadQueue(
             }
             val target = part ?: folder.createFile(
                 "application/octet-stream", partName
-            ) ?: throw IOException(
+            ) ?: throw NonRetryableDownloadException(
                 "Could not create the download file. " +
                     "The granted folder may be read-only."
             )
@@ -317,9 +363,12 @@ class DownloadQueue(
             val resolver = appContext.contentResolver
             val out = resolver.openOutputStream(
                 target.uri, if (offset > 0) "wa" else "w"
-            ) ?: throw IOException("Could not open the download file for writing.")
+            ) ?: throw NonRetryableDownloadException(
+                "Could not open the download file for writing."
+            )
             var done = offset
             var lastReport = 0L
+            try {
             out.use { output ->
                 val buffer = ByteArray(256 * 1024)
                 while (true) {
@@ -342,6 +391,10 @@ class DownloadQueue(
                 }
                 output.flush()
             }
+            } catch (e: Exception) {
+                reportProgress(record.relpath, done)
+                throw e
+            }
             reportProgress(record.relpath, done)
             if (record.size > 0 && done < record.size) {
                 throw IOException(
@@ -362,7 +415,9 @@ class DownloadQueue(
             )
         }.getOrNull()
         if (renamed == null && !part.renameTo(record.name)) {
-            throw IOException("Download finished but could not be moved into place.")
+            throw NonRetryableDownloadException(
+                "Download finished but could not be moved into place."
+            )
         }
     }
 

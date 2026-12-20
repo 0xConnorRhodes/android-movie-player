@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # movie_player fullscreen-fold — the fold-aware full-screen rule plus the
-# sticky manual toolbar toggle, end to end on the Pixel 9 Pro Fold profile.
+# sticky manual toolbar toggle, end to end on the foldable profile.
 #
 # Automatic rule: full screen everywhere EXCEPT the folded cover display
 # held in portrait, where the status + navigation bars stay visible (the

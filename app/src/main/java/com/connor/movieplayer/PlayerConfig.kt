@@ -138,7 +138,7 @@ object PlayerConfig {
 
     /** Smallest-screen-width (dp) at or above which a device counts as
      * "wide" for the tap-swipe speed gesture (unfolded foldables,
-     * tablets). Pixel 9 Pro Fold: ~443dp on the cover display (full-width
+     * tablets). Foldables: ~443dp on the cover display (full-width
      * sweep), ~790dp unfolded (half-width sweep) — 600dp sits between
      * them and matches the standard window-size breakpoint. */
     const val SpeedSwipeWideMinSmallestWidthDp = 600
@@ -157,7 +157,7 @@ object PlayerConfig {
      * single line — every chrome control, both text pills at their widest
      * label, and the fixed transport — needs ~690dp at font scale 1.3
      * (exactly the width where the v132 padding trims made it fit on the
-     * Pixel 9 Pro Fold inner display). Below that the row overflows, the
+     * foldable inner display). Below that the row overflows, the
      * scroller arms, the trailing controls sit off-screen behind the fixed
      * transport, and the preamp pill clips mid-label at the viewport edge:
      * a 600dp-class tablet could not show the Ask agent button at all.
@@ -185,7 +185,7 @@ object PlayerConfig {
     /** Largest smallest-screen-width (dp) that still counts as the FOLDED
      * cover display for the full-screen rule: at or below this width, a
      * foldable held in portrait shows the system bars (the one-swipe path
-     * home) instead of immersive video. Pixel 9 Pro Fold: ~443dp on the
+     * home) instead of immersive video. Foldables: ~443dp on the
      * cover display, ~852dp unfolded — the same breakpoint as
      * [OsdSingleRowMinSmallestWidthDp] (600dp sits between them and matches
      * the standard window-size breakpoint). Only consulted when the device

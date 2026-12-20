@@ -3,7 +3,7 @@
 # a swipe across HALF the window width crosses the whole 1x..2x range on an
 # UNFOLDED foldable (the inner display is ~2x the cover width, so a
 # full-width sweep there would need a thumb-numbing drag), while phone/cover
-# widths keep the FULL-width sweep. Verified on the Pixel 9 Pro Fold AVD:
+# widths keep the FULL-width sweep. Verified on the foldable AVD:
 # folded cover 1080x2424 (~443dp) vs unfolded inner 2076x2424 (~790dp).
 #
 # Needs the real-device-profile fold AVD (two displays, posture support):

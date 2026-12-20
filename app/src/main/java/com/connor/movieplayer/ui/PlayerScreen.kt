@@ -391,7 +391,7 @@ fun PlayerScreen(
         configuration.smallestScreenWidthDp >=
             PlayerConfig.OsdSingleRowMinSmallestWidthDp
 
-    // Fold-aware full screen (Pixel 9 Pro Fold). The automatic rule exits
+    // Fold-aware full screen (folding tablets). The automatic rule exits
     // full screen ONLY for the folded cover display held in portrait —
     // there the status + navigation bars are the one-swipe path home — and
     // keeps it for folded landscape and every unfolded orientation. The
@@ -3415,7 +3415,7 @@ internal fun rememberWidestLabelWidth(labels: List<String>): Dp {
  * claimed by the scroller, cancelling the click of the control under the
  * finger. With content that fits, the row cannot even move to show why.
  * That exact silent theft is the v132 dead-buttons bug (preamp pill, clip
- * and PiP ignored on the real Pixel 9 Pro Fold while every synthetic
+ * and PiP ignored on the real device while every synthetic
  * `input tap` — which never drifts — worked in the e2e). Controls are
  * 48dp icon buttons and ~40-55dp pills, so below the tolerance the
  * overflow only eats the trailing control's invisible touch padding; at

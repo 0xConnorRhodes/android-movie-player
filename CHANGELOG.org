@@ -97,7 +97,7 @@ from the import section).
 
 * Runs on Android 7.0 (API 24): minSdk lowered from 26 (v159)
 
-The app installs and runs on Android 7.0 devices; the MediaPad M3
+The app installs and runs on Android 7.0 devices; the test tablet
 runs stock 7.0. The floor moves from API 26 to API 24, targetSdk
 unchanged, and nothing changes on newer devices. java.time stays
 everywhere it is used (sync timestamps, telemetry, playback
@@ -383,7 +383,7 @@ with video context and a frame image, delivered to the main chat.
 
 * Portrait video no longer stretched before the decoder reports its size (v148)
 
-Bug (Connor, 2026-12-16): on the Alldocube iPlay 20, a 16:9 video
+Bug (Connor, 2026-12-16): on a budget tablet, a 16:9 video
 opened in portrait filled the whole screen, stretched vertically,
 with no letterboxing. The same video letterboxed correctly on the
 phone.
@@ -588,7 +588,7 @@ loopback, which looked like a feature bug and wasn't.
 * Bottom toolbar: preamp, clip and PiP dead again on the Fold (v138)
 
 Recurrence of the v125/v126 bug, caught on video (Connor, 2026-12-09
-~07:40 CST): unfolded Pixel 9 Pro Fold, Movie Player v132, taps with
+~07:40 CST): foldable, unfolded, Movie Player v132, taps with
 visible tap indicators on the preamp (8dB) pill, the scissors and the
 PiP button do nothing; the speed pill in the same row works; exactly
 one toolbar_click (control=preamp) in the telemetry window.
@@ -851,7 +851,7 @@ pill reads back the new file's -3 dB after the advance.
 
 * Bottom toolbar: preamp, clip and PiP hardened; toolbar e2e folds for real (v126)
 
-v126. On the Pixel 9 Pro Fold the preamp pill, make-a-clip button
+v126. On the foldable the preamp pill, make-a-clip button
 and PiP button in the playback toolbar did nothing when tapped;
 the brightness and speed pills left of them worked. The three
 dead controls are the trailing items of the chrome row, and in
@@ -1216,7 +1216,7 @@ that leave the display get cancelled.
 * Fold-aware full screen: system bars on the folded cover in portrait, sticky toolbar toggle
 
 v115. The player hid the status and navigation bars unconditionally. On the
-Pixel 9 Pro Fold that made the folded cover a dead end: video ran edge to
+foldable that made the folded cover a dead end: video ran edge to
 edge with no gesture bar, so getting home meant hunting for the transient
 bars instead of one swipe up. Now the ONLY automatic exit from full screen
 is the folded cover display held in portrait — there the status bar and the
@@ -1227,7 +1227,7 @@ in place, so folding or rotating mid-video re-applies the right bar state
 without dropping playback.
 
 Fold detection is smallestScreenWidthDp < 600 (cover ~443dp vs inner ~852dp
-on the Pixel 9 Pro Fold — the same breakpoint the OSD wide-layout and
+on the foldable — the same breakpoint the OSD wide-layout and
 speed-swipe checks already use), gated on the device reporting a folding
 feature (android.hardware.sensor.hinge / foldable / sensor.hinge_angle) so
 ordinary phones keep immersive video in portrait.
@@ -1515,7 +1515,7 @@ text shadow is dropped since the pill does that job.
   osd-fold-layout.sh gained a scrub-overlay leg that screenshots it in
   both fold states (the overlay only exists while the finger is down, so
   the screenshot now runs before the multi-second uiautomator dump).
-  Verified visually on the Pixel 9 Pro Fold AVD: pill renders over the
+  Verified visually on the foldable AVD: pill renders over the
   bright color bars folded (1080x2424) and unfolded (2076x2152).
 
 * OSD bottom bar: ~30dp gaps above and below the buttons
@@ -1542,7 +1542,7 @@ Threshold lives in =PlayerConfig.OsdSingleRowMinSmallestWidthDp= (600dp,
 same breakpoint as the speed-swipe wide constant) so the layout and the
 gesture widths can be tuned independently.
 
-- e2e: new =osd-fold-layout.sh= on the Pixel 9 Pro Fold AVD — folded, the
+- e2e: new =osd-fold-layout.sh= on the foldable AVD — folded, the
   Back 30s node must sit entirely above the Lock node (two rows); unfolded,
   they must share one vertical band. Screenshots of both states.
 
@@ -1624,7 +1624,7 @@ Auto-rotate ON still uses =SCREEN_ORIENTATION_FULL_SENSOR= (unchanged).
 On an unfolded foldable the inner display is ~2x the cover width, so the
 full-width 1x..2x sweep needed a thumb-numbing drag. The sweep distance
 now adapts: when =smallestScreenWidthDp= >= 600
-(=SpeedSwipeWideMinSmallestWidthDp=; Pixel 9 Pro Fold is ~443dp folded,
+(=SpeedSwipeWideMinSmallestWidthDp=; the foldable is ~443dp folded,
 ~852dp unfolded) half the window width sweeps the whole range
 (=SpeedSwipeWideSweepFraction= = 0.5); phone/cover widths keep the
 full-width sweep. The sweep is anchored at the touch-down point, so a
@@ -1633,12 +1633,12 @@ swipe across exactly half the unfolded screen lands on 2x as advertised
 commit). The fraction is read outside the gesture coroutine and keyed
 into =pointerInput=, so it can't go stale across a fold/unfold.
 
-- e2e: new =tap-swipe-speed-fold.sh= on the Pixel 9 Pro Fold AVD —
+- e2e: new =tap-swipe-speed-fold.sh= on the foldable AVD —
   folded half-width → ~1.5x, unfolded half-width → 2x, unfolded
   quarter-width → ~1.5x; skips on non-foldable AVDs. Phone-width
   behavior unchanged (=tap-swipe-speed.sh= green).
 - Harness fix: =android-e2e= no longer forces phone-size =hw.lcd.*= onto
-  foldable AVDs — the override shrank the unfolded Pixel 9 Pro Fold to
+  foldable AVDs — the override shrank the unfolded foldable to
   1080px, which also silently broke the unfolded half of podcasts'
   fold scenario (=apps/android/learnings/fold-avd-harness-lcd-clobber.md=).
 

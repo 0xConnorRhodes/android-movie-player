@@ -21,7 +21,7 @@
 # the same single-row layout a third time).
 #
 # v133: the whole scenario now runs at 480dpi — Connor's real
-# unfolded Pixel 9 Pro Fold geometry (2076x2152@480 = 692dp
+# unfolded foldable geometry (2076x2152@480 = 692dp
 # smallest width, still single-row) — because the v132 recurrence
 # happened at exactly that width, not at the pool's 851dp. And
 # every posture taps preamp / clip / PiP twice: once cleanly

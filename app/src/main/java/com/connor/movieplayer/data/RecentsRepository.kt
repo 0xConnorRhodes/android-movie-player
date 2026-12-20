@@ -45,15 +45,14 @@ class RecentsRepository(
         val serverRows = sync.recent()
         for (e in presentLocal()) {
             // A finished video keeps out of Recents: this device's marker,
-            // the server row's flag (a finish on any client), or the watched
-            // store for a known relpath. presentLocal keeps the relpath only
-            // for files not on the device, so the wider rule re-derives it.
+            // or the watched store for a known relpath. A finish on another
+            // client is handled in the server loop below, which keeps a
+            // rewatch already in progress. presentLocal keeps the relpath
+            // only for files not on the device, so the wider rule
+            // re-derives it.
             val relpath = sync.relpath(e.uri)
             if (isFinished(e)) continue
-            if (relpath != null &&
-                (remoteWatch.isFinished(relpath) ||
-                    serverRows.any { it.relpath == relpath && it.finished })
-            ) continue
+            if (relpath != null && remoteWatch.isFinished(relpath)) continue
             byUri[e.uri] = RecentEntry(
                 e.uri, e.title, e.timestampMs, positions.get(e.uri),
                 relpath = e.relpath, downloaded = e.downloaded,

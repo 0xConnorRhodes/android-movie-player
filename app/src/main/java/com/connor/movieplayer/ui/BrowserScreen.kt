@@ -330,6 +330,9 @@ fun FolderBrowser(
                 onRename = { name ->
                     pendingRename = RenameTarget(name, isFile = true)
                 },
+                onRenameFolder = { name ->
+                    pendingRename = RenameTarget(name, isFile = false)
+                },
                 onDeleteEverywhere = { entry ->
                     pendingDeleteEverywhere = entry
                 },
@@ -783,6 +786,7 @@ private fun UnifiedFolderList(
     onDownloadNow: (relpath: String) -> Unit,
     onDownloadFolder: (name: String) -> Unit,
     onRename: (name: String) -> Unit,
+    onRenameFolder: (name: String) -> Unit,
     onDeleteEverywhere: (entry: LibraryEntry.Media) -> Unit,
     onDeleteFolderEverywhere: (name: String) -> Unit,
     starredFolders: Set<String>,
@@ -818,7 +822,7 @@ private fun UnifiedFolderList(
                             },
                             onClick = { onOpenSubfolder(entry.name) },
                             onDownloadAll = { onDownloadFolder(entry.name) },
-                            onRename = { onRename(entry.name) },
+                            onRename = { onRenameFolder(entry.name) },
                             onDelete = {
                                 onDeleteFolderEverywhere(entry.name)
                             },

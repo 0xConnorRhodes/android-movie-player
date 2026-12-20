@@ -27,6 +27,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.connor.movieplayer.App
+import com.connor.movieplayer.data.AdbImport
 import com.connor.movieplayer.data.ImportBundle
 import com.connor.movieplayer.data.ImportSectionResult
 import com.connor.movieplayer.data.InvalidBundleException
@@ -293,6 +294,31 @@ internal fun ImportSection(
             fontWeight = FontWeight.Medium,
             modifier = Modifier
                 .clickable { picker.launch(IMPORT_MIME_TYPES) }
+                .padding(vertical = 8.dp, horizontal = 4.dp),
+        )
+    }
+
+    // The ADB pairing: when allowed, an adb shell can apply a bundle
+    // for this app without the tap (data/AdbImport.kt). Toggled here
+    // so it can also be revoked without touching app data.
+    var adbAllowed by remember { mutableStateOf(AdbImport.approved(context)) }
+    Spacer(Modifier.height(4.dp))
+    Row {
+        Text(
+            "ADB import: " + if (adbAllowed) "always allowed" else "asks every time",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp),
+        )
+        Text(
+            if (adbAllowed) "Revoke" else "Allow",
+            color = MaterialTheme.colorScheme.primary,
+            fontWeight = FontWeight.Medium,
+            modifier = Modifier
+                .clickable {
+                    AdbImport.setApproved(context, !adbAllowed)
+                    adbAllowed = !adbAllowed
+                }
                 .padding(vertical = 8.dp, horizontal = 4.dp),
         )
     }

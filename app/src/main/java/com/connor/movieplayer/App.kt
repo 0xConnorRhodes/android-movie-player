@@ -171,10 +171,22 @@ class App : Application() {
             runCatching { telemetry.reportCrash(thread, throwable) }
             previous?.uncaughtException(thread, throwable)
         }
+        initDone.countDown()
     }
 
     companion object {
         private lateinit var instance: App
         fun get(): App = instance
+
+        /** Set when onCreate has finished wiring the stores. A content
+         *  provider call can land on a binder thread BEFORE onCreate is
+         *  done (the provider binds during app start), so the ADB import
+         *  waits here instead of tripping a lateinit property. */
+        private val initDone = java.util.concurrent.CountDownLatch(1)
+
+        /** Blocks until App.onCreate finished (true), or times out
+         *  (false) — the caller refuses the import either way. */
+        fun awaitInit(timeoutSeconds: Long = 15): Boolean =
+            initDone.await(timeoutSeconds, java.util.concurrent.TimeUnit.SECONDS)
     }
 }

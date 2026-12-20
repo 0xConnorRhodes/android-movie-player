@@ -1,3 +1,35 @@
+* Settings import over ADB: the bundle applies from adb shell, gated like the in-app import
+
+The settings bundle the in-app import takes now also arrives over
+adb, on two explicit-component surfaces built for headless
+bootstrap. The receiver (`am broadcast … --es content '<json>'`) is
+the silent path: a broadcast carries the sender's uid, so only the
+adb shell (or root) can drive it, and with the one-time grant armed
+it applies through the same encrypted store, probes the filled
+sections exactly like the in-app import, and reports `RESULT
+APPLIED`, per-section `TEST` outcomes, and `RESULT REJECTED`
+reasons on logcat tag AdbSettingsImport — no screen, no tap. The
+activity (`am start … --es content '<json>'`) is the screen twin:
+an activity cannot verify who started it, so it never applies
+silently — field-names-only summary, the one approval tap (plus
+"Allow future ADB imports without asking" arming the grant), raw
+results on screen.
+
+Security: without the grant the receiver refuses
+(reason=needs_grant) and the activity asks; a wrong-app bundle is
+refused by name, a malformed one refused with its raw error shown
+on screen only (it can quote the file — the logcat line carries the
+reason, never blob contents), values never reach screen or log.
+The grant lives in its own prefs file (an import can never grant
+itself) with Allow/Revoke in the import section. Below Android 14
+the launching uid is invisible, so the receiver (broadcast uid) is
+the only verified surface everywhere. Unit tests cover the four
+security legs (valid applies, wrong-app refused by name, malformed
+refused, grant-less broadcast + untapped screen write nothing) plus
+the caller rule; the adb-import e2e scenario drives both surfaces
+end to end (gate, tap, needs_grant, silent broadcast, revocation
+from the import section).
+
 * Runs on Android 7.0 (API 24): minSdk lowered from 26 (v159)
 
 The app installs and runs on Android 7.0 devices; the MediaPad M3

@@ -1,4 +1,4 @@
-* Videos folder without the system picker (file-path library roots)
+* Videos folder without the system picker (file-path library roots) (v163)
 
 The "Add folder" entry points now open an in-app folder browser on
 Android versions where the system folder picker offers no storage

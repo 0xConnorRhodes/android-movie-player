@@ -3,140 +3,198 @@ package com.connor.movieplayer.data
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.connor.movieplayer.App
+import com.connor.movieplayer.net.NetworkMonitor
+import com.connor.movieplayer.net.PlaybackApi
 import com.connor.movieplayer.net.ServerRecent
+import com.connor.movieplayer.net.Telemetry
+import com.connor.movieplayer.sync.PlaybackSync
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
-import kotlinx.coroutines.runBlocking
 import java.io.File
-import java.time.Instant
 
 /**
- * Finished videos stay out of Recents while their store entries survive
- * (search, the library and the dimmed folder rows still find them): a
- * finished marker hides the entry, a rewatch past the resume threshold
- * brings it back, and a finished server snapshot hides unless an in-progress
- * position says the rewatch is live elsewhere.
+ * Finished videos keep out of Recents: the list is what you resume, and a
+ * finished video has nothing to resume. Every finished source hides the
+ * entry — this device's marker (playback here or a folder reconcile
+ * adopting a newer server doc), the server row's own flag (a finish on any
+ * client), and the watched store for a relpath without a local file. The
+ * stores themselves are untouched, so Folders and search still list the
+ * file with its watched dimming; a rewatch (a position above the resume
+ * minimum) lifts the marker and the entry returns.
  */
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [35])
 class RecentsRepositoryTest {
 
+    @get:Rule
+    val tmp = TemporaryFolder()
+
     private val context = ApplicationProvider.getApplicationContext<Context>()
+    private val api = StubApi()
     private val recents = RecentStore(context)
     private val positions = PositionStore(context)
-
-    private val dir = createTempDir("recents-test")
-    private fun onDeviceUri(name: String): String =
-        FileRoots.uriFor(File(dir, name).apply { createNewFile() }.absolutePath).toString()
-
-    private class FakeSync : RecentSyncSource {
-        var server: List<ServerRecent> = emptyList()
-        val uriFor = mutableMapOf<String, String>()
-        val relpathOf = mutableMapOf<String, String>()
-        override suspend fun recent(limit: Int): List<ServerRecent> = server
-        override fun uriForRelpath(relpath: String): String? = uriFor[relpath]
-        override fun relpath(uri: String): String? = relpathOf[uri]
-    }
-
-    private fun repo(sync: FakeSync, catalog: Set<String> = emptySet()) =
-        RecentsRepository(context, recents, positions, sync, catalogRelpaths = { catalog })
-
-    /** The merged (local + server) list; [RecentsRepository.load] suspends. */
-    private fun merged(repo: RecentsRepository) = runBlocking { repo.load() }
-
-    /** The cached local-only list; [RecentsRepository.loadLocal] suspends. */
-    private fun local(repo: RecentsRepository) = runBlocking { repo.loadLocal() }
-
-    private fun serverRecent(
-        relpath: String,
-        positionMs: Long,
-        finished: Boolean,
-    ) = ServerRecent(
-        relpath = relpath,
-        positionMs = positionMs,
-        durationMs = 0L,
-        updatedAt = Instant.parse("2026-12-20T10:00:00Z").toString(),
-        finished = finished,
+    private val remoteWatch = RemoteWatchStore(context)
+    private val settings = SettingsStore(context)
+    private val sync = PlaybackSync(
+        settings,
+        api,
+        PendingSyncStore(context),
+        positions,
+        remoteWatch,
+        OnlineMonitor(context),
+        rootProvider = { FileRoots.uriFor(root.path).toString() },
     )
 
-    @Test
-    fun `finished video leaves recents but its store entry survives`() {
-        val a = onDeviceUri("a.mp4")
-        val b = onDeviceUri("b.mp4")
-        recents.record(a, "a.mp4")
-        recents.record(b, "b.mp4")
-        positions.markFinished(a)
-        val repo = repo(FakeSync())
+    private lateinit var root: File
 
-        assertEquals(listOf("b.mp4"), local(repo).map { it.title })
-        assertEquals(listOf("b.mp4"), merged(repo).map { it.title })
-        // The store keeps it: search and the library still find the file.
-        assertEquals(setOf(a, b), recents.all().map { it.uri }.toSet())
+    private fun repo(catalog: Set<String> = emptySet()) = RecentsRepository(
+        context, recents, positions, sync, remoteWatch,
+        catalogRelpaths = { catalog },
+    )
+
+    private class StubApi : PlaybackApi() {
+        var serverRecents: List<ServerRecent> = emptyList()
+
+        override suspend fun recent(limit: Int): List<ServerRecent> = serverRecents
     }
 
-    @Test
-    fun `rewatching past the resume threshold brings it back`() {
-        val a = onDeviceUri("a.mp4")
-        recents.record(a, "a.mp4")
-        positions.markFinished(a)
-        positions.set(a, 60_000L)
-        val repo = repo(FakeSync())
-
-        val shown = local(repo)
-        assertEquals(listOf("a.mp4"), shown.map { it.title })
-        assertEquals(60_000L, shown.single().positionMs)
+    private class OnlineMonitor(context: Context) : NetworkMonitor(context) {
+        override fun isCurrentlyOnline() = true
     }
 
-    @Test
-    fun `finished server snapshot hides unless a rewatch is in progress`() {
-        val a = onDeviceUri("a.mp4")
-        val sync = FakeSync().apply {
-            uriFor["a.mp4"] = a
-            relpathOf[a] = "a.mp4"
-            server = listOf(serverRecent("a.mp4", positionMs = 0L, finished = true))
+    @Before
+    fun setUp() {
+        val app = App()
+        App::class.java.getDeclaredField("instance").apply {
+            isAccessible = true
+            set(null, app)
         }
+        App::class.java.getDeclaredField("telemetry").apply {
+            isAccessible = true
+            set(app, Telemetry(context))
+        }
+        root = tmp.newFolder("Movies")
+    }
 
-        assertTrue(merged(repo(sync)).isEmpty())
-
-        // Sticky-ever-finished flag with an in-progress position: the rewatch
-        // is live on another device, so Continue Watching keeps offering it.
-        sync.server = listOf(serverRecent("a.mp4", positionMs = 5_000L, finished = true))
-        assertEquals(listOf("a.mp4"), merged(repo(sync)).map { it.title })
+    /** A real file under the root, recorded as played, with its uri. */
+    private fun localRecent(relpath: String): String {
+        val file = File(root, relpath).apply {
+            parentFile.mkdirs()
+            writeBytes(ByteArray(16))
+        }
+        val uri = FileRoots.uriFor(file.absolutePath).toString()
+        recents.record(uri, file.name)
+        return uri
     }
 
     @Test
-    fun `finished undownloaded catalog video stays out of continue watching`() {
-        val gone = FileRoots.uriFor(File(dir, "not-downloaded.mp4").absolutePath).toString()
-        val sync = FakeSync().apply {
-            uriFor["a.mp4"] = gone
-            relpathOf[gone] = "a.mp4"
-            server = listOf(serverRecent("a.mp4", positionMs = 0L, finished = true))
-        }
+    fun `a finished local video keeps out of recents`() = runBlocking {
+        val uri = localRecent("show/01.mp4")
+        positions.markFinished(uri)
 
-        // In the catalog (so it would be offered undownloaded), but finished.
-        assertTrue(merged(repo(sync, catalog = setOf("a.mp4"))).isEmpty())
-        // The same snapshot in progress keeps its Continue Watching slot.
-        sync.server = listOf(serverRecent("a.mp4", positionMs = 5_000L, finished = false))
-        assertEquals(listOf("a.mp4"), merged(repo(sync, catalog = setOf("a.mp4"))).map { it.title })
+        assertTrue(repo().loadLocal().isEmpty())
+        assertTrue(repo().load().isEmpty())
     }
 
     @Test
-    fun `finished marker wins over an in-progress server position until lifted`() {
-        val a = onDeviceUri("a.mp4")
-        recents.record(a, "a.mp4")
-        positions.markFinished(a)
-        val sync = FakeSync().apply {
-            uriFor["a.mp4"] = a
-            relpathOf[a] = "a.mp4"
-            server = listOf(serverRecent("a.mp4", positionMs = 5_000L, finished = true))
-        }
-        val repo = repo(sync)
+    fun `a rewatch lifts the finished marker and the entry returns`() = runBlocking {
+        val uri = localRecent("show/02.mp4")
+        positions.markFinished(uri)
+        assertTrue(repo().loadLocal().isEmpty())
 
-        assertTrue(merged(repo).isEmpty())
-        positions.set(a, 60_000L)
-        assertEquals(listOf("a.mp4"), merged(repo).map { it.title })
+        // Playback past the resume minimum clears the marker (PositionStore.set).
+        positions.set(uri, 60_000, 100_000)
+
+        val local = repo().loadLocal()
+        assertEquals(listOf("02.mp4"), local.map { it.title })
+    }
+
+    @Test
+    fun `an unfinished local video stays in recents`() = runBlocking {
+        val uri = localRecent("show/03.mp4")
+        positions.set(uri, 40_000, 100_000)
+
+        val local = repo().loadLocal()
+        assertEquals(listOf("03.mp4"), local.map { it.title })
+        assertEquals(40_000L, local[0].positionMs)
+    }
+
+    @Test
+    fun `a finished server row keeps out even when the file exists`() = runBlocking {
+        localRecent("show/04.mp4")
+        api.serverRecents = listOf(
+            ServerRecent("show/04.mp4", 0L, 100_000L, "2030-01-02T00:00:00Z", finished = true),
+        )
+
+        assertTrue(repo().load().isEmpty())
+    }
+
+    @Test
+    fun `an unfinished server row with the file on device stays`() = runBlocking {
+        localRecent("show/05.mp4")
+        api.serverRecents = listOf(
+            ServerRecent("show/05.mp4", 30_000L, 100_000L, "2030-01-03T00:00:00Z", finished = false),
+        )
+
+        val list = repo().load()
+        assertEquals(listOf("05.mp4"), list.map { it.title })
+        assertTrue(list[0].downloaded)
+    }
+
+    @Test
+    fun `an unfinished server row for an undownloaded catalog video stays marked as such`() = runBlocking {
+        val catalog = setOf("movies/remote.mp4")
+        File(root, "movies/remote.mp4").parentFile.mkdirs() // file not on device
+        api.serverRecents = listOf(
+            ServerRecent("movies/remote.mp4", 10_000L, 100_000L, "2030-01-04T00:00:00Z", finished = false),
+        )
+
+        val list = repo(catalog).load()
+        assertEquals(listOf("remote.mp4"), list.map { it.title })
+        assertFalse(list[0].downloaded)
+    }
+
+    @Test
+    fun `a finished server row for an undownloaded catalog video keeps out`() = runBlocking {
+        val catalog = setOf("movies/watched.mp4")
+        api.serverRecents = listOf(
+            ServerRecent("movies/watched.mp4", 0L, 100_000L, "2030-01-04T00:00:00Z", finished = true),
+        )
+
+        assertTrue(repo(catalog).load().isEmpty())
+    }
+
+    @Test
+    fun `a watched store mark hides a recents entry with that relpath`() = runBlocking {
+        // File removed from the device (store kept the entry), watched on
+        // another client: the catalog reconcile marked the store.
+        val file = File(root, "show/06.mp4").apply { writeBytes(ByteArray(16)) }
+        val uri = FileRoots.uriFor(file.absolutePath).toString()
+        recents.record(uri, file.name)
+        file.delete()
+        val catalog = setOf("show/06.mp4")
+        remoteWatch.markFinished(listOf("show/06.mp4"))
+
+        assertTrue(repo(catalog).loadLocal().isEmpty())
+    }
+
+    @Test
+    fun `most-recent ordering is unaffected by the finished filter`() = runBlocking {
+        val oldUri = localRecent("show/07.mp4")
+        positions.set(oldUri, 10_000L, 100_000L)
+        Thread.sleep(5)
+        localRecent("show/08.mp4")
+
+        val list = repo().loadLocal()
+        assertEquals(listOf("08.mp4", "07.mp4"), list.map { it.title })
     }
 }

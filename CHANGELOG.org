@@ -1,14 +1,19 @@
-* Finished videos leave Recents (v166)
+* Finished videos keep out of Recents
 
-A video played to the end no longer shows in the Recent tab: its row
-drops from the list (with nothing else played, the tab shows its empty
-state), and a finished snapshot from another device no longer opens a
-Continue Watching slot unless the position on it is actually in
-progress. The entry itself is kept — the Folders listing still shows
-the file (dimmed, as before), search still finds it, and rewatching it
-past the resume threshold brings the row back. Videos paused partway
-keep their Recents slot the whole time; entries watched on other
-devices follow the same rule through the server's finished flag.
+Recents is the resume list: what you pick up where you left off. A
+finished video has nothing to resume, yet it sat at the top of the
+list until another play displaced it, pushing everything in progress
+down.
+
+Recents now hides every finished video, wherever the finished state
+lives: this device's marker (playback here or a folder reconcile
+adopting a newer server doc), the server doc's own flag (a finish on
+any client), and the watched store for a video whose file is not on
+the device. Nothing else changes: Folders and search still list the
+file with the same watched dimming, the stores are untouched, and a
+rewatch (a position past the resume minimum) lifts the marker and
+the entry returns. The web player applies the same rule to its
+Recents section.
 
 * Real launcher icon on pre-26 launchers: legacy PNG fallbacks generated from the adaptive icon (v165)
 

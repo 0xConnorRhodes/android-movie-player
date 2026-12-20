@@ -127,7 +127,7 @@ class App : Application() {
         }
         installCrashHandler()
         recentsRepo = RecentsRepository(
-            this, recents, positions, sync,
+            this, recents, positions, sync, remoteWatch,
             catalogRelpaths = {
                 if (settings.showUndownloaded) {
                     catalog.items.value.map { it.relpath }.toSet()

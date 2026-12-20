@@ -3,7 +3,7 @@ package com.connor.movieplayer.data
 import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
-import com.connor.movieplayer.net.ServerRecent
+import com.connor.movieplayer.sync.PlaybackSync
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -12,39 +12,26 @@ import java.time.OffsetDateTime
 import java.time.format.DateTimeParseException
 
 /**
- * The slice of PlaybackSync the repository reads; [PlaybackSync] implements
- * it, unit tests fake it.
- */
-interface RecentSyncSource {
-    suspend fun recent(limit: Int = 50): List<ServerRecent>
-    fun uriForRelpath(relpath: String): String?
-    fun relpath(uri: String): String?
-}
-
-/**
  * Builds the Recents list shown on the home tab: locally-played files merged
  * with files recently watched on any device (pulled from the server), keeping
  * only server entries that also exist on this device's sync root. Most-recent
- * first.
- *
- * Finished videos stay out: a finished marker here, or a finished server
- * snapshot nobody is rewatching (the flag is sticky ever-finished, so an
- * in-progress position means the rewatch is live), hides the entry. The
- * stores keep it — search, the library and the folders' dimmed rows still
- * find it, and a rewatch past the resume threshold brings it back.
+ * first. Finished videos keep out: the list is what you resume, and a finished
+ * video has nothing to resume — they stay reachable in Folders and search,
+ * with the same watched dimming as before.
  */
 class RecentsRepository(
     private val context: Context,
     private val recents: RecentStore,
     private val positions: PositionStore,
-    private val sync: RecentSyncSource,
+    private val sync: PlaybackSync,
+    private val remoteWatch: RemoteWatchStore,
     /** Catalog relpaths, for Continue Watching in selective-
      *  downloads mode. Empty when the setting is off. */
     private val catalogRelpaths: () -> Set<String> = { emptySet() },
 ) {
     /** Fast local-only load — no network. For showing cached data immediately. */
     suspend fun loadLocal(): List<RecentEntry> = withContext(Dispatchers.IO) {
-        presentLocal().map { e ->
+        presentLocal().filterNot { isFinished(it) }.map { e ->
             RecentEntry(
                 e.uri, e.title, e.timestampMs, positions.get(e.uri),
                 relpath = e.relpath, downloaded = e.downloaded,
@@ -55,18 +42,21 @@ class RecentsRepository(
     suspend fun load(): List<RecentEntry> = withContext(Dispatchers.IO) {
         val byUri = LinkedHashMap<String, RecentEntry>()
         for (e in presentLocal()) {
-            byUri[e.uri] = RecentEntry(
+            val entry = RecentEntry(
                 e.uri, e.title, e.timestampMs, positions.get(e.uri),
                 relpath = e.relpath, downloaded = e.downloaded,
             )
+            // A finished video keeps out of Recents. A local entry that is
+            // not finished stays; the server rows below never hide one.
+            if (isFinished(entry)) continue
+            byUri[e.uri] = entry
         }
 
         val hidden = recents.hidden()
         for (s in sync.recent()) {
+            if (s.finished) continue
             val uriStr = sync.uriForRelpath(s.relpath) ?: continue
             if (uriStr in hidden) continue
-            if (positions.isFinished(uriStr)) continue
-            if (s.finished && s.positionMs <= PositionStore.RESUME_MIN_MS) continue
             val onDevice = exists(Uri.parse(uriStr))
             // Continue Watching includes undownloaded catalog videos
             // in selective-downloads mode, marked as such.
@@ -92,10 +82,10 @@ class RecentsRepository(
     }
 
     /**
-     * Local recents still worth showing; prunes ghosts from the store and
-     * drops finished videos. In selective-downloads mode a recent whose file
-     * was removed but whose catalog entry remains stays, marked not
-     * downloaded, so Continue Watching includes undownloaded videos.
+     * Local recents still worth showing; prunes ghosts from the store.
+     * In selective-downloads mode a recent whose file was removed but
+     * whose catalog entry remains stays, marked not downloaded, so
+     * Continue Watching includes undownloaded videos.
      */
     private fun presentLocal(): List<RecentEntry> {
         val catalog = catalogRelpaths()
@@ -103,15 +93,13 @@ class RecentsRepository(
             exists(Uri.parse(uri)) ||
                 (catalog.isNotEmpty() && sync.relpath(uri) in catalog)
         }
-        return recents.all()
-            .filterNot { positions.isFinished(it.uri) }
-            .map { e ->
-                val onDevice = exists(Uri.parse(e.uri))
-                e.copy(
-                    relpath = if (onDevice) null else sync.relpath(e.uri),
-                    downloaded = onDevice,
-                )
-            }
+        return recents.all().map { e ->
+            val onDevice = exists(Uri.parse(e.uri))
+            e.copy(
+                relpath = if (onDevice) null else sync.relpath(e.uri),
+                downloaded = onDevice,
+            )
+        }
     }
 
     private fun exists(uri: Uri): Boolean {
@@ -127,6 +115,17 @@ class RecentsRepository(
             false
         }
     }
+
+    /**
+     * The finished rule for a recent entry: this device's finished marker
+     * (playback here, or a folder reconcile adopting a newer server doc),
+     * the server row's own flag (a finish on any client), or the watched
+     * store for a known relpath whose file is not on this device.
+     */
+    private fun isFinished(entry: RecentEntry, serverFinished: Boolean = false): Boolean =
+        serverFinished
+            || positions.isFinished(entry.uri)
+            || entry.relpath?.let { remoteWatch.isFinished(it) } == true
 
     /** Display title for a server recent: the file name with extension. */
     private fun titleOf(relpath: String): String = relpath.substringAfterLast('/')

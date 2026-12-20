@@ -4,7 +4,6 @@ import com.connor.movieplayer.App
 import com.connor.movieplayer.data.PendingPush
 import com.connor.movieplayer.data.PendingSyncStore
 import com.connor.movieplayer.data.PositionStore
-import com.connor.movieplayer.data.RecentSyncSource
 import com.connor.movieplayer.data.RemoteWatchStore
 import com.connor.movieplayer.data.Relpath
 import com.connor.movieplayer.data.SettingsStore
@@ -39,7 +38,7 @@ class PlaybackSync(
      *  Sourced live so it stays locked to the folder the user browses/plays
      *  from; never persisted, so it can't drift. */
     private val rootProvider: () -> String?
-) : RecentSyncSource {
+) {
     /** Current connectivity snapshot — safe to read from any thread. */
     val isOnline: Boolean get() = network.online.value
 
@@ -51,7 +50,7 @@ class PlaybackSync(
     private val loggedPushFail = HashSet<String>()
 
     /** Relative path for [uri] under the sync root, or null if sync is off / uri is outside the root. */
-    override fun relpath(uri: String): String? {
+    fun relpath(uri: String): String? {
         if (!settings.syncEnabled) return null
         val root = rootProvider() ?: return null
         if (root.isEmpty()) return null
@@ -65,12 +64,12 @@ class PlaybackSync(
         if (!settings.syncEnabled) null else rootProvider()?.takeIf { it.isNotEmpty() }
 
     /** Resolve a server relpath back to an on-device SAF uri, or null if sync is off. */
-    override fun uriForRelpath(relpath: String): String? {
+    fun uriForRelpath(relpath: String): String? {
         val root = syncRoot() ?: return null
         return Relpath.uriFor(root, relpath)?.toString()
     }
 
-    override suspend fun recent(limit: Int): List<ServerRecent> {
+    suspend fun recent(limit: Int = 50): List<ServerRecent> {
         if (syncRoot() == null) return emptyList()
         if (!isOnline) return emptyList()
         return api.recent(limit)

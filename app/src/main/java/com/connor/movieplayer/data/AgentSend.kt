@@ -28,9 +28,11 @@ import java.util.UUID
  */
 
 /** Everything one send carries, captured at tap time. A voice send
- *  carries [audioFile] (recorded OGG/Opus) and an empty [message]:
- *  the endpoint transcribes the audio and composes the movie message
- *  from the transcript, so the two never ride together. */
+ *  carries [audioFile] (recorded in the best format the device
+ *  supports, per the recorder's format fallback) and an empty
+ *  [message]: the endpoint transcribes the audio and composes the
+ *  movie message from the transcript, so the two never ride
+ *  together. */
 data class AgentSendPayload(
     val sendId: String,
     val message: String,
@@ -79,11 +81,25 @@ internal fun agentRequestBody(payload: AgentSendPayload): MultipartBody {
     }
     payload.audioFile?.let { f ->
         body.addFormDataPart(
-            "audio", f.name, f.asRequestBody("audio/ogg".toMediaType())
+            "audio", f.name, f.asRequestBody(audioMime(f.name).toMediaType())
         )
     }
     return body.build()
 }
+
+/**
+ * Multipart content type for a recorded clip, by file extension: the
+ * recorder writes ogg, m4a, or 3gp depending on the device's
+ * supported format, and the transcription side detects the format
+ * from the part. Unknown extensions ride as audio/ogg (the original
+ * voice-send type).
+ */
+internal fun audioMime(fileName: String): String =
+    when (fileName.substringAfterLast('.', "").lowercase()) {
+        "m4a" -> "audio/mp4"
+        "3gp" -> "audio/3gpp"
+        else -> "audio/ogg"
+    }
 
 /**
  * One POST to the configured endpoint. Returns [AgentSendResult.Failure]

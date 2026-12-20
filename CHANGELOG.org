@@ -1,3 +1,30 @@
+* Voice sends record AAC/MPEG-4 below API 29 (v167)
+
+The voice recorder asked the platform for an OGG container and an
+Opus encoder on every device. Both are an API 29 pairing; below Q
+MediaRecorder rejects them before a single frame is captured, and a
+voice tap on an API 24 device died with "IllegalArgumentException:
+Invalid output format" - no recording, no send, no frame.
+
+The recorder now attempts the container/encoder/sample-rate triple
+the device actually supports, best first: OGG/Opus where the platform
+records it (API 29+ with an advertised Opus encoder), MPEG-4/AAC
+below 29 and as the immediate fallback, 3GP/AMR-NB as the last
+resort for a codec-starved device. The sample rate is picked from
+the rates the chosen encoder advertises (48 kHz, then 44.1 kHz, then
+the highest advertised; the platform default when the device says
+nothing), so the request can never exceed what the encoder accepts.
+A failed attempt releases its recorder and deletes its partial file
+before the next format is tried; only when every attempt failed does
+the composer fallback open with the raw framework error.
+
+The multipart audio part now carries the content type of the file
+actually recorded (audio/ogg, audio/mp4, audio/3gpp), and the
+Ask-agent e2e asserts the format the device under test really writes
+instead of assuming OGG everywhere. The transcription side detects
+the format from the upload and accepts every variant here, so a
+fallback clip is transcribed unchanged.
+
 * Finished videos keep out of Recents (v166)
 
 Recents is the resume list: what you pick up where you left off. A

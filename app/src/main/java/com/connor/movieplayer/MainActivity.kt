@@ -36,6 +36,8 @@ import com.connor.movieplayer.ui.SearchScreen
 import com.connor.movieplayer.ui.PlayerScreen
 import com.connor.movieplayer.ui.Screen
 import com.connor.movieplayer.ui.SettingsScreen
+import com.connor.movieplayer.ui.FolderPickerScreen
+import com.connor.movieplayer.ui.treeIdOf
 import androidx.compose.ui.platform.LocalContext
 import com.connor.movieplayer.ui.theme.DarkMovieTheme
 import com.connor.movieplayer.ui.theme.MovieTheme
@@ -274,6 +276,7 @@ private fun AppRoot() {
                 onOpenSettings = { backStack.add(Screen.Settings) },
                 onOpenDownloads = { backStack.add(Screen.Downloads) },
                 onOpenSearch = { backStack.add(Screen.Search) },
+                onOpenFolderPicker = { backStack.add(Screen.PickFolder) },
             )
         }
 
@@ -293,6 +296,22 @@ private fun AppRoot() {
 
         is Screen.Gestures -> GesturesScreen(
             onBack = { backStack.removeAt(backStack.lastIndex) }
+        )
+
+        is Screen.PickFolder -> FolderPickerScreen(
+            onBack = { backStack.removeAt(backStack.lastIndex) },
+            onPick = { uriStr ->
+                val uri = android.net.Uri.parse(uriStr)
+                App.get().library.add(uri)
+                App.get().telemetry.event(
+                    "folder_grant",
+                    mapOf(
+                        "uri" to uriStr,
+                        "treeId" to treeIdOf(uriStr),
+                    ),
+                )
+                backStack.removeAt(backStack.lastIndex)
+            },
         )
 
         is Screen.Downloads -> DownloadsScreen(

@@ -5,6 +5,8 @@ import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
 import androidx.documentfile.provider.DocumentFile
+import com.connor.movieplayer.data.FileRoots
+import java.io.File
 
 object MediaSupport {
     private val VIDEO =
@@ -71,9 +73,12 @@ data class ChildStamp(
 object FolderListing {
     /**
      * Immediate children of [folder] (dirs + media files). [treeUri] is the
-     * SAF grant; [folder] may be that tree or a descendant.
+     * SAF grant; [folder] may be that tree or a descendant. File-path roots
+     * (file:// tree uri, RawDocumentFile folder) list through java.io.File.
      */
     fun list(context: Context, treeUri: Uri, folder: DocumentFile): List<BrowseItem> {
+        val path = FileRoots.pathOf(folder.uri)
+        if (path != null) return listFile(File(path)).items
         val resolver = context.contentResolver
         val parent = folderDocumentId(folder.uri) ?: return emptyList()
         val childrenUri =
@@ -144,6 +149,55 @@ object FolderListing {
     }
 
     /**
+     * Children of a file-path folder: one java.io listing (no per-child
+     * probes, the local filesystem is not IPC), same output shape, ordering,
+     * and dot-skip as the SAF listing. The raw read failure (listFiles()
+     * returning null, or the SecurityException some mounts throw) comes
+     * back verbatim in [FileListResult.error] for the UI to show.
+     */
+    fun listFile(dir: File): FileListResult {
+        val children = try {
+            dir.listFiles()
+        } catch (e: SecurityException) {
+            return FileListResult(emptyList(), e.toString())
+        } ?: return FileListResult(
+            emptyList(), "$dir: listFiles() returned null (unreadable or missing)"
+        )
+        val dirs = ArrayList<BrowseItem.Dir>()
+        val files = ArrayList<BrowseItem.Media>()
+        for (f in children) {
+            val name = f.name
+            if (name.startsWith(".")) continue
+            if (f.isDirectory) {
+                dirs += BrowseItem.Dir(name, isEmpty = !hasVisibleFileChild(f))
+            } else if (MediaSupport.isMedia(name)) {
+                files += BrowseItem.Media(
+                    name = name,
+                    uri = FileRoots.uriFor(f.absolutePath).toString(),
+                    isVideo = MediaSupport.isVideo(name),
+                    size = f.length(),
+                    lastModified = f.lastModified(),
+                )
+            }
+        }
+        return FileListResult(
+            dirs.sortedBy { it.name.lowercase() } + files.sortedBy { it.name.lowercase() },
+            null,
+        )
+    }
+
+    /** True if [dir] has at least one visible child (subfolder or media). */
+    private fun hasVisibleFileChild(dir: File): Boolean {
+        val children = dir.listFiles() ?: return false
+        for (f in children) {
+            val name = f.name
+            if (name.startsWith(".")) continue
+            if (f.isDirectory || MediaSupport.isMedia(name)) return true
+        }
+        return false
+    }
+
+    /**
      * Change-detection stamps for [folder]'s visible children — the same
      * single projected query [list] opens with, reduced to one
      * [ChildStamp] per child (subfolders and media files; dotfiles and
@@ -157,6 +211,28 @@ object FolderListing {
      * that as "changed" and rescan.
      */
     fun childStamps(context: Context, treeUri: Uri, folder: DocumentFile): List<ChildStamp>? {
+        val path = FileRoots.pathOf(folder.uri)
+        if (path != null) {
+            val children = try {
+                File(path).listFiles()
+            } catch (_: SecurityException) {
+                return null
+            } ?: return null
+            val stamps = ArrayList<ChildStamp>()
+            for (f in children) {
+                val name = f.name
+                if (name.startsWith(".")) continue
+                val isDir = f.isDirectory
+                if (!isDir && !MediaSupport.isMedia(name)) continue
+                stamps += ChildStamp(
+                    name = name,
+                    isDir = isDir,
+                    lastModified = f.lastModified(),
+                    size = f.length(),
+                )
+            }
+            return stamps.sortedBy { it.name.lowercase() }
+        }
         val resolver = context.contentResolver
         val parent = folderDocumentId(folder.uri) ?: return null
         val childrenUri =
@@ -207,6 +283,32 @@ object FolderListing {
         treeUri: Uri,
         root: DocumentFile,
     ): List<BrowseItem.Media> {
+        val startPath = FileRoots.pathOf(root.uri)
+        if (startPath != null) {
+            val out = ArrayList<BrowseItem.Media>()
+            val stack = ArrayDeque<File>()
+            stack.addLast(File(startPath))
+            while (stack.isNotEmpty()) {
+                val dir = stack.removeLast()
+                val children = runCatching { dir.listFiles() }.getOrNull() ?: continue
+                for (f in children) {
+                    val name = f.name
+                    if (name.startsWith(".")) continue
+                    if (f.isDirectory) {
+                        stack.addLast(f)
+                    } else if (MediaSupport.isMedia(name)) {
+                        out += BrowseItem.Media(
+                            name = name,
+                            uri = FileRoots.uriFor(f.absolutePath).toString(),
+                            isVideo = MediaSupport.isVideo(name),
+                            size = f.length(),
+                            lastModified = f.lastModified(),
+                        )
+                    }
+                }
+            }
+            return out
+        }
         val resolver = context.contentResolver
         val out = ArrayList<BrowseItem.Media>()
         val startParent = folderDocumentId(root.uri) ?: return out
@@ -272,3 +374,6 @@ object FolderListing {
         DocumentsContract.Document.COLUMN_MIME_TYPE,
     )
 }
+
+/** A file-path folder's listing plus the raw read failure, if any. */
+class FileListResult(val items: List<BrowseItem>, val error: String?)

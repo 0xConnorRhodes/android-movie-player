@@ -6,6 +6,7 @@ import android.provider.DocumentsContract
 import com.connor.movieplayer.sync.PlaybackSync
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.File
 import java.time.Instant
 import java.time.OffsetDateTime
 import java.time.format.DateTimeParseException
@@ -93,14 +94,18 @@ class RecentsRepository(
         }
     }
 
-    private fun exists(uri: Uri): Boolean = try {
-        context.contentResolver.query(
-            uri,
-            arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID),
-            null, null, null
-        )?.use { it.moveToFirst() } ?: false
-    } catch (_: Exception) {
-        false
+    private fun exists(uri: Uri): Boolean {
+        val path = FileRoots.pathOf(uri)
+        if (path != null) return File(path).exists()
+        return try {
+            context.contentResolver.query(
+                uri,
+                arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID),
+                null, null, null
+            )?.use { it.moveToFirst() } ?: false
+        } catch (_: Exception) {
+            false
+        }
     }
 
     /** Display title for a server recent: the file name with extension. */

@@ -5,8 +5,10 @@ import android.net.Uri
 import android.provider.DocumentsContract
 import androidx.documentfile.provider.DocumentFile
 import com.connor.movieplayer.data.BrowseItem
+import com.connor.movieplayer.data.FileRoots
 import com.connor.movieplayer.data.FolderListing
 import kotlinx.coroutines.flow.MutableStateFlow
+import java.io.File
 
 /**
  * Autoplay-next selection: the video after the current one in the same
@@ -57,15 +59,25 @@ object AutoplayNext {
         documentId.substringBeforeLast('/', "").takeIf { it.isNotEmpty() }
 
     /**
-     * Resolve the next video for [currentUri] (a SAF tree document uri)
-     * by listing its parent folder the same way the Folders tab does.
-     * When the current item is a video, only videos are candidates (an
-     * audio file sitting between two videos is not "the next video").
-     * Null when the uri is not a SAF document, the folder cannot be
-     * listed, or the current video is the folder's last.
+     * Resolve the next video for [currentUri] (a SAF tree document uri or a
+     * file-path uri) by listing its parent folder the same way the Folders
+     * tab does. When the current item is a video, only videos are candidates
+     * (an audio file sitting between two videos is not "the next video").
+     * Null when the uri is neither form, the folder cannot be listed, or the
+     * current video is the folder's last.
      */
     fun resolveNext(context: Context, currentUri: String): BrowseItem.Media? {
         val uri = Uri.parse(currentUri)
+        val filePath = FileRoots.pathOf(uri)
+        if (filePath != null) {
+            val dir = File(filePath).parentFile ?: return null
+            val folder = DocumentFile.fromFile(dir)
+            val media = FolderListing.list(context, folder.uri, folder)
+                .filterIsInstance<BrowseItem.Media>()
+            val current = media.firstOrNull { it.uri == currentUri } ?: return null
+            val candidates = if (current.isVideo) media.filter { it.isVideo } else media
+            return nextMedia(candidates, currentUri)
+        }
         val treeId = runCatching { DocumentsContract.getTreeDocumentId(uri) }.getOrNull()
             ?: return null
         val docId = runCatching { DocumentsContract.getDocumentId(uri) }.getOrNull()

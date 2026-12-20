@@ -605,6 +605,17 @@ object ClipExporter {
         }
         // Fall back to <folder of the video>/Clips.
         val u = Uri.parse(srcUri)
+        val srcPath = FileRoots.pathOf(u)
+        if (srcPath != null) {
+            val parent = File(srcPath).parentFile
+                ?: throw ExportException("Can't resolve the video's folder — set a Clips folder in Settings")
+            val dir: DocumentFile = DocumentFile.fromFile(parent)
+            return dir.findFile("Clips")?.takeIf { it.isDirectory }
+                ?: runCatching { dir.createDirectory("Clips") }
+                    .onFailure { Log.w(TAG, "createDirectory(Clips) failed", it) }
+                    .getOrNull()
+                ?: throw ExportException("Couldn't create the Clips folder — set one in Settings")
+        }
         val treeId = runCatching { DocumentsContract.getTreeDocumentId(u) }.getOrNull()
             ?: throw ExportException("Can't resolve the video's folder — set a Clips folder in Settings")
         val docId = runCatching { DocumentsContract.getDocumentId(u) }.getOrNull()

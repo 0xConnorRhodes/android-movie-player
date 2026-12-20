@@ -7,7 +7,9 @@ import android.os.StatFs
 import android.os.storage.StorageManager
 import android.provider.DocumentsContract
 import androidx.documentfile.provider.DocumentFile
+import com.connor.movieplayer.data.FileRoots
 import com.connor.movieplayer.data.Relpath
+import java.io.File
 
 /**
  * SAF tree helpers for downloads and the mirror rule. Everything is
@@ -21,9 +23,15 @@ object SafFiles {
      *  never listed (it is not a media name). */
     const val PART_SUFFIX = ".part"
 
-    fun rootDoc(context: Context, rootUri: String): DocumentFile? =
-        runCatching { DocumentFile.fromTreeUri(context, Uri.parse(rootUri)) }
+    fun rootDoc(context: Context, rootUri: String): DocumentFile? {
+        val path = FileRoots.pathOf(rootUri)
+        if (path != null) {
+            val f = File(path)
+            return if (f.isDirectory) DocumentFile.fromFile(f) else null
+        }
+        return runCatching { DocumentFile.fromTreeUri(context, Uri.parse(rootUri)) }
             .getOrNull()
+    }
 
     /** Resolve (optionally creating) the folder for [folderRelpath]
      *  ("" is the root itself). Null when it cannot be resolved or
@@ -69,6 +77,23 @@ object SafFiles {
      */
     fun walkFiles(context: Context, rootUri: String): Map<String, Uri> {
         val out = LinkedHashMap<String, Uri>()
+        val rootPath = FileRoots.pathOf(rootUri)
+        if (rootPath != null) {
+            val root = File(rootPath)
+            val stack = ArrayDeque<Pair<File, String>>() // dir to relpath prefix
+            stack.addLast(root to "")
+            while (stack.isNotEmpty()) {
+                val (dir, prefix) = stack.removeLast()
+                val children = runCatching { dir.listFiles() }.getOrNull() ?: continue
+                for (f in children) {
+                    val name = f.name
+                    val relpath = if (prefix.isEmpty()) name else "$prefix/$name"
+                    if (f.isDirectory) stack.addLast(f to relpath)
+                    else out[relpath] = FileRoots.uriFor(f.absolutePath)
+                }
+            }
+            return out
+        }
         val tree = Uri.parse(rootUri)
         val rootId = runCatching { DocumentsContract.getTreeDocumentId(tree) }
             .getOrNull() ?: return out

@@ -63,6 +63,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.compose.foundation.text.KeyboardOptions
 import com.connor.movieplayer.App
 import com.connor.movieplayer.data.BrowseItem
+import com.connor.movieplayer.data.FileRoots
 import com.connor.movieplayer.data.FolderCache
 import com.connor.movieplayer.data.FolderListing
 import com.connor.movieplayer.data.PositionStore
@@ -76,6 +77,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 
 /**
  * Folder listing embedded in the Home "Folders" tab.
@@ -138,6 +140,10 @@ fun FolderBrowser(
     var listing by remember(screen) {
         mutableStateOf<List<BrowseItem>?>(cache.peek(cacheKey))
     }
+    // Raw system error from the last full scan (file-path roots): shown in
+    // place of the bare empty-folder message so a failing folder is never
+    // indistinguishable from an empty one.
+    var listingError by remember(screen) { mutableStateOf<String?>(null) }
     val listState = rememberLazyListState()
 
     // The pager keeps this page composed off-screen, so composition
@@ -191,6 +197,7 @@ fun FolderBrowser(
                 "scanned=${result.scanned} changed=${result.changed}",
         )
         val items = result.items
+        listingError = if (result.scanned) result.error else listingError
         if (items != null && items != listing) listing = items
         if (items != null) {
             // After the list is up, never before it: a probe per positioned video.
@@ -364,7 +371,19 @@ fun FolderBrowser(
                 }
 
                 else -> if (list.isEmpty()) {
-                    EmptyFolder(Modifier.weight(1f))
+                    Column(Modifier.weight(1f)) {
+                        listingError?.let { error ->
+                            Text(
+                                text = error,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                            )
+                        }
+                        EmptyFolder(Modifier.weight(1f))
+                    }
                 } else {
                     LazyColumn(
                         modifier = Modifier.weight(1f),
@@ -1025,6 +1044,9 @@ internal data class FolderRefreshResult(
     val scanned: Boolean,
     /** True when the resulting listing differs from the cached one. */
     val changed: Boolean,
+    /** Raw system error when the folder could not be read (file-path
+     *  roots only; SAF listings fail as empty, as before). */
+    val error: String? = null,
 )
 
 /**
@@ -1058,7 +1080,9 @@ internal fun refreshFolderListing(
     if (cached != null && !FolderCache.shouldScan(cached.stamps, stamps)) {
         return FolderRefreshResult(doc, cached.items, scanned = false, changed = false)
     }
-    val items = runCatching {
+    val fileResult = FileRoots.pathOf(treeUri)
+        ?.let { FolderListing.listFile(File(it)) }
+    val items = fileResult?.items ?: runCatching {
         FolderListing.list(context, treeUri, doc)
     }.getOrDefault(emptyList())
     val after = runCatching {
@@ -1070,6 +1094,7 @@ internal fun refreshFolderListing(
         items = items,
         scanned = true,
         changed = cached == null || cached.items != items,
+        error = fileResult?.error,
     )
 }
 
@@ -1078,7 +1103,13 @@ internal fun resolveFolder(
     context: android.content.Context,
     screen: BrowseTarget,
 ): DocumentFile? {
-    var doc = DocumentFile.fromTreeUri(context, Uri.parse(screen.rootUri)) ?: return null
+    val root = Uri.parse(screen.rootUri)
+    val rootPath = FileRoots.pathOf(root)
+    var doc = if (rootPath != null) {
+        DocumentFile.fromFile(File(rootPath))
+    } else {
+        DocumentFile.fromTreeUri(context, root) ?: return null
+    }
     for (name in screen.childPath) {
         doc = doc.findFile(name) ?: return null
     }

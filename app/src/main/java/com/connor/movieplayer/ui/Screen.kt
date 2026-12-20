@@ -2,6 +2,7 @@ package com.connor.movieplayer.ui
 
 import android.net.Uri
 import android.provider.DocumentsContract
+import com.connor.movieplayer.data.FileRoots
 
 /** Manual navigation back-stack entry. */
 sealed class Screen {
@@ -20,6 +21,9 @@ sealed class Screen {
 
     /** Gesture assignments, pushed from Settings. */
     data object Gestures : Screen()
+
+    /** In-app folder browser for picking the library root. */
+    data object PickFolder : Screen()
 }
 
 /**
@@ -38,17 +42,25 @@ data class BrowseTarget(
         get() = listOf(rootName) + childPath
 }
 
-/** Tree document id of a SAF root uri (e.g. `primary:Movies`), or "" if unparseable. */
-fun treeIdOf(rootUri: String): String =
-    runCatching {
+/** Tree document id of a SAF root uri (e.g. `primary:Movies`), or the path
+ *  for a file-path root (`file:///storage/emulated/0/Movies` → that path),
+ *  or "" if unparseable. */
+fun treeIdOf(rootUri: String): String {
+    FileRoots.pathOf(rootUri)?.let { return it }
+    return runCatching {
         DocumentsContract.getTreeDocumentId(Uri.parse(rootUri))
     }.getOrDefault("")
+}
 
 /**
  * Display name for a granted root: the last segment of its tree document id
- * (`primary:home/Videos` → `Videos`). Pure string derivation — no provider
- * query — so it is safe to call during composition.
+ * (`primary:home/Videos` → `Videos`), or the last path segment for a
+ * file-path root. Pure string derivation — no provider query — so it is
+ * safe to call during composition.
  */
-fun rootDisplayName(rootUri: String): String =
-    treeIdOf(rootUri).substringAfter(':').substringAfterLast('/')
+fun rootDisplayName(rootUri: String): String {
+    val path = FileRoots.pathOf(rootUri)
+    if (path != null) return path.trimEnd('/').substringAfterLast('/').ifEmpty { "folder" }
+    return treeIdOf(rootUri).substringAfter(':').substringAfterLast('/')
         .ifEmpty { "folder" }
+}

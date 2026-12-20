@@ -108,6 +108,7 @@ fun HomeScreen(
     onOpenSettings: () -> Unit,
     onOpenDownloads: () -> Unit = {},
     onOpenSearch: () -> Unit = {},
+    onOpenFolderPicker: () -> Unit = {},
 ) {
     val pagerState = rememberPagerState(pageCount = { TABS.size })
     val scope = rememberCoroutineScope()
@@ -130,6 +131,12 @@ fun HomeScreen(
                 ),
             )
         }
+    }
+    // Below 26 the system folder picker offers no storage roots, so the
+    // add-folder entry points push the in-app browser instead.
+    val addFolder: () -> Unit = {
+        if (android.os.Build.VERSION.SDK_INT < 26) onOpenFolderPicker()
+        else pickFolder.launch(null)
     }
 
     val roots = remember(rootsVersion) { library.roots() }
@@ -218,7 +225,7 @@ fun HomeScreen(
             // Offer "add folder" while on the Folders page and nothing is
             // granted yet.
             if (pagerState.currentPage == foldersPage && browseRoot == null) {
-                FloatingActionButton(onClick = { pickFolder.launch(null) }) {
+                FloatingActionButton(onClick = addFolder) {
                     Icon(Icons.Filled.Add, contentDescription = "Add folder")
                 }
             }
@@ -239,7 +246,7 @@ fun HomeScreen(
                 )
                 1 -> NewPage(
                     target = browseRoot,
-                    onAddFolder = { pickFolder.launch(null) },
+                    onAddFolder = addFolder,
                     onPlay = onPlay,
                 )
                 2 -> FoldersPage(
@@ -247,7 +254,7 @@ fun HomeScreen(
                     childPath = folderChildPath,
                     onChildPathChange = { folderChildPath = it },
                     isActive = pagerState.currentPage == foldersPage,
-                    onAddFolder = { pickFolder.launch(null) },
+                    onAddFolder = addFolder,
                     onPlay = onPlay,
                 )
             }

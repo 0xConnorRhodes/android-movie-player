@@ -596,7 +596,13 @@ fun PlayerScreen(
                     val rotation = a.windowManager.defaultDisplay.rotation
                     a.requestedOrientation = orientationForRotation(rotation)
                 }
-                Lifecycle.Event.ON_RESUME -> applyRotationSetting()
+                Lifecycle.Event.ON_RESUME -> {
+                    // Keep the lock briefly so wake shows the locked
+                    // orientation, then hand back to the sensor.
+                    Handler(Looper.getMainLooper()).postDelayed(
+                        { applyRotationSetting() }, 1500,
+                    )
+                }
                 else -> Unit
             }
         }

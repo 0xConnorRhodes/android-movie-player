@@ -1,4 +1,4 @@
-* New tab lists the whole server, Downloaded tab lists this device
+* New tab lists the whole server, Downloaded tab lists this device (v174)
   (v174)
 
 The New tab used to list only the files already on the device, so a

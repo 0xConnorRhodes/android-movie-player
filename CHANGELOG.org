@@ -1,3 +1,28 @@
+* Taps never fire the long press (v175)
+
+A short tap on the video opened the long-press zoom instead of the
+controls on some devices: since v172 the hold-to-arm watches gated on
+the visible glow animation, and on stacks whose frame clock hands a
+tween its whole duration in one tick (an API 24 tablet reproduced
+this on every gesture) a 400ms hold completed ~20ms into the touch.
+Every tap then armed and fired the long-press action, double taps
+armed the hold drag before the second tap landed, and the two-finger
+arm raced real pinches.
+
+The glow fill stays as the visual countdown. All three hold watches
+(long press, two-finger swipe, double-tap-hold) now wait out a
+wall-clock window measured with the system uptime clock, re-reading
+it each step, so no frame-clock leap can end a hold early. The watches
+are also cancelled when the gesture surface restarts mid-touch; a
+surviving watch used to be able to fire after the finger lifted.
+
+Tests: a Robolectric harness drives the production arm shape with a
+leaping frame clock and asserts a tap of any duration under the
+threshold never fires while a real hold does, at the boundary too.
+The gesture e2e sweeps short-tap durations (10-350ms) asserting each
+toggles the controls without touching zoom or play state, and the
+multi-pointer test injector now runs on API 24 tablets.
+
 * New tab lists the whole server, Downloaded tab lists this device (v174)
   (v174)
 

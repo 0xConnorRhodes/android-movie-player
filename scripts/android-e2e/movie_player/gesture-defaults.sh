@@ -225,11 +225,11 @@ for d in 10 25 50 100 150 250 350; do
         adb_e shell input tap $CENTER_X $CENTER_Y
         sleep 1
     fi
-    S_before=$(play_state)
+    S_before=$(play_state) || S_before=""
     adb_e shell input swipe $CENTER_X $CENTER_Y $CENTER_X $CENTER_Y $d
     sleep 1.2
     osd_visible || { echo "FAIL: ${d}ms tap did not show controls (classified as something else)"; exit 1; }
-    S_after=$(play_state)
+    S_after=$(play_state) || S_after=""
     if [ -n "$S_before" ] && [ -n "$S_after" ] && [ "$S_before" != "$S_after" ]; then
         echo "FAIL: ${d}ms tap toggled play/pause (double-tap misclassification)"; exit 1
     fi
@@ -247,6 +247,11 @@ sleep 0.8
 e2e_screenshot 03c-after-tap-sweep-long-press-zoomed
 adb_e shell input swipe $CENTER_X $CENTER_Y $CENTER_X $CENTER_Y 500
 sleep 0.8
+# leg 3 expects the OSD visible (leg 2 left it up); the sweep's cleanup
+# taps hid it — show it again for the hold legs below.
+adb_e shell input tap $CENTER_X $CENTER_Y
+sleep 1.2
+osd_visible || { echo "FAIL: could not restore the OSD after the tap sweep"; exit 1; }
 
 # --- 3. long press toggles zoom (video scales), controls stay up ---
 adb_e shell input swipe $CENTER_X $CENTER_Y $CENTER_X $CENTER_Y 500

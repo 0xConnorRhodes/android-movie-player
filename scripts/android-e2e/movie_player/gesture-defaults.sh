@@ -273,10 +273,12 @@ settle_paused || { echo "FAIL: settle after two-finger tap"; exit 1; }
 # two-finger hold (700ms) with no drag; settle paused first so the
 # toggle has a stable base and the OSD stays up. ---
 settle_paused || { echo "FAIL: settle before dwell tap"; exit 1; }
-S1=$(play_state)
+S1=$(play_state) || S1=""
+[ -n "$S1" ] || { echo "FAIL: no play state before dwell tap"; exit 1; }
 adb_e shell "$MT_SH hswipe2 490 1150 590 1270 0 0 0 0 700 1"
 sleep 1
-S2=$(play_state)
+S2=$(play_state) || S2=""
+[ -n "$S2" ] || { echo "FAIL: no play state after dwell tap"; exit 1; }
 [ -n "$S1" ] && [ -n "$S2" ] && [ "$S1" != "$S2" ] \
     || { echo "FAIL: dwelling two-finger tap did not toggle play/pause ($S1 -> $S2)"; exit 1; }
 if [ -n "$(brightness_percent)" ]; then

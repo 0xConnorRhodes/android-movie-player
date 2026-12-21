@@ -1,3 +1,9 @@
+* Keep playing orientation across screen off and on
+
+Turning the screen off while a video plays in landscape no longer
+rotates the player to portrait first. The orientation in effect is
+locked while the screen is off and sensor rotation resumes on wake.
+
 * Theme setting: System, Light, or Dark (v168)
 
 Settings gains a Theme choice. System, the default, follows the

@@ -584,6 +584,23 @@ fun PlayerScreen(
         }
 
         applyRotationSetting()
+        // FULL_SENSOR has no sensor input while the display is off, so the
+        // system falls back to portrait on screen off and the player must
+        // rotate back on wake. Lock the orientation in effect when the
+        // player pauses (screen off, PiP, background) and restore sensor
+        // rotation on resume, so screen off and on changes nothing.
+        val pauseObserver = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_PAUSE -> activity?.let { a ->
+                    @Suppress("DEPRECATION")
+                    val rotation = a.windowManager.defaultDisplay.rotation
+                    a.requestedOrientation = orientationForRotation(rotation)
+                }
+                Lifecycle.Event.ON_RESUME -> applyRotationSetting()
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(pauseObserver)
         val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
             override fun onChange(selfChange: Boolean) = applyRotationSetting()
         }
@@ -593,6 +610,7 @@ fun PlayerScreen(
             observer,
         )
         onDispose {
+            lifecycleOwner.lifecycle.removeObserver(pauseObserver)
             context.contentResolver.unregisterContentObserver(observer)
             activity?.requestedOrientation = original
                 ?: ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
@@ -3512,4 +3530,13 @@ private fun BoxScope.FinishRemoveBar(ended: Boolean, uri: String?) {
             }
         }
     }
+}
+
+
+/** Fixed orientation matching a display rotation, for locking in place. */
+internal fun orientationForRotation(rotation: Int): Int = when (rotation) {
+    android.view.Surface.ROTATION_90 -> ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+    android.view.Surface.ROTATION_180 -> ActivityInfo.SCREEN_ORIENTATION_REVERSE_PORTRAIT
+    android.view.Surface.ROTATION_270 -> ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE
+    else -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
 }

@@ -1062,9 +1062,9 @@ fun PlayerScreen(
                     // Set once the armed swipe sees real vertical travel
                     // (twoFingerSwipeSlopPx past the hold anchor). Before the
                     // commit the gesture applies nothing, so resting drift on
-                    // a two-finger TAP never moves brightness — and a lift
-                    // without the commit falls back to the two-finger tap
-                    // action, so a slow tap still toggles play/pause.
+                    // a two-finger TAP never moves brightness. A lift without
+                    // the commit fires nothing: the hold armed, so this was
+                    // a hold, not a tap.
                     var twoFingerSwipeCommitted = false
                     // Hold-to-arm watch for the two-finger swipe: fills the
                     // fingertip glow over TwoFingerHoldMs, then locks the
@@ -1561,6 +1561,18 @@ fun PlayerScreen(
                                         holdGlowOn = false
                                         armedFlashSeq++
                                         cancelLongPressArm()
+                                        // Show the level pill the moment the
+                                        // hold arms, and keep it up while the
+                                        // fingers stay down, so the current
+                                        // percentage is the scale the drag
+                                        // adjusts from. The single-finger
+                                        // hold arm does exactly this; without
+                                        // it the pill waited for the drag
+                                        // commit far into the swipe.
+                                        if (swipeContinuous == SwipeLiveMode.BRIGHTNESS) {
+                                            swipingBrightness = true
+                                            interacting = true
+                                        }
                                     }
                                 }
                             }
@@ -1648,10 +1660,10 @@ fun PlayerScreen(
                                 // the screen minimum into overlay-dimmed
                                 // negatives. Zoom/pan stay untouched — the swipe
                                 // owns this gesture, so a sloppy swipe can never
-                                // zoom the video. Until the commit NOTHING
+                                // zoom the video. Until the commit no level
                                 // applies: resting drift on a two-finger tap
-                                // never moves brightness, and the lift falls
-                                // back to the two-finger tap action.
+                                // never moves brightness, and a lift without
+                                // the commit fires nothing.
                                 if (!twoFingerSwipeCommitted &&
                                     abs(focal.y - swipeStartFocalY) >=
                                         maxOf(
@@ -2035,17 +2047,13 @@ fun PlayerScreen(
                         }
                         trace.type = "twoFingerSwipe"
                         if (!twoFingerSwipeCommitted) {
-                            // Armed by the hold but never dragged: a SLOW
-                            // two-finger tap. Falls back to the two-finger tap
-                            // action so a resting tap still toggles play/pause
-                            // (the old code fired nothing, and any resting
-                            // drift read as a brightness slide).
-                            trace.note("armed=hold nodrag->tap")
-                            val action = gestures.map[PlayerGesture.TWO_FINGER_TAP]
-                                ?: PlayerAction.NONE
-                            trace.note("tapAction=$action")
+                            // Armed by the hold but never dragged: the hold
+                            // itself was the gesture, so the lift fires
+                            // NOTHING. It is not a two-finger tap: only a
+                            // momentary tap (never armed) toggles play/pause
+                            // through the undecided path below.
+                            trace.note("armed=hold nodrag")
                             telemetry.event("gesture", trace.toPayload())
-                            performGestureAction(action, twoFingerLastFocal, w, h, center)
                             return@awaitEachGesture
                         }
                         val dy = twoFingerLastFocal.y - twoFingerOriginFocal.y

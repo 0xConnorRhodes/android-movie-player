@@ -1,3 +1,7 @@
+* Two-finger hold shows brightness at arm time
+
+The two-finger tap and hold now shows the brightness pill with the current percentage the moment the hold arms, and keeps it on screen while the fingers stay down, matching the single-finger tap and hold. Before this change the pill did not appear until the drag had moved about a fifth of the screen height. Lifting the fingers after the hold has armed no longer counts as a two-finger tap, so it does not toggle play/pause. Only a momentary two-finger tap toggles play/pause.
+
 * Two-finger hold glow and brightness (v178)
 
 Two resting fingers now show the hold glow and ring at both fingertips and arm brightness promptly. Finger drift during the hold no longer cancels it. The lock-in ring fade plays over real time.

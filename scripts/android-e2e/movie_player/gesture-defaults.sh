@@ -2,9 +2,10 @@
 # movie_player gesture-defaults — verifies the default gesture map on a real
 # player: single tap toggles the on-screen controls, long press toggles zoom,
 # double tap and two-finger tap toggle play/pause, and two-finger
-# HOLD-then-swipe adjusts brightness (fingertip arming glow, pill,
-# direction) at 1x and while zoomed in, with finger spread ignored once
-# armed. Also covers the zoomed-in hijack regressions (slow double tap,
+# HOLD-then-swipe adjusts brightness (fingertip arming glow, pill shown
+# from the moment the hold arms, direction) at 1x and while zoomed in,
+# with finger spread ignored once armed. An armed hold that lifts with
+# no drag fires nothing: it is not a two-finger tap. Also covers the zoomed-in hijack regressions (slow double tap,
 # lazy-dwell tap-swipe must not fire the long-press zoom toggle) and the
 # seek button.
 #
@@ -306,26 +307,31 @@ S2=$(play_state)
 e2e_screenshot 07-two-finger-tap-toggled
 settle_paused || { echo "FAIL: settle after two-finger tap"; exit 1; }
 
-# --- 5b. a two-finger tap that DWELLS past the 500ms arming hold still
-# toggles play/pause: the hold arms the swipe mode, but a lift without
-# real vertical travel falls back to the two-finger tap action (the old
-# code fired nothing, and resting drift slid brightness). Injected as a
-# two-finger hold (700ms) with no drag; settle paused first so the
-# toggle has a stable base and the OSD stays up. ---
-settle_paused || { echo "FAIL: settle before dwell tap"; exit 1; }
+# --- 5b. a two-finger hold that ARMS (past the 500ms hold) and then
+# lifts with no drag is NOT a two-finger tap: the lift fires nothing and
+# play/pause does not toggle. And the brightness pill must be on screen
+# WHILE the fingers rest armed (from the moment of arming, before any
+# drag), showing the current percentage as the scale for the drag.
+# Injected as a 1500ms two-finger hold with no drag; the in-flight dump
+# at ~900ms lands after the 500ms arm and before the lift. Settle paused
+# first so the play state has a stable base and the OSD stays up. ---
+settle_paused || { echo "FAIL: settle before armed hold"; exit 1; }
 S1=$(play_state) || S1=""
-[ -n "$S1" ] || { echo "FAIL: no play state before dwell tap"; exit 1; }
-adb_e shell "$MT_SH hswipe2 490 1150 590 1270 0 0 0 0 700 1"
+[ -n "$S1" ] || { echo "FAIL: no play state before armed hold"; exit 1; }
+adb_e shell "$MT_SH hswipe2 490 1150 590 1270 0 0 0 0 1500 1" &
+HOLD_PID=$!
+sleep 0.9
+B_ARM=$(brightness_percent) || B_ARM=""
+[ -n "$B_ARM" ] || { echo "FAIL: no brightness pill while two-finger hold rested armed (pill must appear at arming, before any drag)"; exit 1; }
+e2e_screenshot 07b-two-finger-armed-pill
+wait $HOLD_PID
 sleep 1
 S2=$(play_state) || S2=""
-[ -n "$S2" ] || { echo "FAIL: no play state after dwell tap"; exit 1; }
-[ -n "$S1" ] && [ -n "$S2" ] && [ "$S1" != "$S2" ] \
-    || { echo "FAIL: dwelling two-finger tap did not toggle play/pause ($S1 -> $S2)"; exit 1; }
-if [ -n "$(brightness_percent)" ]; then
-    echo "FAIL: dwelling two-finger tap fired the brightness pill"; exit 1
-fi
-e2e_screenshot 07b-two-finger-dwell-tap-toggled
-settle_paused || { echo "FAIL: settle after dwell tap"; exit 1; }
+[ -n "$S2" ] || { echo "FAIL: no play state after armed hold lift"; exit 1; }
+[ "$S1" = "$S2" ] \
+    || { echo "FAIL: armed two-finger hold lift toggled play/pause ($S1 -> $S2); an armed lift is not a tap"; exit 1; }
+e2e_screenshot 07b-two-finger-armed-lift-no-toggle
+settle_paused || { echo "FAIL: settle after armed hold"; exit 1; }
 
 # --- 6. two-finger swipe up raises brightness (pill appears, value rises) ---
 # The swipe is HELD into: every injection rests both fingers 700ms (past

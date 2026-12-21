@@ -254,7 +254,7 @@ private class SessionPreamp(
 
     init {
         var d: DynamicsProcessing? = null
-        if (Build.VERSION.SDK_INT >= 28) {
+        if (Build.VERSION.SDK_INT >= 28 && !Preamp.forceFallbackEffect) {
             d = try {
                 DynamicsProcessing(sessionId).apply { enabled = true }
             } catch (_: RuntimeException) {
@@ -274,7 +274,7 @@ private class SessionPreamp(
         // volume scalar is exact everywhere, so a negative dial must
         // never fall through to the per-session LE just because DP was
         // unavailable.
-        if (Build.VERSION.SDK_INT >= 28) {
+        if (Build.VERSION.SDK_INT >= 28 && !Preamp.forceFallbackEffect) {
             val d = dp
             if (d != null) {
                 d.setInputGainAllChannelsTo(db)

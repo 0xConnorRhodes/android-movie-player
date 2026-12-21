@@ -28,6 +28,15 @@ object Preamp {
     const val MAX_DB = 15f
     const val STEP_DB = 0.5f
 
+    /** E2E lever (same pattern as audio_preamp's force_le): when true,
+     *  SessionPreamp skips the DynamicsProcessing attempt so the
+     *  fallback path runs on any API — that is the only way to measure
+     *  the fallback's behavior on a modern AVD, where DP always
+     *  constructs. Set from MainActivity's force_fallback_effect
+     *  intent extra; normal launches never touch it. */
+    @Volatile
+    var forceFallbackEffect: Boolean = false
+
     private val _gainDb = MutableStateFlow(0f)
     val gainDb: StateFlow<Float> = _gainDb
 

@@ -6,7 +6,7 @@ import com.connor.movieplayer.data.FileRoots
 
 /** Manual navigation back-stack entry. */
 sealed class Screen {
-    /** Home pager: Recents (page 0) + Folders (page 1). */
+    /** Home pager: Recents, New, Downloaded, Folders. */
     data object Home : Screen()
 
     data class Player(val uri: String, val title: String) : Screen()

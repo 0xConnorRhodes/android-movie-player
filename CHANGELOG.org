@@ -1,3 +1,19 @@
+* New tab lists the whole server, Downloaded tab lists this device
+  (v174)
+
+The New tab used to list only the files already on the device, so a
+video added to the server from somewhere else was invisible until it
+was downloaded. The New tab now lists new files across the whole
+server catalog, newest first, whether or not this device has them. A
+file not on the device shows its Not downloaded state and downloads
+from its row, with the same pause, resume, and cancel controls as the
+rest of the app. A fourth tab, Downloaded, lists only the files on
+this device, also newest first, and carries the select-and-delete
+behavior the New tab used to have. Ordering on both tabs follows the
+server's per-file mtime; a local file the server does not know about
+sorts by its own timestamp. Recents, the folder browser, Search, and
+the download queue are unchanged.
+
 * Keep playing orientation across screen off and on (v173)
 
 Turning the screen off while a video plays in landscape no longer

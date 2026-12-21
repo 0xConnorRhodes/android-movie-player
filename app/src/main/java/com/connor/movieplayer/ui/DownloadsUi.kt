@@ -78,8 +78,10 @@ import com.connor.movieplayer.downloads.DownloadState
 import com.connor.movieplayer.downloads.DownloadStatus
 import com.connor.movieplayer.downloads.EnqueueResult
 import com.connor.movieplayer.downloads.LibraryEntry
+import com.connor.movieplayer.downloads.LocalMediaFile
 import com.connor.movieplayer.downloads.SafFiles
 import com.connor.movieplayer.downloads.formatSize
+import com.connor.movieplayer.downloads.unifiedMediaList
 import com.connor.movieplayer.ui.theme.starOrange
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -507,6 +509,13 @@ private fun metaLine(
     online: Boolean,
 ): String {
     val parts = ArrayList<String>()
+    if (entry.addedMs > 0) {
+        parts += "Added " + android.text.format.DateUtils.getRelativeTimeSpanString(
+            entry.addedMs,
+            System.currentTimeMillis(),
+            android.text.format.DateUtils.MINUTE_IN_MILLIS,
+        ).toString()
+    }
     if (entry.durationMs > 0) parts += formatTime(entry.durationMs)
     if (entry.size > 0) parts += formatSize(entry.size)
     when (entry.state) {
@@ -733,80 +742,28 @@ fun SearchScreen(
     var message by remember { mutableStateOf<String?>(null) }
     var deleteFor by remember { mutableStateOf<LibraryEntry.Media?>(null) }
 
-    val localByRelpath by produceState<Map<String, String>>(
+    val localByRelpath by produceState<Map<String, LocalMediaFile>>(
         emptyMap(), localRevision,
     ) {
         value = withContext(Dispatchers.IO) {
             val root = app.library.roots().firstOrNull()
             if (root == null) emptyMap()
-            else SafFiles.walkFiles(context, root)
-                .filterKeys {
-                    com.connor.movieplayer.data.MediaSupport.isMedia(it)
-                }
-                .mapValues { it.value.toString() }
+            else SafFiles.walkMedia(context, root)
         }
     }
 
     val results = remember(query, catalog, records, localByRelpath) {
         val q = query.trim().lowercase()
         if (q.isEmpty()) emptyList()
-        else {
-            val byRelpath = records.associateBy { it.relpath }
-            val fromCatalog = catalog
-                .filter { it.relpath.lowercase().contains(q) }
-                .map { item ->
-                    val record = byRelpath[item.relpath]
-                    val localUri = localByRelpath[item.relpath]
-                    LibraryEntry.Media(
-                        name = item.name,
-                        relpath = item.relpath,
-                        localUri = localUri,
-                        isVideo = com.connor.movieplayer.data.MediaSupport
-                            .isVideo(item.name),
-                        size = item.size,
-                        durationMs = item.durationMs,
-                        state = when {
-                            record?.status == DownloadStatus.DOWNLOADING ->
-                                DownloadState.DOWNLOADING
-                            record?.status == DownloadStatus.PAUSED ->
-                                DownloadState.PAUSED
-                            record?.status == DownloadStatus.FAILED ->
-                                DownloadState.FAILED
-                            record != null ->
-                                if (app.downloads.waitingForWifi(record)) {
-                                    DownloadState.WAITING_WIFI
-                                } else DownloadState.QUEUED
-                            localUri != null -> DownloadState.DOWNLOADED
-                            else -> DownloadState.UNDOWNLOADED
-                        },
-                        progress = if (record != null && record.size > 0) {
-                            (record.bytesDone.toFloat() / record.size)
-                                .coerceIn(0f, 1f)
-                        } else 0f,
-                        hasThumbnail = item.hasThumbnail,
-                        error = record?.error,
-                    )
-                }
-            val catalogPaths = catalog.map { it.relpath }.toSet()
-            val localOnly = localByRelpath.entries
-                .filter { (relpath, _) ->
-                    relpath !in catalogPaths &&
-                        relpath.lowercase().contains(q)
-                }
-                .map { (relpath, uri) ->
-                    LibraryEntry.Media(
-                        name = relpath.substringAfterLast('/'),
-                        relpath = relpath,
-                        localUri = uri,
-                        isVideo = com.connor.movieplayer.data.MediaSupport
-                            .isVideo(relpath),
-                        size = 0L,
-                        durationMs = 0L,
-                        state = DownloadState.DOWNLOADED,
-                    )
-                }
-            (fromCatalog + localOnly).sortedBy { it.relpath.lowercase() }
-        }
+        else unifiedMediaList(
+            catalog,
+            localByRelpath,
+            records.associateBy { it.relpath },
+        ) { app.downloads.waitingForWifi(it) }
+            .filter { it.relpath.lowercase().contains(q) }
+            // Search results stay name-ordered; the New and Downloaded
+            // tabs own the newest-first order.
+            .sortedBy { it.relpath.lowercase() }
     }
 
     Scaffold(

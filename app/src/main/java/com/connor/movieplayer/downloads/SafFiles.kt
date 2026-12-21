@@ -77,6 +77,26 @@ object SafFiles {
      */
     fun walkFiles(context: Context, rootUri: String): Map<String, Uri> {
         val out = LinkedHashMap<String, Uri>()
+        for ((relpath, file) in walkAll(context, rootUri)) out[relpath] = file.uri
+        return out
+    }
+
+    /** Media files on device, keyed by relpath, with size and mtime
+     *  (the New and Downloaded tabs' local half). */
+    fun walkMedia(context: Context, rootUri: String): Map<String, LocalMediaFile> =
+        walkAll(context, rootUri)
+            .filterKeys { com.connor.movieplayer.data.MediaSupport.isMedia(it) }
+            .mapValues { (_, f) ->
+                LocalMediaFile(f.uri.toString(), f.size, f.lastModified)
+            }
+
+    /** Every file under the root (media or not), keyed by relpath.
+     *  Used directly by the mirror rule; [walkFiles] and [walkMedia]
+     *  project it. */
+    private data class WalkedFile(val uri: Uri, val size: Long, val lastModified: Long)
+
+    private fun walkAll(context: Context, rootUri: String): Map<String, WalkedFile> {
+        val out = LinkedHashMap<String, WalkedFile>()
         val rootPath = FileRoots.pathOf(rootUri)
         if (rootPath != null) {
             val root = File(rootPath)
@@ -89,7 +109,11 @@ object SafFiles {
                     val name = f.name
                     val relpath = if (prefix.isEmpty()) name else "$prefix/$name"
                     if (f.isDirectory) stack.addLast(f to relpath)
-                    else out[relpath] = FileRoots.uriFor(f.absolutePath)
+                    else out[relpath] = WalkedFile(
+                        uri = FileRoots.uriFor(f.absolutePath),
+                        size = f.length(),
+                        lastModified = f.lastModified(),
+                    )
                 }
             }
             return out
@@ -118,6 +142,12 @@ object SafFiles {
                 val iMime = c.getColumnIndexOrThrow(
                     DocumentsContract.Document.COLUMN_MIME_TYPE
                 )
+                val iSize = c.getColumnIndexOrThrow(
+                    DocumentsContract.Document.COLUMN_SIZE
+                )
+                val iModified = c.getColumnIndexOrThrow(
+                    DocumentsContract.Document.COLUMN_LAST_MODIFIED
+                )
                 while (c.moveToNext()) {
                     val id = c.getString(iId) ?: continue
                     val name = c.getString(iName) ?: continue
@@ -127,8 +157,12 @@ object SafFiles {
                     ) {
                         stack.addLast(id to relpath)
                     } else {
-                        out[relpath] =
-                            DocumentsContract.buildDocumentUriUsingTree(tree, id)
+                        out[relpath] = WalkedFile(
+                            uri = DocumentsContract.buildDocumentUriUsingTree(tree, id),
+                            size = if (c.isNull(iSize)) 0L else c.getLong(iSize),
+                            lastModified = if (c.isNull(iModified)) 0L
+                                else c.getLong(iModified),
+                        )
                     }
                 }
             }
@@ -173,5 +207,7 @@ object SafFiles {
         DocumentsContract.Document.COLUMN_DOCUMENT_ID,
         DocumentsContract.Document.COLUMN_DISPLAY_NAME,
         DocumentsContract.Document.COLUMN_MIME_TYPE,
+        DocumentsContract.Document.COLUMN_SIZE,
+        DocumentsContract.Document.COLUMN_LAST_MODIFIED,
     )
 }

@@ -3,6 +3,9 @@
 Turning the screen off while a video plays in landscape no longer
 rotates the player to portrait first. The orientation in effect is
 locked while the screen is off and sensor rotation resumes on wake.
+* Settings import applies immediately
+
+Importing settings now reconfigures the running app: the catalog refreshes and stale setup errors clear without a relaunch.
 
 * Theme setting: System, Light, or Dark (v168)
 

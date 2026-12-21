@@ -57,6 +57,8 @@ class CatalogStore(
     private val _localRevision = MutableStateFlow(0)
     val localRevision: StateFlow<Int> = _localRevision
 
+    fun clearError() { _lastError.value = null }
+
     fun bumpLocalRevision() {
         _localRevision.value += 1
     }

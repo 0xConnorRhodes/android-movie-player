@@ -72,9 +72,21 @@ public class MT {
 
     private static void ensureIm() throws Exception {
         if (imGlobal == null) {
-            Class<?> c = Class.forName("android.hardware.input.InputManagerGlobal");
-            imGlobal = c.getMethod("getInstance").invoke(null);
-            injectMethod = c.getMethod("injectInputEvent", InputEvent.class, int.class);
+            try {
+                Class<?> c = Class.forName("android.hardware.input.InputManagerGlobal");
+                imGlobal = c.getMethod("getInstance").invoke(null);
+                injectMethod = c.getMethod("injectInputEvent", InputEvent.class, int.class);
+            } catch (ClassNotFoundException pre33) {
+                // API 32 and below: the injector lives on InputManager itself.
+                Class<?> c = Class.forName("android.hardware.input.InputManager");
+                Object inst = c.getMethod("getInstance").invoke(null);
+                if (inst == null) {
+                    // Some older stacks have a private getInstance fallback.
+                    inst = c.getDeclaredField("mInstance").get(null);
+                }
+                imGlobal = inst;
+                injectMethod = c.getMethod("injectInputEvent", InputEvent.class, int.class);
+            }
         }
     }
 

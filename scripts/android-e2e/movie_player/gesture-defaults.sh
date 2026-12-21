@@ -274,7 +274,7 @@ settle_paused || { echo "FAIL: settle after two-finger tap"; exit 1; }
 # toggle has a stable base and the OSD stays up. ---
 settle_paused || { echo "FAIL: settle before dwell tap"; exit 1; }
 S1=$(play_state)
-adb_e shell "$MT_SH hswipe2 490 1150 590 1270 0 700 1"
+adb_e shell "$MT_SH hswipe2 490 1150 590 1270 0 0 0 0 700 1"
 sleep 1
 S2=$(play_state)
 [ -n "$S1" ] && [ -n "$S2" ] && [ "$S1" != "$S2" ] \
@@ -427,12 +427,25 @@ e2e_screenshot 09e2-zoomed-swipe-brightness
 # mid-gesture (zooming the video out under the attempt) — but under the
 # 600ms double-tap-hold arming window, so a still press2 that lifts is
 # still a double tap -> play/pause toggles, zoom untouched, no
-# brightness pill (a 600ms+ still press2 now ARMS the brightness drag:
+# brightness pill (a 600ms+ still press2 now ARMS the volume hold:
 # see dtap-hold-brightness.sh) ---
-S1=$(play_state) || { echo "FAIL: no play state before zoomed slow-dtap (OSD unreachable)"; e2e_dump > "${E2E_OUT:-/tmp}/7f-no-playstate.xml" 2>/dev/null || true; exit 1; }
+# The OSD auto-hid during the 7e legs (playing); read once, and only if
+# it came back empty bring the OSD up with a center tap (a blind tap
+# would toggle an already-visible OSD off).
+S1=$(play_state) || true
+if [ -z "$S1" ]; then
+    adb_e shell input tap 540 1150
+    sleep 1.2
+    S1=$(play_state) || { echo "FAIL: no play state before zoomed slow-dtap (OSD unreachable)"; e2e_dump > "${E2E_OUT:-/tmp}/7f-no-playstate.xml" 2>/dev/null || true; exit 1; }
+fi
 adb_e shell "$MT_SH dtap 540 $TAP_Y 320 60 250"
 sleep 1
-S2=$(play_state) || { echo "FAIL: no play state after zoomed slow-dtap"; e2e_dump > "${E2E_OUT:-/tmp}/7f-no-playstate-2.xml" 2>/dev/null || true; exit 1; }
+S2=$(play_state) || true
+if [ -z "$S2" ]; then
+    adb_e shell input tap 540 1150
+    sleep 1.2
+    S2=$(play_state) || { echo "FAIL: no play state after zoomed slow-dtap"; e2e_dump > "${E2E_OUT:-/tmp}/7f-no-playstate-2.xml" 2>/dev/null || true; exit 1; }
+fi
 [ -n "$S1" ] && [ -n "$S2" ] && [ "$S1" != "$S2" ] \
     || { echo "FAIL: slow double tap while zoomed did not toggle play/pause ($S1 -> $S2) — long-press hijack?"; exit 1; }
 [ -n "$(brightness_percent)" ] \

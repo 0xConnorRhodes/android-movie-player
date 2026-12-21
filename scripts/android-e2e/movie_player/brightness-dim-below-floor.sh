@@ -45,6 +45,22 @@ adb_e shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS >/dev/null 2>&
 adb_e shell settings put system screen_brightness_mode 0
 adb_e shell settings put system screen_brightness 1
 
+# The double-tap-hold drag drives every leg here: bind the BRIGHTNESS pair
+# onto the slots before the first launch (the 2026-12 default binding is
+# volume; the pair remap is the Settings-page path and live-tracks the
+# same way). The app must exist for run-as — seed only after a first run
+# exists, which the SAF grant flow below guarantees before run_posture.
+seed_brightness_map() {
+    adb_e shell "run-as $PKG mkdir -p shared_prefs" >/dev/null 2>&1 || true
+    adb_e shell "run-as $PKG sh -c 'cat > shared_prefs/settings.xml'" <<PREFS
+<?xml version='1.0' encoding='utf-8' standalone='yes' ?>
+<map>
+    <string name="gesture_DOUBLE_TAP_HOLD_SWIPE_UP">BRIGHTNESS_UP</string>
+    <string name="gesture_DOUBLE_TAP_HOLD_SWIPE_DOWN">BRIGHTNESS_DOWN</string>
+</map>
+PREFS
+}
+
 # --- build + push the multi-pointer injector (from brightness-override.sh) ---
 build_mt() {
     : "${ANDROID_HOME:?ANDROID_HOME not set}"
@@ -57,6 +73,7 @@ build_mt() {
     adb_e push "$w/classes.dex" /data/local/tmp/mtinject.dex >/dev/null || return 1
 }
 build_mt || { echo "mt injector build failed"; exit 1; }
+seed_brightness_map
 
 fail() { echo "FAIL: $1"; exit 1; }
 

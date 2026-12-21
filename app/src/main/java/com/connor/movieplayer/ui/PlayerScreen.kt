@@ -1223,14 +1223,7 @@ fun PlayerScreen(
                             holdGlowB = singlePrev
                             twoFingerHoldProgress = 0f
                             holdGlowOn = true
-                            launch {
-                                animate(
-                                    0f, 1f,
-                                    animationSpec = tween(
-                                        PlayerConfig.ControlsLongPressMs.toInt()
-                                    ),
-                                ) { v, _ -> twoFingerHoldProgress = v }
-                            }
+                            launch { driveHoldGlow(downAtMs, PlayerConfig.ControlsLongPressMs) { twoFingerHoldProgress = it } }
                             awaitHoldMs(downAtMs, PlayerConfig.ControlsLongPressMs)
                             if (BuildConfig.DEBUG) {
                                 Log.w(
@@ -1314,14 +1307,7 @@ fun PlayerScreen(
                             twoFingerHoldProgress = 0f
                             holdGlowOn = true
                             val armStartMs = SystemClock.uptimeMillis()
-                            launch {
-                                animate(
-                                    0f, 1f,
-                                    animationSpec = tween(
-                                        PlayerConfig.DoubleTapHoldArmMs.toInt()
-                                    ),
-                                ) { v, _ -> twoFingerHoldProgress = v }
-                            }
+                            launch { driveHoldGlow(armStartMs, PlayerConfig.DoubleTapHoldArmMs) { twoFingerHoldProgress = it } }
                             awaitHoldMs(armStartMs, PlayerConfig.DoubleTapHoldArmMs)
                             // Same still-hold check shape as the long-press
                             // job. A lift before now cancelled this job at
@@ -1543,14 +1529,7 @@ fun PlayerScreen(
                                     twoFingerHoldProgress = 0f
                                     holdGlowSingle = false
                                     holdGlowOn = true
-                                    launch {
-                                        animate(
-                                            0f, 1f,
-                                            animationSpec = tween(
-                                                PlayerConfig.TwoFingerHoldMs.toInt()
-                                            ),
-                                        ) { v, _ -> twoFingerHoldProgress = v }
-                                    }
+                                    launch { driveHoldGlow(holdStartMs, PlayerConfig.TwoFingerHoldMs) { twoFingerHoldProgress = it } }
                                     awaitHoldMs(holdStartMs, PlayerConfig.TwoFingerHoldMs)
                                     if (twoFingerMode == TwoFingerMode.UNDECIDED &&
                                         !significantMove && downIds.size >= 2
@@ -1583,7 +1562,7 @@ fun PlayerScreen(
                                 val spanDelta = abs(dist - twoFingerOriginDist)
                                 trace.twoFingerTravel = focalTravel + spanDelta
                                 if (focalTravel + spanDelta >
-                                    viewConfiguration.touchSlop
+                                    twoFingerPinchSlopPx
                                 ) {
                                     significantMove = true
                                     cancelLongPressArm()
@@ -1725,7 +1704,7 @@ fun PlayerScreen(
                             // brightness HUD can follow from this press.
                             if (!dtapHoldArmed && dtapHoldJob != null &&
                                 (p - first.position).getDistance() >
-                                    viewConfiguration.touchSlop
+                                    twoFingerPinchSlopPx
                             ) {
                                 significantMove = true
                                 cancelLongPressArm()
@@ -3497,6 +3476,15 @@ private fun fmt(f: Float): String =
  * an overshot hop can never end the wait early; a short tap simply
  * cancels out of the first hop when the lift kills the arm job.
  */
+internal suspend fun driveHoldGlow(startMs: Long, holdMs: Long, set: (Float) -> Unit) {
+    while (true) {
+        val elapsed = SystemClock.uptimeMillis() - startMs
+        set((elapsed.toFloat() / holdMs).coerceIn(0f, 1f))
+        if (elapsed >= holdMs) return
+        delay(16L)
+    }
+}
+
 internal suspend fun awaitHoldMs(
     startUptimeMs: Long,
     holdMs: Long,

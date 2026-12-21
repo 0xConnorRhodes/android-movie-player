@@ -48,8 +48,8 @@ object GestureDefaults {
         PlayerGesture.TWO_FINGER_TAP to PlayerAction.TOGGLE_PLAY_PAUSE,
         PlayerGesture.TWO_FINGER_SWIPE_UP to PlayerAction.BRIGHTNESS_UP,
         PlayerGesture.TWO_FINGER_SWIPE_DOWN to PlayerAction.BRIGHTNESS_DOWN,
-        PlayerGesture.DOUBLE_TAP_HOLD_SWIPE_UP to PlayerAction.VOLUME_UP,
-        PlayerGesture.DOUBLE_TAP_HOLD_SWIPE_DOWN to PlayerAction.VOLUME_DOWN,
+        PlayerGesture.DOUBLE_TAP_HOLD_SWIPE_UP to PlayerAction.BRIGHTNESS_UP,
+        PlayerGesture.DOUBLE_TAP_HOLD_SWIPE_DOWN to PlayerAction.BRIGHTNESS_DOWN,
         PlayerGesture.TAP_SWIPE_UP to PlayerAction.VOLUME_UP,
         PlayerGesture.TAP_SWIPE_DOWN to PlayerAction.VOLUME_DOWN,
         PlayerGesture.TAP_SWIPE_RIGHT to PlayerAction.SPEED_UP,
@@ -72,8 +72,8 @@ object GestureLiveModes {
             map[PlayerGesture.TWO_FINGER_SWIPE_DOWN] == PlayerAction.BRIGHTNESS_DOWN
         ) SwipeLiveMode.BRIGHTNESS else SwipeLiveMode.NONE
 
-    /** Double-tap, hold + vertical swipe: volume on the default pair
-     * (brightness if the user binds the old brightness pair back). */
+    /** Double-tap, hold + vertical swipe: brightness on the default pair
+     * (volume if the user binds the volume pair). */
     fun doubleTapHold(map: Map<PlayerGesture, PlayerAction>): SwipeLiveMode =
         when {
             map[PlayerGesture.DOUBLE_TAP_HOLD_SWIPE_UP] == PlayerAction.BRIGHTNESS_UP &&

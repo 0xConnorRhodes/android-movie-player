@@ -26,9 +26,9 @@ class GestureLiveModesTest {
     }
 
     @Test
-    fun `double-tap hold swipe defaults to volume`() {
-        assertEquals(PlayerAction.VOLUME_UP, defaults[PlayerGesture.DOUBLE_TAP_HOLD_SWIPE_UP])
-        assertEquals(PlayerAction.VOLUME_DOWN, defaults[PlayerGesture.DOUBLE_TAP_HOLD_SWIPE_DOWN])
+    fun `double-tap hold swipe defaults to brightness`() {
+        assertEquals(PlayerAction.BRIGHTNESS_UP, defaults[PlayerGesture.DOUBLE_TAP_HOLD_SWIPE_UP])
+        assertEquals(PlayerAction.BRIGHTNESS_DOWN, defaults[PlayerGesture.DOUBLE_TAP_HOLD_SWIPE_DOWN])
     }
 
     @Test
@@ -43,8 +43,8 @@ class GestureLiveModesTest {
     }
 
     @Test
-    fun `double-tap hold live-tracks volume on defaults`() {
-        assertEquals(SwipeLiveMode.VOLUME, GestureLiveModes.doubleTapHold(defaults))
+    fun `double-tap hold live-tracks brightness on defaults`() {
+        assertEquals(SwipeLiveMode.BRIGHTNESS, GestureLiveModes.doubleTapHold(defaults))
     }
 
     @Test
@@ -60,7 +60,7 @@ class GestureLiveModesTest {
     fun `mismatched pairs stay discrete`() {
         // Only the up direction rebound: no live tracking, one step on lift.
         val halfRebound = defaults + mapOf(
-            PlayerGesture.DOUBLE_TAP_HOLD_SWIPE_UP to PlayerAction.BRIGHTNESS_UP,
+            PlayerGesture.DOUBLE_TAP_HOLD_SWIPE_UP to PlayerAction.VOLUME_UP,
         )
         assertEquals(SwipeLiveMode.NONE, GestureLiveModes.doubleTapHold(halfRebound))
 

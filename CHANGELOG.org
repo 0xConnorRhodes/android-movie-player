@@ -1,3 +1,7 @@
+* Hold-to-brightness gestures and glow
+
+The hold glow now fills over real time instead of the frame clock, so it plays in full on devices whose frame clock leaps. Resting fingers may drift farther before a hold cancels. Double-tap, hold, and swipe adjusts brightness by default.
+
 * Taps never fire the long press
 
 A short tap on the video opened the long-press zoom instead of the

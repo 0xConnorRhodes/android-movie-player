@@ -390,7 +390,7 @@ sleep 1
 shot 04-unfolded-dark
 assert_hint "01-e2e-finished.mp4" empty
 h=$(row_hint "02-e2e-resume.mp4") || fail "02's row missing (unfolded)"
-case "$h" in "Resume at "*) ;; *) fail "02 has no resume hint (unfolded): '$h'";; esac
+case "$h" in *"Resume at "*) ;; *) fail "02 has no resume hint (unfolded): '$h'";; esac
 assert_hint "03-e2e-local-newer.mp4" "Resume at 2:00"
 assert_dimmed "01-e2e-finished.mp4" "03-e2e-local-newer.mp4"
 

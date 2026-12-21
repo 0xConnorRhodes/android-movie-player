@@ -127,6 +127,10 @@ open_ms_folder() {
         e2e_wait_text "ALLOW" 10; e2e_tap_text "ALLOW"
     fi
     e2e_wait_text "e2e-multiselect" 20 || return 1
+    # The catalog must be live: the folder row reads its downloaded-count
+    # from the merged catalog (stub URL + sync credentials).
+    e2e_wait_text "of 4 downloaded" 20 \
+        || { e2e_dump > "$E2E_OUT/fail-catalog.xml" 2>/dev/null || true; echo "FAIL: catalog never merged (stub URL or sync credentials not set up)"; return 1; }
     tap_retry "e2e-multiselect" || return 1
     e2e_wait_text "$KEEP" 20
 }
@@ -220,7 +224,7 @@ e2e_wait_gone "Delete 3 files?" 15 || { echo "FAIL: bulk confirm stayed after De
 e2e_wait_gone "selected" 10 || { echo "FAIL: bulk bar still visible after delete"; exit 1; }
 # The server delete landed: the rows read as catalog entries without a
 # local file now.
-e2e_wait_text "Not downloaded" 15 || { echo "FAIL: deleted rows never turned not-downloaded (server delete failed?)"; exit 1; }
+e2e_wait_text "Not downloaded" 15 || { e2e_dump > "$E2E_OUT/fail-after-delete.xml" 2>/dev/null || true; echo "FAIL: deleted rows never turned not-downloaded (server delete failed?)"; exit 1; }
 # The videos are deleted everywhere: gone from this device, still in the
 # catalog, so their rows stay listed as not downloaded. The unselected
 # file keeps its downloaded row.

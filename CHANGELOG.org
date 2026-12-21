@@ -8,7 +8,7 @@ locked while the screen is off and sensor rotation resumes on wake.
 Importing settings now reconfigures the running app: the catalog refreshes and stale setup errors clear without a relaunch.
 
 * Theme setting: System, Light, or Dark (v168)
-* Downloads-only library: the whole-folder sync mode removed (v169)
+* Downloads-only library: the whole-folder sync mode removed (v171)
 
 The app now has one library model: the folder shows the full server
 catalog merged with the files on the device, and a video not on the

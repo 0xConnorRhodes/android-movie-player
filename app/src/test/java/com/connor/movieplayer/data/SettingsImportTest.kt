@@ -154,7 +154,7 @@ class SettingsImportTest {
 
     @Test
     fun importFiresConnectionChangedForReconfiguration() {
-        val store = SettingsStore(context)
+        val store = SettingsStore(context, PlainCipher())
         var fired = 0
         store.onConnectionChanged = { fired++ }
         val parsed = SettingsImport.parse(bundle(

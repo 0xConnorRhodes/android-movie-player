@@ -2595,8 +2595,9 @@ fun PlayerScreen(
                             )
                         }
                         Slider(
-                            value = gainValue,
-                            valueRange = -25f..25f,
+                            value = gainValue.coerceIn(Preamp.MIN_DB, Preamp.MAX_DB),
+                            valueRange = Preamp.MIN_DB..Preamp.MAX_DB,
+                            steps = Preamp.sliderSteps(),
                             onValueChange = { v ->
                                 gainValue = v
                                 Preamp.set(v)
@@ -2615,9 +2616,9 @@ fun PlayerScreen(
                                 .padding(horizontal = 12.dp)
                         )
                         Text(
-                            "${gainValue.toInt()} dB",
+                            "${Preamp.formatDb(gainValue)} dB",
                             color = Color.White,
-                            modifier = Modifier.width(52.dp)
+                            modifier = Modifier.width(64.dp)
                         )
                     }
                 }
@@ -2903,10 +2904,17 @@ fun PlayerScreen(
                                 ..(PlayerConfig.MaxPlaybackSpeed * 100).toInt())
                                 .map { MediaSupport.speedLabel(it / 100f) }
                         )
-                        // Preamp readouts are integers in -25..25 dB (both
-                        // stores coerce to that range).
+                        // Preamp readouts are 0.5 dB steps in
+                        // -50..+15 dB, audio_preamp's slider contract
+                        // (both stores coerce into that range). Widest
+                        // label: "-50.0dB".
                         val gainLabelWidth =
-                            rememberWidestLabelWidth((-25..25).map { "${it}dB" })
+                            rememberWidestLabelWidth(
+                                listOf(
+                                    Preamp.formatDb(Preamp.MIN_DB) + "dB",
+                                    "0.0dB",
+                                )
+                            )
                         Row(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(50))
@@ -2977,7 +2985,7 @@ fun PlayerScreen(
                             Icon(Icons.Filled.GraphicEq, contentDescription = "Preamp", tint = Color.White, modifier = Modifier.size(18.dp))
                             // Same fixed-width treatment as the speed pill.
                             Text(
-                                "${gainValue.toInt()}dB",
+                                Preamp.formatDb(gainValue) + "dB",
                                 color = Color.White,
                                 textAlign = TextAlign.Center,
                                 maxLines = 1,

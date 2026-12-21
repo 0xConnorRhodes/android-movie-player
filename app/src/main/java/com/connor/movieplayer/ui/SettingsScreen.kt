@@ -61,6 +61,7 @@ import com.connor.movieplayer.data.ThemeMode
 import com.connor.movieplayer.data.testAgentConnection
 import com.connor.movieplayer.net.ConnectionTestResult
 import com.connor.movieplayer.net.PlaybackApi
+import com.connor.movieplayer.player.Preamp
 import com.connor.movieplayer.ui.theme.contentOn
 import kotlinx.coroutines.launch
 
@@ -664,8 +665,8 @@ private fun PreampSection(settings: SettingsStore) {
     Column {
         Text("Default preamp", style = MaterialTheme.typography.titleMedium)
         Text(
-            "Applied to videos without their own dB override. True dB, same " +
-                "scale as the podcasts and audiobook players.",
+            "Applied to videos without their own dB override. True dB in " +
+                "0.5 dB steps, same scale as the podcasts and audiobook players.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -674,11 +675,12 @@ private fun PreampSection(settings: SettingsStore) {
                 value = gain,
                 onValueChange = { gain = it },
                 onValueChangeFinished = { settings.setDefaultGainDb(gain) },
-                valueRange = -25f..25f,
+                valueRange = Preamp.MIN_DB..Preamp.MAX_DB,
+                steps = Preamp.sliderSteps(),
                 modifier = Modifier.weight(1f)
             )
             Text(
-                "${gain.toInt()} dB",
+                "${Preamp.formatDb(gain)} dB",
                 style = MaterialTheme.typography.labelLarge,
                 modifier = Modifier.padding(start = 12.dp)
             )

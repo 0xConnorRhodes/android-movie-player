@@ -785,7 +785,16 @@ fun PlayerScreen(
     var armedFlashAlpha by remember { mutableFloatStateOf(0f) }
     LaunchedEffect(armedFlashSeq) {
         if (armedFlashSeq == 0) return@LaunchedEffect
-        animate(1f, 0f, animationSpec = tween(400)) { v, _ -> armedFlashAlpha = v }
+        // Wall-clock fade, never a frame tween: on API 24 stacks the
+        // frame clock can hand a tween its whole duration in one tick,
+        // so the ring flash vanished in a single frame.
+        val startMs = SystemClock.uptimeMillis()
+        while (true) {
+            val elapsed = SystemClock.uptimeMillis() - startMs
+            armedFlashAlpha = (1f - elapsed / 400f).coerceIn(0f, 1f)
+            if (elapsed >= 400L) break
+            delay(16L)
+        }
     }
     LaunchedEffect(brightnessHudSeq) {
         if (brightnessHudSeq == 0) return@LaunchedEffect
@@ -1455,7 +1464,14 @@ fun PlayerScreen(
                         val now = SystemClock.uptimeMillis()
                         val transitioned = count != prevCount
 
-                        if (count >= 2) {
+                        if (twoFingerTakeover(count, transitioned)) {
+                            // Only on the transition into two fingers:
+                            // cancelLongPressArm/cancelDtapHold also clear
+                            // the shared glow state, so running them on
+                            // every two-finger MOVE event (the tablet
+                            // streams them while fingers rest) killed the
+                            // two-finger hold glow the frame after it
+                            // started and zeroed its progress.
                             cancelLongPressArm()
                             // A second finger voids the one-finger arming —
                             // the two-finger classifier (with its own
@@ -1561,21 +1577,12 @@ fun PlayerScreen(
                                         (b - twoFingerOriginB)).getDistance()
                                 val spanDelta = abs(dist - twoFingerOriginDist)
                                 trace.twoFingerTravel = focalTravel + spanDelta
-                                if (focalTravel + spanDelta >
-                                    twoFingerPinchSlopPx
-                                ) {
-                                    significantMove = true
-                                    cancelLongPressArm()
-                                    // The fingers moved before the hold
-                                    // completed — the swipe mode was not
-                                    // HELD into, so it stays unavailable for
-                                    // this gesture: kill the arming glow and
-                                    // let pinch/pan classification run.
-                                    twoFingerHoldJob?.cancel()
-                                    twoFingerHoldJob = null
-                                    holdGlowOn = false
-                                    twoFingerHoldProgress = 0f
-                                }
+                                // Resting-finger drift does NOT cancel
+                                // the hold: real fingers drift past slop
+                                // during a 500ms hold, and cancelling
+                                // left no re-arm, so the slider only
+                                // worked on a lucky still retry. Only a
+                                // real pinch (below) kills the arm.
                                 if (spanDelta >= twoFingerPinchSlopPx ||
                                     (zoom > 1f &&
                                         focalTravel >= twoFingerSwipeSlopPx)
@@ -2371,6 +2378,16 @@ fun PlayerScreen(
                             color = Color.White.copy(alpha = 0.25f + 0.6f * p),
                             radius = 2.5.dp.toPx(),
                             center = c,
+                        )
+                        // Thin ring outline around the fingertip while
+                        // the hold charges, growing with progress — the
+                        // same ring the lock-in flash draws, so the hold
+                        // reads identically before and after arming.
+                        drawCircle(
+                            color = Color.White.copy(alpha = 0.15f + 0.7f * p),
+                            radius = (34.dp + 24.dp * p).toPx(),
+                            center = c,
+                            style = Stroke(width = 2.5.dp.toPx()),
                         )
                     }
                 }
@@ -3476,6 +3493,9 @@ private fun fmt(f: Float): String =
  * an overshot hop can never end the wait early; a short tap simply
  * cancels out of the first hop when the lift kills the arm job.
  */
+internal fun twoFingerTakeover(count: Int, transitioned: Boolean): Boolean =
+    count >= 2 && transitioned
+
 internal suspend fun driveHoldGlow(startMs: Long, holdMs: Long, set: (Float) -> Unit) {
     while (true) {
         val elapsed = SystemClock.uptimeMillis() - startMs

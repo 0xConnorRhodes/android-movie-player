@@ -1,3 +1,7 @@
+* Two-finger hold glow and brightness
+
+Two resting fingers now show the hold glow and ring at both fingertips and arm brightness promptly. Finger drift during the hold no longer cancels it. The lock-in ring fade plays over real time.
+
 * Hold-to-brightness gestures and glow
 
 The hold glow now fills over real time instead of the frame clock, so it plays in full on devices whose frame clock leaps. Resting fingers may drift farther before a hold cancels. Double-tap, hold, and swipe adjusts brightness by default.

@@ -201,3 +201,13 @@ private fun HoldGateSurface(holdMs: Long, onFire: () -> Unit) {
             },
     )
 }
+
+class TwoFingerTakeoverTest {
+    @org.junit.Test fun takeoverOnlyOnTransition() {
+        // Regression: takeover cancels clear shared glow state; running
+        // them on every two-finger MOVE killed the hold glow.
+        org.junit.Assert.assertTrue(twoFingerTakeover(2, true))
+        org.junit.Assert.assertFalse(twoFingerTakeover(2, false))
+        org.junit.Assert.assertFalse(twoFingerTakeover(1, true))
+    }
+}

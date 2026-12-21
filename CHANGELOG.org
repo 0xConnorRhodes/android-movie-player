@@ -1,4 +1,4 @@
-* Keep playing orientation across screen off and on (v169)
+* Keep playing orientation across screen off and on (v173)
 
 Turning the screen off while a video plays in landscape no longer
 rotates the player to portrait first. The orientation in effect is

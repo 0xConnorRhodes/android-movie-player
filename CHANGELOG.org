@@ -1,4 +1,4 @@
-* Taps never fire the long press
+* Taps never fire the long press (v175)
 
 A short tap on the video opened the long-press zoom instead of the
 controls on some devices: since v172 the hold-to-arm watches gated on

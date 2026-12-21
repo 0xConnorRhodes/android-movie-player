@@ -48,3 +48,16 @@ development learnings live in the home repo
 - The README must not name the sync database product. Describe it as
   a document database (a README wording rule only; code, settings
   labels, and the database name are unchanged).
+
+## Changelog style
+
+CHANGELOG.org entries become the GitHub release notes verbatim (the
+release script stamps the (vN) heading and strips org date lines).
+Write them plainly: complete sentences that state what changed, what
+to expect, and the mechanism or numbers that matter. No mannered
+prose, no metaphors or fancy phrases standing in for plain
+statements, no em dashes. Connor stated this 2026-12-21 after the
+v172 entry shipped "gestures hold their nerve on the tablet";
+bin/android-release in the home repo now lints the entry it is about
+to publish and refuses the release when it fails, naming the
+offending text.

@@ -95,22 +95,22 @@ instead of assuming OGG everywhere. The transcription side detects
 the format from the upload and accepts every variant here, so a
 fallback clip is transcribed unchanged.
 
-* Gestures hold their nerve on the tablet: long-press glow, two-finger tap, double-tap swipe is volume (v172)
+* Tablet gesture fixes: long-press glow, two-finger tap stays play/pause, double-tap swipe is volume (v172)
 
-Three tablet-input defects, all about the moment a gesture "claims" the
-screen:
+Three tablet-input defects, all about the moment a gesture claims the
+screen.
 
 The long press fired its action (toggle zoom by default) with no
-visible warning — a deliberate hold looked like an instant misfire on
-contact. The hold now shows the same arming feedback the other hold
-gestures use: a fingertip glow fills over the whole 400ms delay and a
-ring flash confirms the action, and any commit to another path (a
-slide, a scrub, a second finger) cancels the glow with the arming job.
+visible warning, so a deliberate hold looked like an instant misfire
+on contact. The hold now shows the same arming feedback the other
+hold gestures use: a fingertip glow fills over the whole 400ms delay
+and a ring flash confirms the action. A slide, a scrub, or a second
+finger cancels the glow and the arming job.
 
 A two-finger tap that dwelled past the 500ms arming hold died as an
-abandoned gesture, and resting drift during the hold slid brightness —
-the exact opposite of the intended play/pause. The armed swipe now
-applies nothing until real vertical travel commits it (a tap drifts
+abandoned gesture, and resting drift during the hold slid brightness,
+the opposite of the intended play/pause. The armed swipe now applies
+nothing until real vertical travel commits it (a tap drifts
 50-150px of focal travel; the commit threshold is 20% of the view
 height, far above any tap drift and well inside every real swipe,
 anchored at the commit point so pre-slop jitter re-enters as nothing),
@@ -123,20 +123,21 @@ as brightness: a human double-tap-then-swipe rests on the second
 press long enough (600ms) to arm the hold, and the swipe then dragged
 brightness where volume was wanted. The default binding of the armed
 drag is now VOLUME (live slider during the drag, the same
-commit-gated sweep), so every road a double-tap swipe can take ends
-at volume, whatever the rest length; brightness stays on the two-finger
-hold swipe, and the brightness binding remains available in Settings
-(the gesture page's pair remap) with the same live tracking. Continuous
-tracking stays tied to matching up/down pairs — resolved once per
-gesture now, in a pure resolver with unit tests — and a mismatched pair
-keeps the discrete step-on-lift dispatch.
+commit-gated sweep), so every path a double-tap swipe can take ends
+at volume, whatever the rest length. Brightness stays on the
+two-finger hold swipe, and the brightness binding remains available
+in Settings (the gesture page's pair remap) with the same live
+tracking. Continuous tracking stays tied to matching up/down pairs,
+resolved once per gesture now, in a pure resolver with unit tests; a
+mismatched pair keeps the discrete step-on-lift dispatch.
 
 e2e: gesture-defaults gained the long-press glow and cancel legs and
 the dwelling two-finger tap (must toggle play/pause, no brightness
 pill); dtap-hold-brightness runs the full arming mechanics against the
 default volume binding and re-runs the brightness legs with the pair
 remapped through the persisted gesture map. The HUD asserts read the
-pills in-flight — the ~2s post-lift linger always lost the dump race.
+pills in-flight because the ~2s post-lift linger always lost the dump
+race.
 * Finished videos keep out of Recents (v166)
 
 

@@ -1,13 +1,12 @@
-* Keep playing orientation across screen off and on (v172)
+* Keep playing orientation across screen off and on (v169)
 
 Turning the screen off while a video plays in landscape no longer
 rotates the player to portrait first. The orientation in effect is
 locked while the screen is off and sensor rotation resumes on wake.
-* Settings import applies immediately
+* Settings import applies immediately (v169)
 
 Importing settings now reconfigures the running app: the catalog refreshes and stale setup errors clear without a relaunch.
 
-* Theme setting: System, Light, or Dark (v168)
 * Downloads-only library: the whole-folder sync mode removed (v171)
 
 The app now has one library model: the folder shows the full server
@@ -55,7 +54,7 @@ device theme as before. Light and Dark pin the app to that scheme
 regardless of the device theme, and the choice persists across
 restarts and updates. The video player stays dark in every mode.
 
-* Downloads retry themselves after a stream reset
+* Downloads retry themselves after a stream reset (v167)
 
 A large download could die partway with a stream reset error and
 sit failed until a manual retry, even though the partial file was
@@ -96,7 +95,7 @@ instead of assuming OGG everywhere. The transcription side detects
 the format from the upload and accepts every variant here, so a
 fallback clip is transcribed unchanged.
 
-* Gestures hold their nerve on the tablet: long-press glow, two-finger tap, double-tap swipe is volume (v168)
+* Gestures hold their nerve on the tablet: long-press glow, two-finger tap, double-tap swipe is volume (v172)
 
 Three tablet-input defects, all about the moment a gesture "claims" the
 screen:

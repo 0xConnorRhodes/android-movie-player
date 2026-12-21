@@ -166,32 +166,30 @@ fun HomeScreen(
             TopAppBar(
                 title = { Text("Movie Player") },
                 actions = {
-                    if (App.get().settings.showUndownloadedState.value) {
-                        IconButton(onClick = onOpenSearch) {
-                            Icon(Icons.Filled.Search, contentDescription = "Search")
+                    IconButton(onClick = onOpenSearch) {
+                        Icon(Icons.Filled.Search, contentDescription = "Search")
+                    }
+                    val activeDownloads = App.get().downloads.records
+                        .collectAsState().value.count {
+                            it.status ==
+                                com.connor.movieplayer.downloads
+                                    .DownloadStatus.DOWNLOADING ||
+                            it.status ==
+                                com.connor.movieplayer.downloads
+                                    .DownloadStatus.QUEUED
                         }
-                        val activeDownloads = App.get().downloads.records
-                            .collectAsState().value.count {
-                                it.status ==
-                                    com.connor.movieplayer.downloads
-                                        .DownloadStatus.DOWNLOADING ||
-                                    it.status ==
-                                    com.connor.movieplayer.downloads
-                                        .DownloadStatus.QUEUED
-                            }
-                        IconButton(onClick = onOpenDownloads) {
-                            BadgedBox(
-                                badge = {
-                                    if (activeDownloads > 0) {
-                                        Badge { Text("$activeDownloads") }
-                                    }
+                    IconButton(onClick = onOpenDownloads) {
+                        BadgedBox(
+                            badge = {
+                                if (activeDownloads > 0) {
+                                    Badge { Text("$activeDownloads") }
                                 }
-                            ) {
-                                Icon(
-                                    Icons.Filled.Download,
-                                    contentDescription = "Downloads",
-                                )
                             }
+                        ) {
+                            Icon(
+                                Icons.Filled.Download,
+                                contentDescription = "Downloads",
+                            )
                         }
                     }
                     IconButton(onClick = onOpenSettings) {

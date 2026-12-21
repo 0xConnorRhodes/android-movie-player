@@ -151,4 +151,18 @@ class SettingsImportTest {
             SettingsImport.FIELD_SECTIONS.values.toSet(),
         )
     }
+
+    @Test
+    fun importFiresConnectionChangedForReconfiguration() {
+        val store = SettingsStore(context, PlainCipher())
+        var fired = 0
+        store.onConnectionChanged = { fired++ }
+        val parsed = SettingsImport.parse(bundle(
+            "\"syncServerUrl\": \"https://db.example.com\"," +
+            "\"syncUsername\": \"u\",\"syncPassword\": \"pw\"," +
+            "\"catalogUrl\": \"https://cat.example.com\""))
+        SettingsImport.apply(parsed, store)
+        assertTrue("import must signal reconfiguration", fired > 0)
+        assertTrue(store.catalogConfig() != null)
+    }
 }

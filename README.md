@@ -4,8 +4,11 @@ Custom Android movie player with advanced playback controls and gesture support.
 
 A folder-based video player. You grant it folders through the system folder
 picker (no broad storage permission), it builds its library from what is in
-them, and it remembers where you left off. Optional sync keeps playback
-progress consistent between devices through your own document database.
+them, and it remembers where you left off. The library shows the full
+catalog from your own server merged with the files on the device; videos
+not on the device download into the folder at their catalog path. Optional
+sync keeps playback progress consistent between devices through your own
+document database.
 
 ## Functions
 
@@ -13,6 +16,15 @@ progress consistent between devices through your own document database.
   and folders, multi-select with bulk delete, remove entries from Recents,
   and see which videos you have already finished. A cache makes folder
   listings instant; refreshes happen in the background.
+- **Downloads.** The folder list merges local files with the server catalog:
+  every video in the library shows even when it is not on this device,
+  marked not downloaded, with size, duration, and thumbnail. One tap
+  downloads it into the same relative path under the granted folder, so
+  progress sync keeps working; the queue runs in the background (Wi-Fi only
+  by default, one-off "Download now" override) and resumes after a restart.
+  After each completed catalog refresh the device mirrors the server: local
+  files the server no longer lists are deleted. Delete means everywhere:
+  one confirmation removes the video from the server and every device.
 - **Resume.** Each file keeps its playback position, speed, and volume gain.
   Reopening continues where you stopped; a finished video restarts from the
   top.

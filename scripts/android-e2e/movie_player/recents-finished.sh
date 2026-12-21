@@ -265,26 +265,24 @@ if ! e2e_text_on_screen "recents_show"; then
 fi
 open_show
 
-# --- setup: selective downloads on (Search lives behind that setting) --------
-# Seeded straight into the settings prefs before launch: on a pristine AVD
-# the toggle is three screens deep, and the debug build allows run-as.
-# The sparse map is fine — every other key reads through a default.
+# --- setup: nothing to flip; Search is always in the home app bar -----------
+# Seeded prefs are still written (empty map) so the reset below starts from
+# a known file; the debug build allows run-as.
 adb_e shell "run-as $PKG sh -c 'mkdir -p shared_prefs && cat > shared_prefs/settings.xml'" <<'XML' >/dev/null
 <?xml version='1.0' encoding='utf-8' standalone='yes' ?>
 <map>
-    <boolean name="show_undownloaded" value="true" />
 </map>
 XML
 adb_e shell am force-stop "$PKG"
 e2e_launch "$PKG"
 e2e_wait_text "Movie Player" 30
-# The seeded setting shows the Search button in the home app bar.
+# The home app bar always shows Search now.
 for i in $(seq 1 10); do
     e2e_node_center "Search" >/dev/null 2>&1 && break
     sleep 1
 done
 e2e_node_center "Search" >/dev/null 2>&1 \
-    || fail "seeded selective-downloads setting did not surface Search"
+    || fail "Search did not appear in the home app bar"
 e2e_dismiss_cling
 e2e_tap_text "Folders"
 sleep 2

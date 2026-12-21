@@ -129,23 +129,18 @@ class App : Application() {
         recentsRepo = RecentsRepository(
             this, recents, positions, sync, remoteWatch,
             catalogRelpaths = {
-                if (settings.showUndownloaded) {
-                    catalog.items.value.map { it.relpath }.toSet()
-                } else {
-                    emptySet()
-                }
+                catalog.items.value.map { it.relpath }.toSet()
             },
         )
         player = PlayerConnection(this, positions, recents, sync)
         player.connect()
-        // Selective downloads: catalog cache, mirror rule, and the
-        // background queue. Inert while the per-device setting is
-        // off; the catalog refreshes in the background on app open
+        // Downloads: catalog cache, mirror rule, and the background
+        // queue. The catalog refreshes in the background on app open
         // and queued downloads resume where they stopped.
         catalogApi = CatalogApi(config = { settings.catalogConfig() })
         lateinit var queueRef: DownloadQueue
         catalog = CatalogStore(
-            this, catalogApi, settings, browseRoot,
+            this, catalogApi, browseRoot,
             downloads = { queueRef },
             onLocalChanged = { },
         )
@@ -154,10 +149,12 @@ class App : Application() {
             onLocalChanged = { catalog.bumpLocalRevision() },
         )
         queueRef = downloads
-        if (settings.showUndownloaded) {
+        settings.onConnectionChanged = {
+            catalog.clearError()
             catalog.refreshInBackground()
-            downloads.kick()
         }
+        catalog.refreshInBackground()
+        downloads.kick()
         syncScope.launch {
             network.unmetered.collect { unmetered ->
                 if (unmetered) downloads.kick()

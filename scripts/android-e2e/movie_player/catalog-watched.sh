@@ -116,15 +116,14 @@ adb_e shell mkdir -p "$SHOW"
 adb_e push "$ASSETS/e2e-short.mp4" "$SHOW/01-down-watched.mp4" >/dev/null
 
 adb_e shell am force-stop "$PKG"
-# show_undownloaded turns the unified library on; catalog_url points at the
-# stub; api_base at the throwaway CouchDB. Nothing baked in: the password
-# half of the setup is entered through the Settings UI below.
+# catalog_url points at the stub; api_base at the throwaway CouchDB.
+# Nothing baked in: the password half of the setup is entered through
+# the Settings UI below.
 adb_e shell "run-as $PKG sh -c 'mkdir -p shared_prefs && cat > shared_prefs/settings.xml'" <<XML
 <?xml version='1.0' encoding='utf-8' standalone='yes' ?>
 <map>
     <boolean name="sync_enabled" value="true" />
     <boolean name="logging_enabled" value="true" />
-    <boolean name="show_undownloaded" value="true" />
     <string name="api_base">http://10.0.2.2:$PORT</string>
     <string name="catalog_url">http://10.0.2.2:$CPORT</string>
 </map>

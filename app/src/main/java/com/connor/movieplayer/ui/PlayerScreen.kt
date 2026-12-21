@@ -586,6 +586,29 @@ fun PlayerScreen(
         }
 
         applyRotationSetting()
+        // FULL_SENSOR has no sensor input while the display is off, so the
+        // system falls back to portrait on screen off and the player must
+        // rotate back on wake. Lock the orientation in effect when the
+        // player pauses (screen off, PiP, background) and restore sensor
+        // rotation on resume, so screen off and on changes nothing.
+        val pauseObserver = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_PAUSE -> activity?.let { a ->
+                    @Suppress("DEPRECATION")
+                    val rotation = a.windowManager.defaultDisplay.rotation
+                    a.requestedOrientation = orientationForRotation(rotation)
+                }
+                Lifecycle.Event.ON_RESUME -> {
+                    // Keep the lock briefly so wake shows the locked
+                    // orientation, then hand back to the sensor.
+                    Handler(Looper.getMainLooper()).postDelayed(
+                        { applyRotationSetting() }, 1500,
+                    )
+                }
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(pauseObserver)
         val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
             override fun onChange(selfChange: Boolean) = applyRotationSetting()
         }
@@ -595,6 +618,7 @@ fun PlayerScreen(
             observer,
         )
         onDispose {
+            lifecycleOwner.lifecycle.removeObserver(pauseObserver)
             context.contentResolver.unregisterContentObserver(observer)
             activity?.requestedOrientation = original
                 ?: ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
@@ -3293,10 +3317,10 @@ fun PlayerScreen(
             }
         }
 
-        // Finish bar (selective downloads): a downloaded catalog
-        // video that just ended offers Remove download in a
-        // non-blocking bar over the player. Auto-dismisses; autoplay
-        // advance changes the item and hides it.
+        // Finish bar: a downloaded catalog video that just ended
+        // offers Remove download in a non-blocking bar over the
+        // player. Auto-dismisses; autoplay advance changes the item
+        // and hides it.
         FinishRemoveBar(ended = ended, uri = uri)
 
     }
@@ -3572,13 +3596,12 @@ internal fun ChromeScroller(
 /**
  * Non-blocking bar over the player when a downloaded catalog video
  * finishes: Remove download frees the device copy and keeps the
- * server copy. Shows only in selective-downloads mode, only for a
- * video in the catalog, and auto-dismisses after a few seconds.
+ * server copy. Shows only for a video in the catalog, and
+ * auto-dismisses after a few seconds.
  */
 @Composable
 private fun BoxScope.FinishRemoveBar(ended: Boolean, uri: String?) {
     val app = App.get()
-    if (!app.settings.showUndownloadedState.value) return
     val catalog by app.catalog.items.collectAsState()
     val relpath = remember(uri) {
         val root = app.library.roots().firstOrNull()
@@ -3624,4 +3647,13 @@ private fun BoxScope.FinishRemoveBar(ended: Boolean, uri: String?) {
             }
         }
     }
+}
+
+
+/** Fixed orientation matching a display rotation, for locking in place. */
+internal fun orientationForRotation(rotation: Int): Int = when (rotation) {
+    android.view.Surface.ROTATION_90 -> ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+    android.view.Surface.ROTATION_180 -> ActivityInfo.SCREEN_ORIENTATION_REVERSE_PORTRAIT
+    android.view.Surface.ROTATION_270 -> ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE
+    else -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
 }

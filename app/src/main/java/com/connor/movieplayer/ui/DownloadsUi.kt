@@ -86,8 +86,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * Unified-library rows and the Downloads and Search screens for
- * selective downloads. Undownloaded rows keep the downloaded row
+ * Unified-library rows and the Downloads and Search screens. The
+ * library is always the full catalog merged with local files;
+ * undownloaded rows keep the downloaded row
  * layout (thumbnail, name, meta line) plus the download mark, so
  * the library reads as one list.
  */
@@ -120,9 +121,14 @@ fun UnifiedDirRow(
     onToggleStar: () -> Unit,
     onClick: () -> Unit,
     onDownloadAll: () -> Unit,
+    onRename: () -> Unit,
     onDelete: () -> Unit,
 ) {
     val menuState = rememberLongPressMenuState()
+    // An empty folder reads as used up: translucent icon, dimmed name —
+    // the same treatment an empty folder had before downloads were the
+    // only mode.
+    val empty = entry.isEmpty
     Box {
         Row(
             modifier = Modifier
@@ -134,7 +140,11 @@ fun UnifiedDirRow(
             Icon(
                 Icons.Filled.Folder,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
+                tint = if (empty) {
+                    MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
+                } else {
+                    MaterialTheme.colorScheme.primary
+                },
                 modifier = Modifier.size(40.dp),
             )
             Column(
@@ -145,6 +155,11 @@ fun UnifiedDirRow(
                 Text(
                     text = entry.name,
                     style = MaterialTheme.typography.bodyLarge,
+                    color = if (empty) {
+                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.62f)
+                    } else {
+                        Color.Unspecified
+                    },
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -174,6 +189,7 @@ fun UnifiedDirRow(
             onDismiss = { menuState.dismiss() },
             onRemove = null,
             onDelete = onDelete,
+            onRename = onRename,
             deleteLabel = "Delete folder everywhere",
             extraItems = {
                 DropdownMenuItem(
@@ -248,6 +264,10 @@ fun UnifiedMediaRow(
     // for both, and a selected row is being acted on so it keeps full
     // strength.
     val dim = watch.finished && !isSelected
+    // A selected row is being acted on, so it keeps full strength. The
+    // used-up row reads as one: dimmed thumbnail, name, meta line, and
+    // play affordance, matching the empty-folder treatment.
+    val dimRow = if (dim) Modifier.alpha(0.5f) else Modifier
     Box {
         Row(
             modifier = Modifier
@@ -261,7 +281,7 @@ fun UnifiedMediaRow(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(
-                modifier = Modifier
+                modifier = dimRow
                     .size(width = 64.dp, height = 40.dp)
                     .clip(RoundedCornerShape(6.dp))
                     .background(
@@ -317,8 +337,9 @@ fun UnifiedMediaRow(
                 Text(
                     text = metaLine(entry, watch.resumeMs, online),
                     style = MaterialTheme.typography.labelSmall,
-                    color = when (entry.state) {
-                        DownloadState.FAILED -> MaterialTheme.colorScheme.error
+                    color = when {
+                        entry.state == DownloadState.FAILED -> MaterialTheme.colorScheme.error
+                        dim -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.62f)
                         else -> MaterialTheme.colorScheme.onSurfaceVariant
                     },
                     maxLines = 2,
@@ -339,7 +360,8 @@ fun UnifiedMediaRow(
                 DownloadState.DOWNLOADED -> Icon(
                     Icons.Filled.PlayCircle,
                     contentDescription = "Play",
-                    tint = MaterialTheme.colorScheme.primary,
+                    tint = MaterialTheme.colorScheme.primary
+                        .copy(alpha = if (dim) 0.5f else 1f),
                     modifier = Modifier.padding(start = 8.dp),
                 )
                 DownloadState.UNDOWNLOADED -> IconButton(onClick = onDownload) {

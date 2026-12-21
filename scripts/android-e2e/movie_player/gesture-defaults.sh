@@ -213,6 +213,41 @@ sleep 1.2
 osd_visible || { echo "FAIL: single tap did not show controls"; exit 1; }
 e2e_screenshot 03-single-tap-showed-osd
 
+# --- 2b. short-tap duration sweep: a press of any duration under the
+# 400ms hold threshold is a TAP (controls toggle, video stays 1x, play
+# state untouched), never a hold. Runs against a hidden OSD, one
+# duration at a time, so each tap's flip is read cleanly. The v172
+# regression (MediaPad, API 24) fired the long-press zoom ~20ms into
+# every tap; this leg pins the boundary on the injection side. ---
+for d in 10 25 50 100 150 250 350; do
+    # baseline: OSD hidden
+    if osd_visible; then
+        adb_e shell input tap $CENTER_X $CENTER_Y
+        sleep 1
+    fi
+    S_before=$(play_state)
+    adb_e shell input swipe $CENTER_X $CENTER_Y $CENTER_X $CENTER_Y $d
+    sleep 1.2
+    osd_visible || { echo "FAIL: ${d}ms tap did not show controls (classified as something else)"; exit 1; }
+    S_after=$(play_state)
+    if [ -n "$S_before" ] && [ -n "$S_after" ] && [ "$S_before" != "$S_after" ]; then
+        echo "FAIL: ${d}ms tap toggled play/pause (double-tap misclassification)"; exit 1
+    fi
+    adb_e shell input tap $CENTER_X $CENTER_Y   # hide OSD for the next round
+    sleep 0.8
+    if osd_visible; then echo "FAIL: cleanup tap did not hide controls"; exit 1; fi
+done
+
+# the sweep must leave zoom at 1x: the long-press baseline below zooms
+# IN on the first hold — if any sweep tap had zoomed, this hold would
+# zoom OUT and the follow-up hold would not re-zoom. Held zoom state is
+# verified visually via the screenshots.
+adb_e shell input swipe $CENTER_X $CENTER_Y $CENTER_X $CENTER_Y 500
+sleep 0.8
+e2e_screenshot 03c-after-tap-sweep-long-press-zoomed
+adb_e shell input swipe $CENTER_X $CENTER_Y $CENTER_X $CENTER_Y 500
+sleep 0.8
+
 # --- 3. long press toggles zoom (video scales), controls stay up ---
 adb_e shell input swipe $CENTER_X $CENTER_Y $CENTER_X $CENTER_Y 500
 sleep 0.8

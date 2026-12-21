@@ -1193,6 +1193,23 @@ fun PlayerScreen(
                     // never arms it at all: a lazy second press used to fire
                     // TOGGLE_ZOOM mid-gesture and dump a zoomed video back to 1x
                     // under the double-tap / volume attempt.
+                    // Tap-and-hold fires the long-press action (toggle zoom by
+                    // default). The hold is VISIBLE: a fingertip glow fills over
+                    // the whole delay and a ring flash confirms the fire, so a
+                    // deliberate hold never feels like an instant misfire.
+                    // Cancelled if the finger moves past slop or a second finger
+                    // joins (the glow dies with the job). A press that could
+                    // still be the second half of a double tap or a tap-swipe
+                    // never arms it at all: a lazy second press used to fire
+                    // TOGGLE_ZOOM mid-gesture and dump a zoomed video back to 1x
+                    // under the double-tap / volume attempt.
+                    //
+                    // The gate is WALL-CLOCK (awaitHoldMs), never the glow
+                    // tween: the tween is the visual fill only. Gating on the
+                    // animation lets a frame-clock leap finish a 400ms tween
+                    // one tick into a tap, and every tap then fires the
+                    // long-press zoom (v172 regression on the API 24 MediaPad).
+                    val downAtMs = trace.startT
                     val longPressJob: Job? =
                         if (downForDoubleTap || tapSwipeArmed) null
                         else scope.launch {
@@ -1206,14 +1223,23 @@ fun PlayerScreen(
                             holdGlowB = singlePrev
                             twoFingerHoldProgress = 0f
                             holdGlowOn = true
-                            // The fill IS the delay: when it completes, the
-                            // hold is old enough to act (ControlsLongPressMs).
-                            animate(
-                                0f, 1f,
-                                animationSpec = tween(
-                                    PlayerConfig.ControlsLongPressMs.toInt()
-                                ),
-                            ) { v, _ -> twoFingerHoldProgress = v }
+                            launch {
+                                animate(
+                                    0f, 1f,
+                                    animationSpec = tween(
+                                        PlayerConfig.ControlsLongPressMs.toInt()
+                                    ),
+                                ) { v, _ -> twoFingerHoldProgress = v }
+                            }
+                            awaitHoldMs(downAtMs, PlayerConfig.ControlsLongPressMs)
+                            if (BuildConfig.DEBUG) {
+                                Log.w(
+                                    "GestureHold",
+                                    "gate open wallMs=" +
+                                        (SystemClock.uptimeMillis() - downAtMs) +
+                                        " sigMove=$significantMove ptrs=$maxPointers",
+                                )
+                            }
                             // A lift before now cancelled this job at gesture-end
                             // cleanup, so reaching this line means the finger is
                             // still resting.
@@ -1229,6 +1255,13 @@ fun PlayerScreen(
                                 holdGlowOn = false
                                 twoFingerHoldProgress = 0f
                                 armedFlashSeq++
+                                if (BuildConfig.DEBUG) {
+                                    Log.w(
+                                        "GestureHold",
+                                        "longPress fired wallMs=" +
+                                            (SystemClock.uptimeMillis() - downAtMs),
+                                    )
+                                }
                                 val action = gestures.map[PlayerGesture.LONG_PRESS]
                                     ?: PlayerAction.NONE
                                 trace.type = "longPress"
@@ -1280,12 +1313,16 @@ fun PlayerScreen(
                             holdGlowB = singlePrev
                             twoFingerHoldProgress = 0f
                             holdGlowOn = true
-                            animate(
-                                0f, 1f,
-                                animationSpec = tween(
-                                    PlayerConfig.DoubleTapHoldArmMs.toInt()
-                                ),
-                            ) { v, _ -> twoFingerHoldProgress = v }
+                            val armStartMs = SystemClock.uptimeMillis()
+                            launch {
+                                animate(
+                                    0f, 1f,
+                                    animationSpec = tween(
+                                        PlayerConfig.DoubleTapHoldArmMs.toInt()
+                                    ),
+                                ) { v, _ -> twoFingerHoldProgress = v }
+                            }
+                            awaitHoldMs(armStartMs, PlayerConfig.DoubleTapHoldArmMs)
                             // Same still-hold check shape as the long-press
                             // job. A lift before now cancelled this job at
                             // gesture-end cleanup, so reaching this line
@@ -1496,16 +1533,25 @@ fun PlayerScreen(
                                 twoFingerOriginA = a
                                 twoFingerOriginB = b
                                 // Fresh two-finger phase: start (or restart)
-                                // the hold-to-arm watch.
+                                // the hold-to-arm watch, gated on WALL time
+                                // from the transition (same reasoning as the
+                                // long-press gate: a frame-clock tween is a
+                                // visual here, never the threshold).
+                                val holdStartMs = SystemClock.uptimeMillis()
                                 twoFingerHoldJob?.cancel()
                                 twoFingerHoldJob = scope.launch {
                                     twoFingerHoldProgress = 0f
                                     holdGlowSingle = false
                                     holdGlowOn = true
-                                    animate(
-                                        0f, 1f,
-                                        animationSpec = tween(PlayerConfig.TwoFingerHoldMs.toInt()),
-                                    ) { v, _ -> twoFingerHoldProgress = v }
+                                    launch {
+                                        animate(
+                                            0f, 1f,
+                                            animationSpec = tween(
+                                                PlayerConfig.TwoFingerHoldMs.toInt()
+                                            ),
+                                        ) { v, _ -> twoFingerHoldProgress = v }
+                                    }
+                                    awaitHoldMs(holdStartMs, PlayerConfig.TwoFingerHoldMs)
                                     if (twoFingerMode == TwoFingerMode.UNDECIDED &&
                                         !significantMove && downIds.size >= 2
                                     ) {
@@ -1956,6 +2002,16 @@ fun PlayerScreen(
                         // still release [dragging], or the position poller
                         // stays frozen and the controls never auto-hide.
                         if (scrubbing) commitScrub()
+                        // A cancelled gesture never reaches the post-loop
+                        // cleanup below, so the arm watches would survive a
+                        // pointerInput restart and could fire against stale
+                        // state long after the finger lifted. Kill them here
+                        // as well (idempotent on the normal exit path).
+                        cancelLongPressArm()
+                        twoFingerHoldJob?.cancel()
+                        cancelDtapHold()
+                        holdGlowOn = false
+                        twoFingerHoldProgress = 0f
                     }
 
                     cancelLongPressArm()
@@ -3429,6 +3485,36 @@ private suspend fun runFling(
 
 private fun fmt(f: Float): String =
     if (f.isNaN()) "NaN" else "%.0f".format(f)
+
+/**
+ * Suspend until at least [holdMs] of real time has elapsed since
+ * [startUptimeMs]. Hold-to-arm gestures gate on this wall-clock wait,
+ * never on a frame-driven animation: on some stacks the frame clock
+ * hands a tween its whole duration in one tick (the API 24 MediaPad
+ * finished every v172 hold glow ~20ms into the touch, so every tap
+ * fired the long-press zoom), and only [SystemClock.uptimeMillis] is
+ * trusted as the hold threshold. The delay hop re-reads the clock, so
+ * an overshot hop can never end the wait early; a short tap simply
+ * cancels out of the first hop when the lift kills the arm job.
+ */
+internal suspend fun awaitHoldMs(
+    startUptimeMs: Long,
+    holdMs: Long,
+    nowMs: () -> Long = SystemClock::uptimeMillis,
+) {
+    while (true) {
+        val remaining = holdMs - (nowMs() - startUptimeMs)
+        if (BuildConfig.DEBUG) {
+            Log.w(
+                "GestureHold",
+                "hop remaining=$remaining (now-start=" +
+                    (nowMs() - startUptimeMs) + ")",
+            )
+        }
+        if (remaining <= 0L) return
+        delay(remaining)
+    }
+}
 
 /**
  * Lightweight per-gesture accumulator. One of these is serialized into a single

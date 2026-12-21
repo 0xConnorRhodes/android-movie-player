@@ -19,6 +19,10 @@ class SettingsStore(
     context: Context,
     private val cipher: SecretCipher = KeystoreCipher(),
 ) {
+    /** Fired after any connection setting changes, import or manual.
+     *  Consumers reconfigure from current values; stale errors clear. */
+    var onConnectionChanged: (() -> Unit)? = null
+
     private val prefs = context.applicationContext
         .getSharedPreferences("settings", Context.MODE_PRIVATE)
     private val appContext = context.applicationContext
@@ -149,11 +153,13 @@ class SettingsStore(
     fun setApiBase(base: String) {
         prefs.edit { putString(KEY_API_BASE, base) }
         apiBaseState.value = base
+        onConnectionChanged?.invoke()
     }
 
     fun setSyncUsername(user: String) {
         prefs.edit { putString(KEY_SYNC_USER, user) }
         syncUsernameState.value = user
+        onConnectionChanged?.invoke()
     }
 
     fun setSyncPassword(password: String) {
@@ -163,6 +169,7 @@ class SettingsStore(
             prefs.edit { putString(KEY_SYNC_PASSWORD_ENC, cipher.encrypt(password)) }
         }
         syncPasswordState.value = password
+        onConnectionChanged?.invoke()
     }
 
     // --- Ask agent (snowflake: message your agent from the player) ---
@@ -185,6 +192,7 @@ class SettingsStore(
     fun setAgentUrl(url: String) {
         prefs.edit { putString(KEY_AGENT_URL, url.trim()) }
         agentUrlState.value = url.trim()
+        onConnectionChanged?.invoke()
     }
 
     fun setAgentToken(token: String) {
@@ -194,6 +202,7 @@ class SettingsStore(
             prefs.edit { putString(KEY_AGENT_TOKEN_ENC, cipher.encrypt(token)) }
         }
         agentTokenState.value = token
+        onConnectionChanged?.invoke()
     }
 
     // --- Selective downloads (server catalog) ---
@@ -209,6 +218,7 @@ class SettingsStore(
     fun setShowUndownloaded(on: Boolean) {
         prefs.edit { putBoolean(KEY_SHOW_UNDOWNLOADED, on) }
         showUndownloadedState.value = on
+        onConnectionChanged?.invoke()
     }
 
     // Catalog server URL. Auth reuses the sync username and password
@@ -232,6 +242,7 @@ class SettingsStore(
     fun setCatalogUrl(url: String) {
         prefs.edit { putString(KEY_CATALOG_URL, url.trim()) }
         catalogUrlState.value = url.trim()
+        onConnectionChanged?.invoke()
     }
 
 

@@ -154,6 +154,10 @@ class App : Application() {
             onLocalChanged = { catalog.bumpLocalRevision() },
         )
         queueRef = downloads
+        settings.onConnectionChanged = {
+            catalog.clearError()
+            if (settings.showUndownloaded) catalog.refreshInBackground()
+        }
         if (settings.showUndownloaded) {
             catalog.refreshInBackground()
             downloads.kick()

@@ -10,9 +10,33 @@ import kotlinx.coroutines.flow.StateFlow
  * per-app preamps attach per-session DynamicsProcessing input gain (true
  * dB) with LoudnessEnhancer fallback; a dB value means the same thing in
  * every app (movie_player, podcasts, audiobook_player, audio_preamp).
- * Range -25..+25 dB, per-file override over the app default.
+ * audio_preamp is the benchmark app; its range and 0.5 dB step are the
+ * slider contract here too (the standard grandfathered the old ±25 dB,
+ * the 2026-12 MediaPad over-attenuation report retired that).
+ *
+ * Sub-DynamicsProcessing stacks (below API 28, or wherever the DP
+ * constructor fails) never feed negative gains to a per-session
+ * LoudnessEnhancer: a -5 dB dial measured ~-56 dB of real attenuation
+ * there (the 2026-12-20 MediaPad report: -1..-2 "drastic", -5..-10
+ * "effectively silent"). Negatives go through [toPlayerVolume] — the
+ * player's own volume scalar, exact true dB on every stack — and the LE
+ * carries boosts only, pinned to 0 when idle.
  */
 object Preamp {
+    /** Slider range and step — audio_preamp's slider contract. */
+    const val MIN_DB = -50f
+    const val MAX_DB = 15f
+    const val STEP_DB = 0.5f
+
+    /** E2E lever (same pattern as audio_preamp's force_le): when true,
+     *  SessionPreamp skips the DynamicsProcessing attempt so the
+     *  fallback path runs on any API — that is the only way to measure
+     *  the fallback's behavior on a modern AVD, where DP always
+     *  constructs. Set from MainActivity's force_fallback_effect
+     *  intent extra; normal launches never touch it. */
+    @Volatile
+    var forceFallbackEffect: Boolean = false
+
     private val _gainDb = MutableStateFlow(0f)
     val gainDb: StateFlow<Float> = _gainDb
 
@@ -20,8 +44,26 @@ object Preamp {
         _gainDb.value = gainDb
     }
 
+    /** Compose Slider `steps` for the 0.5 dB grid (gaps between stops). */
+    fun sliderSteps(): Int = ((MAX_DB - MIN_DB) / STEP_DB).toInt() - 1
+
     /** True millibels for [android.media.audiofx.LoudnessEnhancer.setTargetGain]
      *  — FEEDS THE LE FALLBACK ONLY (per-session LE with negative targets
      *  over-attenuates grossly; DP takes true dB directly). */
-    fun toTargetGain(db: Float): Int = (db * 1000).toInt()
+    fun toTargetGain(db: Float): Int = Math.round(db * 1000f)
+
+    /** Amplitude scalar (10^(dB/20)) that applies [db] as true dB through
+     *  the player volume — the negative-gain path where no
+     *  DynamicsProcessing exists. Positive dials return 1f: boosts go
+     *  through the LE, never a >1.0 volume (clipping), and the scalar
+     *  must neutralize to exactly unity first so the two paths never
+     *  stack. */
+    fun toPlayerVolume(db: Float): Float =
+        if (db <= 0f) Math.pow(10.0, (db / 20.0).toDouble()).toFloat() else 1f
+
+    /** Pill/readout label: explicit sign, one decimal, no unit — the
+     *  callers append "dB". Matches audio_preamp's PreampMath.formatDb
+     *  number format. */
+    fun formatDb(db: Float): String =
+        if (db == 0f) "0.0" else String.format(java.util.Locale.US, "%+.1f", db)
 }

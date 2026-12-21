@@ -11,6 +11,7 @@ import com.connor.movieplayer.GestureDefaults
 import com.connor.movieplayer.downloads.CatalogConfig
 import com.connor.movieplayer.PlayerAction
 import com.connor.movieplayer.PlayerGesture
+import com.connor.movieplayer.player.Preamp
 import com.connor.movieplayer.player.SkipSilenceTuning
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -46,11 +47,16 @@ class SettingsStore(
     // --- Preamp (apps/android/learnings/preamp-db-standard.md) ---
 
     val defaultGainDbState = mutableStateOf(prefs.getFloat(KEY_DEFAULT_GAIN, 0f))
-    val defaultGainDb: Float get() = defaultGainDbState.value
+
+    /** Coerced on read: stored values from the retired ±25 dB slider can
+     *  sit above the audio_preamp range's +15 ceiling. */
+    val defaultGainDb: Float
+        get() = defaultGainDbState.value.coerceIn(Preamp.MIN_DB, Preamp.MAX_DB)
 
     fun setDefaultGainDb(gain: Float) {
-        prefs.edit { putFloat(KEY_DEFAULT_GAIN, gain.coerceIn(-25f, 25f)) }
-        defaultGainDbState.value = gain.coerceIn(-25f, 25f)
+        val clamped = gain.coerceIn(Preamp.MIN_DB, Preamp.MAX_DB)
+        prefs.edit { putFloat(KEY_DEFAULT_GAIN, clamped) }
+        defaultGainDbState.value = clamped
     }
 
     // --- Skip silence ---

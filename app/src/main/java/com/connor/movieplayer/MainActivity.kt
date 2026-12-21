@@ -29,6 +29,7 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.core.content.ContextCompat
 import androidx.media3.common.VideoSize
 import com.connor.movieplayer.player.PipDismissal
+import com.connor.movieplayer.player.Preamp
 import com.connor.movieplayer.ui.GesturesScreen
 import com.connor.movieplayer.ui.DownloadsScreen
 import com.connor.movieplayer.ui.HomeScreen
@@ -180,6 +181,11 @@ class MainActivity : ComponentActivity() {
         applyBarStyle(App.get().settings.themeMode.isDark(systemDark))
         ensureNotificationPermission()
         captureImportIntent(intent)
+        // E2E lever: force the preamp's fallback effect path on any API
+        // (the only way to measure it where DP always constructs —
+        // mirrors audio_preamp's force_le). Normal launches never set it.
+        Preamp.forceFallbackEffect =
+            intent?.getBooleanExtra("force_fallback_effect", false) ?: false
         setContent {
             MovieTheme {
                 Surface(modifier = Modifier.fillMaxSize()) {
@@ -201,6 +207,8 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         captureImportIntent(intent)
+        Preamp.forceFallbackEffect =
+            intent.getBooleanExtra("force_fallback_effect", false)
     }
 
     /**

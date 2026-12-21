@@ -2,6 +2,7 @@ package com.connor.movieplayer.data
 
 import android.content.Context
 import androidx.core.content.edit
+import com.connor.movieplayer.player.Preamp
 import com.connor.movieplayer.sync.isNewerTimestamp
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -91,13 +92,17 @@ class PositionStore(context: Context) {
     }
 
     /** Per-file preamp override in dB, or null to follow the app default.
-     *  True dB (apps/android/learnings/preamp-db-standard.md). */
+     *  True dB (apps/android/learnings/preamp-db-standard.md); coerced on
+     *  read into the audio_preamp slider range (stored values from the
+     *  retired ±25 dB slider can sit above its +15 ceiling). */
     fun getGain(uri: String): Float? =
-        if (prefs.contains(gainKey(uri))) prefs.getFloat(gainKey(uri), 0f) else null
+        if (prefs.contains(gainKey(uri)))
+            prefs.getFloat(gainKey(uri), 0f).coerceIn(Preamp.MIN_DB, Preamp.MAX_DB)
+        else null
 
     fun setGain(uri: String, gainDb: Float?) {
         if (gainDb == null) prefs.edit { remove(gainKey(uri)) }
-        else prefs.edit { putFloat(gainKey(uri), gainDb.coerceIn(-25f, 25f)) }
+        else prefs.edit { putFloat(gainKey(uri), gainDb.coerceIn(Preamp.MIN_DB, Preamp.MAX_DB)) }
     }
 
     /** Recent seek targets for [uri], newest first. */

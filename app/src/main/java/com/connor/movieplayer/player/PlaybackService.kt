@@ -101,7 +101,7 @@ class PlaybackService : MediaSessionService() {
         player.addListener(object : androidx.media3.common.Player.Listener {
             var lastSessionId = 0
             override fun onAudioSessionIdChanged(audioSessionId: Int) {
-                attach(audioSessionId)
+                attach(audioSessionId, exo)
             }
 
             override fun onEvents(
@@ -112,7 +112,7 @@ class PlaybackService : MediaSessionService() {
                 val sid = exo.audioSessionId
                 if (sid != C.AUDIO_SESSION_ID_UNSET && sid != lastSessionId) {
                     lastSessionId = sid
-                    attach(sid)
+                    attach(sid, exo)
                 }
                 applyGain()
             }
@@ -189,10 +189,10 @@ class PlaybackService : MediaSessionService() {
         }
     }
 
-    private fun attach(sessionId: Int) {
+    private fun attach(sessionId: Int, exo: androidx.media3.exoplayer.ExoPlayer) {
         try {
             preamp?.release()
-            preamp = SessionPreamp(sessionId)
+            preamp = SessionPreamp(sessionId) { exo.volume = it }
             appliedGain = Float.NaN
             applyGain()
         } catch (_: RuntimeException) {
@@ -235,20 +235,26 @@ class PlaybackService : MediaSessionService() {
 
 /**
  * Per-session preamp effect: DynamicsProcessing input gain (true dB) is
- * the primary path — per-session LoudnessEnhancer with a negative target
- * gain grossly over-attenuates on current stacks (a -5 dB dial measured
- * ~-56 dB of real attenuation on an AVD; see
- * apps/android/learnings/preamp-db-standard.md). LE is the fallback below
- * API 28 / when DP won't construct, where only small negative trims are
- * considered safe.
+ * the primary path and the only path a negative dial may take through an
+ * effect — per-session LoudnessEnhancer with a negative target gain
+ * grossly over-attenuates on current stacks (a -5 dB dial measured
+ * ~-56 dB of real attenuation; the MediaPad report that opened this bug
+ * heard exactly that at -1..-10). So wherever DP is unavailable (below
+ * API 28, or its constructor failed), negative dials go through the
+ * player's volume scalar instead — exact true dB, no effect chain — and
+ * the LE carries boosts only, pinned to 0 while the volume path is
+ * active (neutralize first: the boost and the scalar must never stack).
  */
-private class SessionPreamp(sessionId: Int) {
+private class SessionPreamp(
+    sessionId: Int,
+    private val setPlayerVolume: (Float) -> Unit,
+) {
     private val dp: DynamicsProcessing?
     private val le: LoudnessEnhancer?
 
     init {
         var d: DynamicsProcessing? = null
-        if (Build.VERSION.SDK_INT >= 28) {
+        if (Build.VERSION.SDK_INT >= 28 && !Preamp.forceFallbackEffect) {
             d = try {
                 DynamicsProcessing(sessionId).apply { enabled = true }
             } catch (_: RuntimeException) {
@@ -263,10 +269,25 @@ private class SessionPreamp(sessionId: Int) {
 
     fun setGainDb(db: Float) {
         // dp exists only when the SDK_INT >= 28 check in init passed;
-        // lint cannot follow that across functions, so guard inline.
-        if (Build.VERSION.SDK_INT >= 28) {
-            dp?.setInputGainAllChannelsTo(db)
+        // lint cannot follow that across functions, so guard inline. The
+        // fallback below also covers a DP constructor failure on 28+: the
+        // volume scalar is exact everywhere, so a negative dial must
+        // never fall through to the per-session LE just because DP was
+        // unavailable.
+        if (Build.VERSION.SDK_INT >= 28 && !Preamp.forceFallbackEffect) {
+            val d = dp
+            if (d != null) {
+                d.setInputGainAllChannelsTo(db)
+                setPlayerVolume(1f)   // heals a stale scalar if DP only
+                                      // attached after a fallback leg
+                return
+            }
+        }
+        if (db <= 0f) {
+            le?.setTargetGain(0)
+            setPlayerVolume(Preamp.toPlayerVolume(db))
         } else {
+            setPlayerVolume(1f)
             le?.setTargetGain(Preamp.toTargetGain(db))
         }
     }

@@ -1,4 +1,4 @@
-* Two-finger hold glow and brightness
+* Two-finger hold glow and brightness (v177)
 
 Two resting fingers now show the hold glow and ring at both fingertips and arm brightness promptly. Finger drift during the hold no longer cancels it. The lock-in ring fade plays over real time.
 

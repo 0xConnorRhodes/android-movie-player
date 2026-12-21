@@ -3,6 +3,7 @@
 The hold glow now fills over real time instead of the frame clock, so it plays in full on devices whose frame clock leaps. Resting fingers may drift farther before a hold cancels. Double-tap, hold, and swipe adjusts brightness by default.
 
 * Taps never fire the long press
+* Taps never fire the long press (v175)
 
 A short tap on the video opened the long-press zoom instead of the
 controls on some devices: since v172 the hold-to-arm watches gated on

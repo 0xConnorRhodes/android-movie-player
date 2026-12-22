@@ -1,4 +1,4 @@
-* Brightness arms on a tap plus a held second press (v186)
+* Brightness arms on a tap plus a held second press (v187)
 
 Tap once, then press a second time and keep holding. The glow plays,
 the brightness slider arms on that held second press, and the

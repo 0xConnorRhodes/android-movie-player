@@ -287,6 +287,13 @@ fun PlayerScreen(
     // Updated whenever a pinch ends above 1x; session-only (resets to
     // DefaultZoomTarget on process death).
     var savedZoom by remember { mutableFloatStateOf(PlayerConfig.DefaultZoomTarget) }
+    // Zoom lock (the toolbar frame-and-lock button): while on, the zoom
+    // scale and pan offset are frozen exactly as they were when the
+    // button was pressed. Pinch, pan, and the tap-and-hold zoom toggle
+    // all leave the transform unchanged; the swipe gestures for volume,
+    // speed, and brightness keep working. Session-only: it starts off
+    // when a video opens (see the uri effect below).
+    var zoomLocked by remember { mutableStateOf(false) }
     var playerView by remember { mutableStateOf<PlayerView?>(null) }
     // Bounds of the on-screen-display overlays, captured at layout time, so
     // taps that land on the frosted-glass chrome don't dismiss the controls —
@@ -690,6 +697,7 @@ fun PlayerScreen(
         zoom = 1f
         panX = 0f
         panY = 0f
+        zoomLocked = false
     }
 
     LaunchedEffect(zoom, panX, panY, playerView) {
@@ -882,6 +890,7 @@ fun PlayerScreen(
     // must not read these snapshots directly — they go stale for the life of
     // the coroutine (same trap as [OsdHitRects]).
     gestures.controlsVisible = controlsVisible
+    gestures.zoomLocked = zoomLocked
     gestures.positionMs = position
     gestures.durationMs = duration
     gestures.densityDpi = context.resources.displayMetrics.densityDpi
@@ -918,20 +927,17 @@ fun PlayerScreen(
     // Toggle zoom: out to 1x, or in to the saved pinch target centered on
     // the triggering tap/hold position.
     fun toggleZoomAt(pos: Offset, w: Float, h: Float, center: Offset) {
-        if (zoom > 1f) {
-            zoom = 1f
-            panX = 0f
-            panY = 0f
-        } else {
-            val target = savedZoom.coerceIn(1.01f, PlayerConfig.MaxZoom)
-            // Center the saved zoom on the tap point (same closed form as
-            // focal-point pinch, from Z=1/T=0):  T = (tap - C) * (1 - Z').
-            val maxX = (target - 1f) * w / 2f
-            val maxY = (target - 1f) * h / 2f
-            panX = ((pos.x - center.x) * (1f - target)).coerceIn(-maxX, maxX)
-            panY = ((pos.y - center.y) * (1f - target)).coerceIn(-maxY, maxY)
-            zoom = target
-        }
+        // The lock gate lives in ZoomPan: while the zoom lock is on the
+        // transform comes back unchanged, so a tap-and-hold resting on
+        // the screen for a better grip cannot toggle the zoom.
+        val t = ZoomPan.toggleZoom(
+            ZoomPan.Transform(zoom, panX, panY),
+            pos.x, pos.y, center.x, center.y, w, h,
+            savedZoom, locked = gestures.zoomLocked,
+        )
+        zoom = t.zoom
+        panX = t.panX
+        panY = t.panY
     }
 
     // Runs whichever player function [action] names. The position matters
@@ -1390,12 +1396,25 @@ fun PlayerScreen(
                     // axis first locks (nothing has been applied yet) and
                     // the per-frame delta after that.
                     fun panStep(dx: Float, dy: Float) {
-                        if (zoom <= 1f || deadZone) return
+                        if (deadZone) return
+                        // The gates live in ZoomPan: the zoom lock
+                        // freezes the offset, and a tap-swipe is an
+                        // adjustment gesture, never a pan — a gesture
+                        // that follows a tap (armed at its down, or
+                        // already committed as a tap-swipe) must not
+                        // move the picture, zoomed or not. Only a plain
+                        // drag, with no tap before it, pans.
+                        val t = ZoomPan.pan(
+                            ZoomPan.Transform(zoom, panX, panY),
+                            dx, dy, w, h,
+                            locked = gestures.zoomLocked,
+                            tapSwipe = tapSwipeArmed || tapSwipeActive,
+                        )
+                        if (t.zoom <= 1f) return
+                        if (gestures.zoomLocked || tapSwipeArmed || tapSwipeActive) return
                         singleFingerPanned = true
-                        val maxX = (zoom - 1f) * w / 2f
-                        val maxY = (zoom - 1f) * h / 2f
-                        panX = (panX + dx).coerceIn(-maxX, maxX)
-                        panY = (panY + dy).coerceIn(-maxY, maxY)
+                        panX = t.panX
+                        panY = t.panY
                     }
 
                     fun commitScrub() {
@@ -1622,35 +1641,21 @@ fun PlayerScreen(
                                 }
                                 val scaleFactor =
                                     (dist / prevDist).coerceIn(0.5f, 2.5f)
-                                val target = (zoom * scaleFactor).coerceIn(1f, PlayerConfig.MaxZoom)
-                                if (target <= 1f) {
-                                    zoom = 1f
-                                    panX = 0f
-                                    panY = 0f
-                                } else {
-                                    // Focal-point zoom: keep the content under
-                                    // the pinch midpoint fixed while the zoom
-                                    // changes, and follow the midpoint as it
-                                    // moves (two-finger drag). Derived by
-                                    // solving for T' that keeps the world point
-                                    // under prevFocal pinned to focal:
-                                    //   T' = focal - C - (Z'/Z)*(prevFocal - C - T)
-                                    val ratio = target / zoom
-                                    val newPanX =
-                                        focal.x - center.x -
-                                            ratio * (prevFocal.x - center.x - panX)
-                                    val newPanY =
-                                        focal.y - center.y -
-                                            ratio * (prevFocal.y - center.y - panY)
-                                    // With a center pivot, translation can
-                                    // wander at most (zoom-1)*size/2 before
-                                    // edges show.
-                                    val maxX = (target - 1f) * w / 2f
-                                    val maxY = (target - 1f) * h / 2f
-                                    zoom = target
-                                    panX = newPanX.coerceIn(-maxX, maxX)
-                                    panY = newPanY.coerceIn(-maxY, maxY)
-                                }
+                                // The transform math and the zoom-lock
+                                // gate live in ZoomPan: while the lock is
+                                // on the pinch returns the transform
+                                // unchanged, so the scale and offset stay
+                                // exactly as they were at lock time.
+                                val t = ZoomPan.pinch(
+                                    ZoomPan.Transform(zoom, panX, panY),
+                                    scaleFactor,
+                                    focal.x, focal.y, prevFocal.x, prevFocal.y,
+                                    center.x, center.y, w, h,
+                                    locked = gestures.zoomLocked,
+                                )
+                                zoom = t.zoom
+                                panX = t.panX
+                                panY = t.panY
                                 trace.sample(now, 2, focal, zoom, panX, panY)
                             } else if (twoFingerMode == TwoFingerMode.SWIPE) {
                                 // Armed vertical swipe. Real travel commits the
@@ -3222,6 +3227,41 @@ fun PlayerScreen(
                         }) {
                             Icon(Icons.Filled.Lock, contentDescription = "Lock", tint = Color.White)
                         }
+                        // Zoom lock: freezes the current zoom scale and
+                        // pan offset. The button carries the frame-and-
+                        // lock icon Connor picked from the mockups; the
+                        // locked state is shown with a filled primary
+                        // background so it reads as on while the toolbar
+                        // is up, the unlocked state is the plain icon.
+                        IconButton(
+                            onClick = {
+                                controlsActivity++
+                                zoomLocked = !zoomLocked
+                            },
+                            modifier = if (zoomLocked) {
+                                Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .background(MaterialTheme.colorScheme.primary)
+                            } else {
+                                Modifier
+                            },
+                        ) {
+                            Icon(
+                                painter = androidx.compose.ui.res.painterResource(
+                                    com.connor.movieplayer.R.drawable.ic_zoom_lock
+                                ),
+                                contentDescription = if (zoomLocked) {
+                                    "Zoom lock on"
+                                } else {
+                                    "Zoom lock off"
+                                },
+                                tint = if (zoomLocked) {
+                                    MaterialTheme.colorScheme.onPrimary
+                                } else {
+                                    Color.White
+                                },
+                            )
+                        }
                     }
 
                     // Wide layout: one bottom bar — the chrome group
@@ -3430,6 +3470,7 @@ private class GestureDispatch {
 
     /** Mirrors of snapshot state the gesture coroutine must see live. */
     var controlsVisible: Boolean = true
+    var zoomLocked: Boolean = false
     var positionMs: Long = 0L
     var durationMs: Long = 0L
     var densityDpi: Int = 440

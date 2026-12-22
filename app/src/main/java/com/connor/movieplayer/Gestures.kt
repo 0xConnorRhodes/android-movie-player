@@ -96,3 +96,126 @@ object GestureLiveModes {
         map[PlayerGesture.TAP_SWIPE_RIGHT] == PlayerAction.SPEED_UP &&
             map[PlayerGesture.TAP_SWIPE_LEFT] == PlayerAction.SPEED_DOWN
 }
+
+/**
+ * The zoom/pan transform of the video surface, as pure functions so the
+ * gesture rules can be unit-tested without a screen. PlayerScreen holds
+ * the live values and delegates every change to these functions; there
+ * is no other path that writes zoom or pan.
+ *
+ * Zoom lock (the toolbar frame-and-lock button) freezes the transform:
+ * while it is on, [pinch], [pan], and [toggleZoom] all return the
+ * current transform unchanged, so the scale and offset stay exactly as
+ * they were when the lock was pressed. A tap-swipe is an adjustment
+ * gesture (volume or speed), never a pan: [pan] also returns the
+ * current transform unchanged whenever the gesture is a tap-swipe,
+ * whether the lock is on or off and whether the picture is zoomed or
+ * not. A plain drag (no tap before it) is the only single-finger pan.
+ */
+object ZoomPan {
+
+    /** One zoom/pan state: scale plus translation in pixels. */
+    data class Transform(val zoom: Float, val panX: Float, val panY: Float)
+
+    /**
+     * A pinch step: [scaleFactor] is the finger-span ratio since the
+     * previous frame, and the focal point moves from ([prevFocalX],
+     * [prevFocalY]) to ([focalX], [focalY]). Keeps the content under
+     * the focal point fixed while the scale changes, and follows the
+     * focal point as it moves. Returns [current] unchanged while the
+     * zoom lock is on.
+     */
+    fun pinch(
+        current: Transform,
+        scaleFactor: Float,
+        focalX: Float,
+        focalY: Float,
+        prevFocalX: Float,
+        prevFocalY: Float,
+        centerX: Float,
+        centerY: Float,
+        w: Float,
+        h: Float,
+        locked: Boolean,
+    ): Transform {
+        if (locked) return current
+        val target = (current.zoom * scaleFactor).coerceIn(1f, PlayerConfig.MaxZoom)
+        if (target <= 1f) return Transform(1f, 0f, 0f)
+        // Focal-point zoom: keep the content under the pinch midpoint
+        // fixed while the zoom changes, and follow the midpoint as it
+        // moves (two-finger drag). Derived by solving for T' that
+        // keeps the world point under prevFocal pinned to focal:
+        //   T' = focal - C - (Z'/Z)*(prevFocal - C - T)
+        val ratio = target / current.zoom
+        val newPanX = focalX - centerX - ratio * (prevFocalX - centerX - current.panX)
+        val newPanY = focalY - centerY - ratio * (prevFocalY - centerY - current.panY)
+        // With a center pivot, translation can wander at most
+        // (zoom-1)*size/2 before edges show.
+        val maxX = (target - 1f) * w / 2f
+        val maxY = (target - 1f) * h / 2f
+        return Transform(
+            target,
+            newPanX.coerceIn(-maxX, maxX),
+            newPanY.coerceIn(-maxY, maxY),
+        )
+    }
+
+    /**
+     * A pan step of ([dx], [dy]) pixels. Returns [current] unchanged
+     * while the zoom lock is on, whenever the gesture is a tap-swipe
+     * ([tapSwipe] — an adjustment gesture, never a pan), and at 1x
+     * (nothing is off-screen to move). Otherwise the offset moves,
+     * clamped so the picture's edges never pass the screen's edges.
+     */
+    fun pan(
+        current: Transform,
+        dx: Float,
+        dy: Float,
+        w: Float,
+        h: Float,
+        locked: Boolean,
+        tapSwipe: Boolean,
+    ): Transform {
+        if (locked || tapSwipe) return current
+        if (current.zoom <= 1f) return current
+        val maxX = (current.zoom - 1f) * w / 2f
+        val maxY = (current.zoom - 1f) * h / 2f
+        return Transform(
+            current.zoom,
+            (current.panX + dx).coerceIn(-maxX, maxX),
+            (current.panY + dy).coerceIn(-maxY, maxY),
+        )
+    }
+
+    /**
+     * The toggle-zoom action (tap-and-hold by default): out to 1x, or
+     * in to [savedZoom] centered on the triggering position ([posX],
+     * [posY]). Returns [current] unchanged while the zoom lock is on,
+     * so a resting finger held on the screen for a better grip cannot
+     * toggle the zoom out from under the lock.
+     */
+    fun toggleZoom(
+        current: Transform,
+        posX: Float,
+        posY: Float,
+        centerX: Float,
+        centerY: Float,
+        w: Float,
+        h: Float,
+        savedZoom: Float,
+        locked: Boolean,
+    ): Transform {
+        if (locked) return current
+        if (current.zoom > 1f) return Transform(1f, 0f, 0f)
+        val target = savedZoom.coerceIn(1.01f, PlayerConfig.MaxZoom)
+        // Center the saved zoom on the tap point (same closed form as
+        // focal-point pinch, from Z=1/T=0):  T = (tap - C) * (1 - Z').
+        val maxX = (target - 1f) * w / 2f
+        val maxY = (target - 1f) * h / 2f
+        return Transform(
+            target,
+            ((posX - centerX) * (1f - target)).coerceIn(-maxX, maxX),
+            ((posY - centerY) * (1f - target)).coerceIn(-maxY, maxY),
+        )
+    }
+}

@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Zoom lock for the player toolbar: four corner brackets forming a
+     square frame with a padlock in the center (option 2 from the
+     mockups Connor picked). Stroked at 1.45 units on the 24-unit grid,
+     the same weight as the snowflake icon, so the two read as one set
+     at toolbar size. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <path
+        android:pathData="M7.5,2.5 L4.5,2.5 Q2.5,2.5 2.5,4.5 L2.5,7.5 M16.5,2.5 L19.5,2.5 Q21.5,2.5 21.5,4.5 L21.5,7.5 M21.5,16.5 L21.5,19.5 Q21.5,21.5 19.5,21.5 L16.5,21.5 M7.5,21.5 L4.5,21.5 Q2.5,21.5 2.5,19.5 L2.5,16.5"
+        android:fillColor="@android:color/transparent"
+        android:strokeColor="#FF000000"
+        android:strokeWidth="1.45"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M10.1,11.3 L10.1,9.7 A1.9,1.9 0 1,1 13.9,9.7 L13.9,11.3 M9.2,11.3 L14.8,11.3 L14.8,17.2 L9.2,17.2 Z M12,13.6 L12,15.1"
+        android:fillColor="@android:color/transparent"
+        android:strokeColor="#FF000000"
+        android:strokeWidth="1.45"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+</vector>

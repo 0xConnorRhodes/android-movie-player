@@ -1,3 +1,9 @@
+* Zoom lock button, and tap-swipes no longer pan the picture
+
+The media control toolbar has a new button: four corner brackets forming a square frame with a padlock in the center. Press it after pinch-zooming to lock the zoom and pan in place. While the lock is on, a pinch does not change the zoom scale, a pan drag does not move the picture, and the tap-and-hold gesture does not toggle the zoom, so a finger can rest on the screen for a better grip without changing the picture. The button shows a filled background while the lock is on. The swipe gestures for volume, speed, and brightness work as before, and pressing the button again restores pinch zoom and pan from the locked scale and offset. The lock starts off each time a video opens.
+
+A tap followed by a swipe is now treated as the adjustment gesture only, on every device and at every zoom level. It adjusts volume or speed and never pans the picture. Before this change, the first part of the swipe could also drag a zoomed picture. Panning is the plain drag, with no tap before it, and it works as before.
+
 * Two-finger hold shows brightness at arm time (v180)
 
 The two-finger tap and hold now shows the brightness pill with the current percentage the moment the hold arms, and keeps it on screen while the fingers stay down, matching the single-finger tap and hold. Before this change the pill did not appear until the drag had moved about a fifth of the screen height. Lifting the fingers after the hold has armed no longer counts as a two-finger tap, so it does not toggle play/pause. Only a momentary two-finger tap toggles play/pause.

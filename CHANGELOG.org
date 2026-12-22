@@ -1,4 +1,4 @@
-* Glow plays only on the held second press
+* Glow plays only on the held second press (v188)
 
 A single press and hold on its own no longer plays the glow animation. The glow plays only once the second press of a tap and hold is down and holding, and the two-finger tap and hold keeps its glow as before. No gesture changes: what arms brightness, when it arms, and every other gesture work exactly as before. This change is visual only.
 

@@ -222,21 +222,20 @@ object ZoomPan {
 
 /**
  * Which presses arm the hold-to-brightness gesture. The single-finger
- * arm belongs to the press after two completed taps (tap, tap, hold):
- * a plain press and hold never arms it, and a tap followed by a held
- * press (one completed tap) never arms it. The two-finger tap and
- * hold arms on its own press, as before.
+ * arm belongs to the held second press of a tap chain (tap, then press
+ * and hold): a plain press and hold with no tap before it never arms
+ * it. The two-finger tap and hold arms on its own press, as before.
  */
 object HoldArmPolicy {
     /** True when a one-finger press may arm the brightness hold. */
     fun singleFingerArms(completedTapsBeforePress: Int): Boolean =
-        completedTapsBeforePress >= 2
+        completedTapsBeforePress >= 1
 
     /**
      * True when the single-finger long press (the zoom toggle) must not
      * run for this press: any press inside a tap chain is spoken for by
-     * the chain, so the tap, tap, hold press arms brightness without
-     * also firing the zoom toggle at the shorter long-press gate.
+     * the chain, so the held second press arms brightness without also
+     * firing the zoom toggle at the shorter long-press gate.
      */
     fun longPressSuppressed(completedTapsBeforePress: Int): Boolean =
         completedTapsBeforePress > 0

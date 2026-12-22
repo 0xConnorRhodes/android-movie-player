@@ -6,9 +6,9 @@ import org.junit.Test
 
 /**
  * Which presses arm the hold-to-brightness gesture. A plain press and
- * hold, and a tap followed by a held press, never arm it: the arming
- * moved to the press after two completed taps (tap, tap, hold). The
- * two-finger tap and hold keeps arming as before.
+ * hold never arms it. A tap followed by a held second press arms it:
+ * the glow plays and the brightness slider arms on that held press.
+ * The two-finger tap and hold keeps arming as before.
  */
 class HoldArmPolicyTest {
     @Test
@@ -17,12 +17,12 @@ class HoldArmPolicyTest {
     }
 
     @Test
-    fun tapThenHoldDoesNotArm() {
-        assertFalse(HoldArmPolicy.singleFingerArms(completedTapsBeforePress = 1))
+    fun tapThenHeldSecondPressArms() {
+        assertTrue(HoldArmPolicy.singleFingerArms(completedTapsBeforePress = 1))
     }
 
     @Test
-    fun tapTapHoldArms() {
+    fun laterPressInChainAlsoArms() {
         assertTrue(HoldArmPolicy.singleFingerArms(completedTapsBeforePress = 2))
     }
 

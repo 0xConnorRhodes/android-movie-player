@@ -29,10 +29,9 @@
 # armed drag tracks brightness the same way (park low, raise, nodrag
 # fires nothing, zoomed no pan).
 #
-# The gesture is injected with MT.java's ttaphold command (one process, so
-# the tap -> tap -> press -> hold -> drag timing is exact). A tap followed
-# by a held press (dtaphold) must never arm: a dedicated leg below asserts
-# no pill and no action from that shape.
+# The gesture is injected with MT.java's dtaphold command (one process, so
+# the tap -> lift -> press -> hold -> drag timing is exact). A dedicated
+# leg below asserts the pill shows while the held second press is down.
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 
 PKG="${E2E_PKG:?}"
@@ -215,31 +214,23 @@ e2e_screenshot 01-player-osd
 # --- 0. the arming glow: hold the second press still (hold 1000ms,
 # dy 0) and screenshot mid-fill — the one-fingertip arming glow. The
 # nodrag lift after it fires nothing, so it leaves no state behind. ---
-adb_e shell "$MT_SH ttaphold $CENTER_X $TAP_Y 0 1000 1" &
+adb_e shell "$MT_SH dtaphold $CENTER_X $TAP_Y 0 1000 1" &
 GLOW_PID=$!
 sleep 0.55
 e2e_screenshot 00-arming-glow
 wait $GLOW_PID
 sleep 2.5
 
-# --- A0. tap + held press (dtaphold shape) NEVER arms: no level pill
-# while the second press rests past the old arming window, and the lift
-# fires nothing (in particular not the double-tap play/pause). ---
+# --- A0. tap + held second press arms: the level pill is on screen
+# while the second press rests past the arming window, still down. ---
 sleep 2.5
-S1=$(play_state) || { echo "FAIL: no play state before tap-hold leg"; exit 1; }
 adb_e shell "$MT_SH dtaphold $CENTER_X $TAP_Y 0 1000 1" &
 MT_PID=$!
 sleep 0.9   # second press resting past the 600ms window, still down
-[ -n "$(brightness_percent)" ] \
-    && { echo "FAIL: tap and hold showed the brightness pill"; exit 1; }
-[ -n "$(volume_percent)" ] \
-    && { echo "FAIL: tap and hold showed the volume slider"; exit 1; }
+[ -n "$(volume_percent)" ] || [ -n "$(brightness_percent)" ] \
+    || { echo "FAIL: tap plus held second press showed no level pill while down"; exit 1; }
 wait $MT_PID
-sleep 1
-S2=$(play_state)
-[ -n "$S1" ] && [ -n "$S2" ] && [ "$S1" = "$S2" ] \
-    || { echo "FAIL: tap and hold lift fired an action ($S1 -> $S2)"; exit 1; }
-e2e_screenshot 00b-tap-hold-no-arm
+e2e_screenshot 00b-tap-hold-arms
 
 # ============ PHASE A: DEFAULT BINDING (VOLUME) ============
 
@@ -251,7 +242,7 @@ e2e_screenshot 00b-tap-hold-no-arm
 # (see e2e-hud-linger-vs-dump-latency). ---
 parked=""
 for i in 1 2 3; do
-    adb_e shell "$MT_SH ttaphold $CENTER_X $TAP_Y 1200 750 3000" &
+    adb_e shell "$MT_SH dtaphold $CENTER_X $TAP_Y 1200 750 3000" &
     MT_PID=$!
     sleep 1.3   # arm (750ms) + commit + early drag
     V=$(volume_percent_retry) || { echo "FAIL: no volume slider while armed drag down in flight"; exit 1; }
@@ -266,7 +257,7 @@ done
 # --- A2. arm + drag UP raises volume: two in-flight reads, the later
 # one higher (the drag crawls so both dumps land mid-climb) ---
 sleep 2.5   # let the slider fade
-adb_e shell "$MT_SH ttaphold $CENTER_X $TAP_Y -900 750 5000" &
+adb_e shell "$MT_SH dtaphold $CENTER_X $TAP_Y -900 750 5000" &
 MT_PID=$!
 sleep 1.3
 V_UP=$(volume_percent_retry) || { echo "FAIL: no volume slider while armed drag up in flight"; exit 1; }
@@ -282,7 +273,7 @@ e2e_screenshot 04-armed-drag-up
 # --- A3. the slider is on screen WHILE the drag is in flight and tracks
 # it (drag down over 6s; two dumps mid-gesture, value must fall) ---
 sleep 2.5   # let the previous slider fade
-adb_e shell "$MT_SH ttaphold $CENTER_X $TAP_Y 1200 750 6000" &
+adb_e shell "$MT_SH dtaphold $CENTER_X $TAP_Y 1200 750 6000" &
 MT_PID=$!
 sleep 1.5
 VM=$(volume_percent_retry) || { echo "FAIL: no volume slider while armed drag in flight"; exit 1; }
@@ -298,7 +289,7 @@ sleep 2.5
 S1=$(play_state) || { echo "FAIL: no play state before nodrag"; exit 1; }
 [ "$S1" = "Play" ] || settle_paused >/dev/null || { echo "FAIL: settle before nodrag"; exit 1; }
 S1=$(play_state)
-adb_e shell "$MT_SH ttaphold $CENTER_X $TAP_Y 0 750 60"
+adb_e shell "$MT_SH dtaphold $CENTER_X $TAP_Y 0 750 60"
 sleep 2.5   # the arm-time slider fades; dumps need the wait
 [ -n "$(volume_percent)" ] \
     && { echo "FAIL: volume slider lingered after nodrag lift"; exit 1; }
@@ -313,7 +304,7 @@ e2e_screenshot 06-nodrag-no-action
 # Both reads are in-flight (the drag runs 5s). ---
 settle_paused || { echo "FAIL: settle before no-scrub leg"; exit 1; }
 P1=$(position_text)
-adb_e shell "$MT_SH ttaphold $CENTER_X $TAP_Y -900 750 5000" &
+adb_e shell "$MT_SH dtaphold $CENTER_X $TAP_Y -900 750 5000" &
 MT_PID=$!
 sleep 1.5
 V_NS=$(volume_percent_retry) || { echo "FAIL: no slider in no-scrub leg"; exit 1; }
@@ -341,7 +332,7 @@ e2e_screenshot 08-fallback-tapswipe-volume
 # VOLUME (in-flight read), no brightness pill. Together with the 750ms
 # legs above this brackets the arm to (450ms, 750ms) ---
 sleep 2.5
-adb_e shell "$MT_SH ttaphold $CENTER_X $TAP_Y 600 450 2500" &
+adb_e shell "$MT_SH dtaphold $CENTER_X $TAP_Y 600 450 2500" &
 MT_PID=$!
 sleep 1.0
 V=$(volume_percent_retry) || { echo "FAIL: 450ms-hold drag did not fire tap-swipe volume (armed too early?)"; exit 1; }
@@ -380,7 +371,7 @@ e2e_screenshot 09-quick-dtap-toggled
 settle_paused || { echo "FAIL: settle before zoomed leg"; exit 1; }
 adb_e shell "$MT_SH pinch2 300 1150 780 1150 1.8 500"
 sleep 2.5   # let any slider fade so the armed leg's value is unambiguous
-adb_e shell "$MT_SH ttaphold $CENTER_X $TAP_Y 1200 750 3000" &
+adb_e shell "$MT_SH dtaphold $CENTER_X $TAP_Y 1200 750 3000" &
 MT_PID=$!
 sleep 1.3
 V_Z=$(volume_percent_retry) || { echo "FAIL: no slider for armed drag while zoomed"; exit 1; }
@@ -414,7 +405,7 @@ settle_paused || { echo "FAIL: could not reach paused+OSD after remap"; exit 1; 
 # --- B1. arm + drag DOWN parks brightness low (in-flight reads) ---
 parked=""
 for i in 1 2 3; do
-    adb_e shell "$MT_SH ttaphold $CENTER_X $TAP_Y 1200 750 3000" &
+    adb_e shell "$MT_SH dtaphold $CENTER_X $TAP_Y 1200 750 3000" &
     MT_PID=$!
     sleep 1.3
     B=$(brightness_percent_retry) || { echo "FAIL: no brightness pill after remapped armed drag down"; exit 1; }
@@ -426,7 +417,7 @@ done
 
 # --- B2. arm + drag UP raises brightness (two in-flight reads) ---
 sleep 2.5
-adb_e shell "$MT_SH ttaphold $CENTER_X $TAP_Y -900 750 5000" &
+adb_e shell "$MT_SH dtaphold $CENTER_X $TAP_Y -900 750 5000" &
 MT_PID=$!
 sleep 1.3
 B_UP=$(brightness_percent_retry) || { echo "FAIL: no brightness pill while remapped armed drag up in flight"; exit 1; }
@@ -440,7 +431,7 @@ e2e_screenshot 12-remapped-drag-up
 # --- B3. remapped armed lift with NO drag fires NOTHING ---
 sleep 2.5
 S1=$(play_state)
-adb_e shell "$MT_SH ttaphold $CENTER_X $TAP_Y 0 750 60"
+adb_e shell "$MT_SH dtaphold $CENTER_X $TAP_Y 0 750 60"
 sleep 2.5
 [ -n "$(brightness_percent)" ] \
     && { echo "FAIL: brightness pill lingered after remapped nodrag lift"; exit 1; }
@@ -454,7 +445,7 @@ e2e_screenshot 13-remapped-nodrag
 settle_paused || { echo "FAIL: settle before remapped zoomed leg"; exit 1; }
 adb_e shell "$MT_SH pinch2 300 1150 780 1150 1.8 500"
 sleep 2.5
-adb_e shell "$MT_SH ttaphold $CENTER_X $TAP_Y -600 750 3000" &
+adb_e shell "$MT_SH dtaphold $CENTER_X $TAP_Y -600 750 3000" &
 MT_PID=$!
 sleep 1.3
 B_Z=$(brightness_percent_retry) || { echo "FAIL: no brightness pill for remapped armed drag while zoomed"; exit 1; }

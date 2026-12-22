@@ -1,3 +1,13 @@
+* Brightness arms on a tap plus a held second press
+
+Tap once, then press a second time and keep holding. The glow plays,
+the brightness slider arms on that held second press, and the
+brightness percentage shows while the fingers are down. Swiping up
+and down adjusts the brightness. No third press is needed. A single
+press and hold with no tap before it still shows no glow and does
+not arm brightness, and the two-finger tap and hold arms brightness
+as before.
+
 * Brightness hold arms on tap, tap, hold (v185)
 
 A tap followed by a held press no longer plays the hold glow and no

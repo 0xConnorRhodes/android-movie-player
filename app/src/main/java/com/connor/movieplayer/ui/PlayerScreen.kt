@@ -1079,10 +1079,10 @@ fun PlayerScreen(
                     // (the swipe must be HELD into), by pinch commitment,
                     // and at gesture end.
                     var twoFingerHoldJob: Job? = null
-                    // Hold-to-arm watch for the tap, tap, hold brightness
-                    // gesture: created only when this down follows two
-                    // completed taps. Fills the fingertip glow over
-                    // DoubleTapHoldArmMs, then arms. Any motion past touch
+                    // Hold-to-arm watch for the tap plus held second
+                    // press brightness gesture: created only when this
+                    // down follows one completed tap. Fills the
+                    // fingertip glow over DoubleTapHoldArmMs, then arms. Any motion past touch
                     // slop, a second finger, or an early lift cancels it —
                     // the tap-swipe / pan behavior takes over exactly as
                     // before the arming existed.
@@ -1172,18 +1172,14 @@ fun PlayerScreen(
                         (first.position - gestures.lastTapPos).getDistance() <=
                             doubleTapSlopPx
                     // Completed taps in this chain before this press: 0
-                    // for a fresh press, 1 for the press after one tap
-                    // (tap and hold, which never arms brightness), 2 for
-                    // the press after two taps (tap, tap, hold, the only
-                    // single-finger press that arms it).
+                    // for a fresh press (a plain press and hold, which
+                    // never arms brightness), 1 for the press after one
+                    // tap (the held second press, which arms it).
                     val priorTaps = if (chainWindow) gestures.consecutiveTaps else 0
-                    val downForDoubleTap = priorTaps == 1
-                    val downForTapTapHold = priorTaps >= 2
+                    val downForDoubleTap = priorTaps >= 1
                     if (priorTaps > 0) {
                         gestures.pendingTap?.cancel()
                         gestures.pendingTap = null
-                        gestures.pendingDoubleTap?.cancel()
-                        gestures.pendingDoubleTap = null
                     }
 
                     // A vertical swipe that follows a recent single tap is
@@ -1310,7 +1306,7 @@ fun PlayerScreen(
                     // live depending on its bound pair (defaults bind volume).
                     val dtapHoldContinuous = GestureLiveModes.doubleTapHold(gestures.map)
 
-                    // Third-press touches (tap, tap, then this press):
+                    // Second-press touches (tap, then this press held):
                     // watch for the arming hold (hold, then drag = brightness).
                     // The long-press slot is already refused for these
                     // touches, so the still hold is the free discriminator
@@ -2274,10 +2270,13 @@ fun PlayerScreen(
                     trace.type = "singleTap"
                     trace.note("action=$singleAction")
 
-                    if (downForTapTapHold) {
-                        // Third press of the chain, lifted as a plain tap
-                        // (the hold never armed): the chain resolves as
-                        // the double tap it contains, once.
+                    if (downForDoubleTap) {
+                        // Second tap inside the window: a double tap (its
+                        // pending single-tap was cancelled at down). A
+                        // second press that held still past the arming
+                        // window armed brightness instead and was already
+                        // resolved by the armed branch above, so reaching
+                        // here means it stayed a tap.
                         gestures.lastTapUpAt = 0L
                         gestures.consecutiveTaps = 0
                         trace.type = "doubleTap"
@@ -2286,45 +2285,6 @@ fun PlayerScreen(
                         performGestureAction(
                             doubleAction, first.position, w, h, center,
                         )
-                        return@awaitEachGesture
-                    }
-
-                    if (downForDoubleTap) {
-                        // Second tap inside the window (its pending
-                        // single-tap was cancelled at down). A press held
-                        // past the arming window was a tap and hold: it
-                        // fires nothing, no glow, no brightness arm, and
-                        // no play/pause on lift.
-                        if (trace.endT - trace.startT >=
-                            PlayerConfig.DoubleTapHoldArmMs
-                        ) {
-                            gestures.lastTapUpAt = 0L
-                            gestures.consecutiveTaps = 0
-                            trace.type = "tapHold"
-                            trace.note("held noop")
-                            telemetry.event("gesture", trace.toPayload())
-                            return@awaitEachGesture
-                        }
-                        // A quick second tap may still grow into tap,
-                        // tap, hold, so the double-tap action waits out
-                        // one more window (the same confirmed-tap delay
-                        // the single tap already pays). A third press
-                        // inside the window cancels it at down.
-                        gestures.lastTapUpAt = SystemClock.uptimeMillis()
-                        gestures.lastTapPos = first.position
-                        gestures.consecutiveTaps = 2
-                        gestures.pendingDoubleTap = scope.launch {
-                            delay(doubleTapTimeoutMs)
-                            gestures.pendingDoubleTap = null
-                            gestures.consecutiveTaps = 0
-                            gestures.lastTapUpAt = 0L
-                            trace.type = "doubleTap"
-                            trace.note("doubleAction=$doubleAction")
-                            telemetry.event("gesture", trace.toPayload())
-                            performGestureAction(
-                                doubleAction, first.position, w, h, center,
-                            )
-                        }
                         return@awaitEachGesture
                     }
 
@@ -3500,10 +3460,9 @@ private class GestureDispatch {
 
     /** Delayed single-tap action, waiting out the double-tap window. */
     var pendingTap: Job? = null
-    var pendingDoubleTap: Job? = null
     // Completed quick taps in the current tap chain (reset when the
-    // chain resolves or times out). The press after two of them is
-    // the tap, tap, hold press that arms the brightness hold.
+    // chain resolves or times out). The press after one of them is
+    // the held second press that arms the brightness hold.
     var consecutiveTaps = 0
     var lastTapUpAt = 0L
     var lastTapPos = Offset.Zero

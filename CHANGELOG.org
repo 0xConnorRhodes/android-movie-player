@@ -1,3 +1,7 @@
+* Delete everywhere on the bar shown when a video finishes
+
+The bar shown when a video finishes now offers Delete everywhere next to Remove download. Remove download still deletes only the copy on this device. Delete everywhere asks for confirmation, then deletes the video from the server and from this device. Dismissing the bar still changes nothing.
+
 * Brightness arms on a tap plus a held second press (v187)
 
 Tap once, then press a second time and keep holding. The glow plays,

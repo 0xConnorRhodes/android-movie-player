@@ -159,6 +159,7 @@ import com.connor.movieplayer.PlayerAction
 import com.connor.movieplayer.PlayerConfig
 import com.connor.movieplayer.PlayerGesture
 import com.connor.movieplayer.SwipeLiveMode
+import com.connor.movieplayer.ZoomPan
 import com.connor.movieplayer.R
 import com.connor.movieplayer.data.MediaSupport
 import com.connor.movieplayer.data.captureAgentFrame

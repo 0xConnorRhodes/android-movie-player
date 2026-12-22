@@ -154,6 +154,7 @@ import com.connor.movieplayer.player.Preamp
 import com.connor.movieplayer.GestureDefaults
 import com.connor.movieplayer.GestureLiveModes
 import com.connor.movieplayer.HoldArmPolicy
+import com.connor.movieplayer.HoldGlowPolicy
 import com.connor.movieplayer.InPip
 import com.connor.movieplayer.MainActivity
 import com.connor.movieplayer.PlayerAction
@@ -1240,12 +1241,20 @@ fun PlayerScreen(
                             if (gestures.controlsVisible && osdHits.contains(first.position)) {
                                 return@launch
                             }
-                            holdGlowSingle = true
-                            holdGlowA = singlePrev
-                            holdGlowB = singlePrev
-                            twoFingerHoldProgress = 0f
-                            holdGlowOn = true
-                            launch { driveHoldGlow(downAtMs, PlayerConfig.ControlsLongPressMs) { twoFingerHoldProgress = it } }
+                            // Visual only: a fresh single-finger press
+                            // shows no glow (HoldGlowPolicy). The glow
+                            // plays only on the held second press of a
+                            // tap chain and on the two-finger hold. The
+                            // wall-clock gate below still runs and still
+                            // fires its action at the threshold.
+                            if (HoldGlowPolicy.plays(priorTaps, 1)) {
+                                holdGlowSingle = true
+                                holdGlowA = singlePrev
+                                holdGlowB = singlePrev
+                                twoFingerHoldProgress = 0f
+                                holdGlowOn = true
+                                launch { driveHoldGlow(downAtMs, PlayerConfig.ControlsLongPressMs) { twoFingerHoldProgress = it } }
+                            }
                             awaitHoldMs(downAtMs, PlayerConfig.ControlsLongPressMs)
                             if (BuildConfig.DEBUG) {
                                 Log.w(
@@ -1269,7 +1278,9 @@ fun PlayerScreen(
                                 longPressFired = true
                                 holdGlowOn = false
                                 twoFingerHoldProgress = 0f
-                                armedFlashSeq++
+                                if (HoldGlowPolicy.plays(priorTaps, 1)) {
+                                    armedFlashSeq++
+                                }
                                 if (BuildConfig.DEBUG) {
                                     Log.w(
                                         "GestureHold",

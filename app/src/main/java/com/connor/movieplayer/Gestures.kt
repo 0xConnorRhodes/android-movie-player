@@ -243,3 +243,17 @@ object HoldArmPolicy {
     /** True when a press with this many fingers may arm a hold. */
     fun fingersArm(pointerCount: Int): Boolean = pointerCount >= 2
 }
+
+/**
+ * When the hold glow animation may play. Visual only: this policy
+ * decides whether the glow is shown, never whether a hold arms or
+ * fires. A single tap and hold on its own shows no glow, even though
+ * its long-press gate still runs and fires as before. The glow plays
+ * only once the held second press of a single-finger tap chain is
+ * down. The two-finger tap and hold keeps its glow.
+ */
+object HoldGlowPolicy {
+    /** True when the hold glow may play for a press. */
+    fun plays(completedTapsBeforePress: Int, pointerCount: Int): Boolean =
+        pointerCount >= 2 || completedTapsBeforePress >= 1
+}

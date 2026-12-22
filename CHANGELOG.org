@@ -1,6 +1,11 @@
 * Two-finger brightness adjusts from the first movement
 
 Once the two-finger hold arms, moving either finger up or down adjusts the brightness right away, starting from the position where the hold armed. Moving only one finger while the other stays still also adjusts it, because the level follows the midpoint of the two fingers. Before this change the drag first had to travel a fifth of the screen height before any level change applied, so the start of every two-finger brightness swipe felt dead. The brightness pill still appears the moment the hold arms, and lifting the fingers after the hold has armed still does not toggle play/pause.
+* Zoom lock button, and tap-swipes no longer pan the picture (v181)
+
+The media control toolbar has a new button: four corner brackets forming a square frame with a padlock in the center. Press it after pinch-zooming to lock the zoom and pan in place. While the lock is on, a pinch does not change the zoom scale, a pan drag does not move the picture, and the tap-and-hold gesture does not toggle the zoom, so a finger can rest on the screen for a better grip without changing the picture. The button shows a filled background while the lock is on. The swipe gestures for volume, speed, and brightness work as before, and pressing the button again restores pinch zoom and pan from the locked scale and offset. The lock starts off each time a video opens.
+
+A tap followed by a swipe is now treated as the adjustment gesture only, on every device and at every zoom level. It adjusts volume or speed and never pans the picture. Before this change, the first part of the swipe could also drag a zoomed picture. Panning is the plain drag, with no tap before it, and it works as before.
 
 * Two-finger hold shows brightness at arm time (v180)
 

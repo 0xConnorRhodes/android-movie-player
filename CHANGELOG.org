@@ -1,4 +1,4 @@
-* Zoom lock button, and tap-swipes no longer pan the picture
+* Zoom lock button, and tap-swipes no longer pan the picture (v181)
 
 The media control toolbar has a new button: four corner brackets forming a square frame with a padlock in the center. Press it after pinch-zooming to lock the zoom and pan in place. While the lock is on, a pinch does not change the zoom scale, a pan drag does not move the picture, and the tap-and-hold gesture does not toggle the zoom, so a finger can rest on the screen for a better grip without changing the picture. The button shows a filled background while the lock is on. The swipe gestures for volume, speed, and brightness work as before, and pressing the button again restores pinch zoom and pan from the locked scale and offset. The lock starts off each time a video opens.
 

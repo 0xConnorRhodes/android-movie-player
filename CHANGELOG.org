@@ -1,3 +1,13 @@
+* Brightness hold arms on tap, tap, hold
+
+A tap followed by a held press no longer plays the hold glow and no
+longer arms the brightness slider. Tap twice and hold on the last
+press instead: the glow plays, the brightness slider arms, and the
+brightness percentage shows while the fingers are down and swiping
+up and down adjusts it. The two-finger tap and hold arms brightness
+exactly as before, and the single-finger press and hold zoom toggle
+is unchanged.
+
 * Two-finger brightness adjusts from the first movement
 
 Once the two-finger hold arms, moving either finger up or down adjusts the brightness right away, starting from the position where the hold armed. Moving only one finger while the other stays still also adjusts it, because the level follows the midpoint of the two fingers. Before this change the drag first had to travel a fifth of the screen height before any level change applied, so the start of every two-finger brightness swipe felt dead. The brightness pill still appears the moment the hold arms, and lifting the fingers after the hold has armed still does not toggle play/pause.

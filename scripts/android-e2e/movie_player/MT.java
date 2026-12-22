@@ -161,6 +161,10 @@ public class MT {
                 dtaphold(f(args[1]), f(args[2]), f(args[3]),
                          Long.parseLong(args[4]), Long.parseLong(args[5]));
                 break;
+            case "ttaphold":
+                ttaphold(f(args[1]), f(args[2]), f(args[3]),
+                         Long.parseLong(args[4]), Long.parseLong(args[5]));
+                break;
             case "tapramp":
                 tapramp(f(args[1]), f(args[2]), f(args[3]), f(args[4]),
                         Long.parseLong(args[5]), Long.parseLong(args[6]),
@@ -460,6 +464,35 @@ public class MT {
             Thread.sleep(ms / steps);
         }
         up1(d2, SystemClock.uptimeMillis(), x, y + dy);
+    }
+
+    /** Tap, tap, hold-drag: two quick taps, then a third press at the
+     * same spot HELD STILL for `holdMs` (the player's arming window —
+     * the fingertip glow fills), then drag vertically by `dy` over
+     * `ms`. This is the press that arms the hold-to-brightness/volume
+     * gesture; a tap followed by a held press (dtaphold) never arms. */
+    static void ttaphold(float x, float y, float dy,
+                         long holdMs, long ms) throws Exception {
+        long t = SystemClock.uptimeMillis();
+        down1(t, x, y);
+        Thread.sleep(60);
+        up1(t, SystemClock.uptimeMillis(), x, y);
+        Thread.sleep(80);
+        long t2 = SystemClock.uptimeMillis();
+        down1(t2, x, y);
+        Thread.sleep(60);
+        up1(t2, SystemClock.uptimeMillis(), x, y);
+        Thread.sleep(80);
+        long d3 = SystemClock.uptimeMillis();
+        down1(d3, x, y);
+        Thread.sleep(holdMs);
+        int steps = Math.max(2, (int) (ms / 16));
+        for (int i = 1; i <= steps; i++) {
+            float f = i / (float) steps;
+            move1(d3, SystemClock.uptimeMillis(), x, y + dy * f);
+            Thread.sleep(ms / steps);
+        }
+        up1(d3, SystemClock.uptimeMillis(), x, y + dy);
     }
 
     /** Tap-swipe with a fast start and a long slow climb. The fast segment

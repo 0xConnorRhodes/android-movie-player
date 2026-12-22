@@ -159,6 +159,7 @@ import com.connor.movieplayer.PlayerAction
 import com.connor.movieplayer.PlayerConfig
 import com.connor.movieplayer.PlayerGesture
 import com.connor.movieplayer.SwipeLiveMode
+import com.connor.movieplayer.TwoFingerBrightness
 import com.connor.movieplayer.R
 import com.connor.movieplayer.data.MediaSupport
 import com.connor.movieplayer.data.captureAgentFrame
@@ -1059,13 +1060,11 @@ fun PlayerScreen(
                     // soon as the motion is unambiguous (see the classifier
                     // below); UNDECIDED two-finger motion applies no transform.
                     var twoFingerMode = TwoFingerMode.UNDECIDED
-                    // Set once the armed swipe sees real vertical travel
-                    // (twoFingerSwipeSlopPx past the hold anchor). Before the
-                    // commit the gesture applies nothing, so resting drift on
-                    // a two-finger TAP never moves brightness. A lift without
-                    // the commit fires nothing: the hold armed, so this was
-                    // a hold, not a tap.
-                    var twoFingerSwipeCommitted = false
+                    // No travel threshold after the hold arms: the hold
+                    // itself separates a tap from this gesture, so the
+                    // first movement of either finger adjusts brightness
+                    // from the arm position. A lift with no movement fires
+                    // nothing: the hold armed, so this was a hold, not a tap.
                     // Hold-to-arm watch for the two-finger swipe: fills the
                     // fingertip glow over TwoFingerHoldMs, then locks the
                     // gesture into SWIPE. Cancelled by any motion past slop
@@ -1551,12 +1550,12 @@ fun PlayerScreen(
                                         !significantMove && downIds.size >= 2
                                     ) {
                                         // Hold completed: lock into swipe
-                                        // mode. The arm anchor (where the
-                                        // fingers rest) is only the commit
-                                        // THRESHOLD origin; the level anchors
-                                        // move to commit time (below), so
-                                        // nothing applies until real travel.
+                                        // mode. Anchor the level and the
+                                        // focal position where the fingers
+                                        // rest at arm time, so the first
+                                        // movement after arming applies.
                                         twoFingerMode = TwoFingerMode.SWIPE
+                                        swipeStartBrightness = brightness
                                         swipeStartFocalY = twoFingerLastFocal.y
                                         holdGlowOn = false
                                         armedFlashSeq++
@@ -1653,41 +1652,25 @@ fun PlayerScreen(
                                 }
                                 trace.sample(now, 2, focal, zoom, panX, panY)
                             } else if (twoFingerMode == TwoFingerMode.SWIPE) {
-                                // Armed vertical swipe. Real travel commits the
-                                // gesture: a full screen height of focal travel
-                                // sweeps the whole brightness range, floor to 1;
-                                // up (negative dy) brightens, down goes through
-                                // the screen minimum into overlay-dimmed
-                                // negatives. Zoom/pan stay untouched — the swipe
-                                // owns this gesture, so a sloppy swipe can never
-                                // zoom the video. Until the commit no level
-                                // applies: resting drift on a two-finger tap
-                                // never moves brightness, and a lift without
-                                // the commit fires nothing.
-                                if (!twoFingerSwipeCommitted &&
-                                    abs(focal.y - swipeStartFocalY) >=
-                                        maxOf(
-                                            twoFingerSwipeSlopPx,
-                                            h * PlayerConfig.TwoFingerSwipeCommitFraction,
-                                        )
-                                ) {
-                                    twoFingerSwipeCommitted = true
-                                    // Anchor the sweep where real travel began:
-                                    // pre-slop jitter re-enters as nothing.
-                                    swipeStartBrightness = brightness
-                                    swipeStartFocalY = focal.y
-                                    if (swipeContinuous == SwipeLiveMode.BRIGHTNESS) {
-                                        swipingBrightness = true
-                                        interacting = true
-                                    }
-                                }
-                                if (twoFingerSwipeCommitted &&
-                                    swipeContinuous == SwipeLiveMode.BRIGHTNESS
-                                ) {
+                                // Armed vertical swipe: a full screen height
+                                // of focal travel sweeps the whole brightness
+                                // range, floor to 1; up brightens, down goes
+                                // through the screen minimum into overlay
+                                // negatives. Zoom and pan stay untouched. The
+                                // level applies from the arm anchor on the
+                                // first movement, with no travel threshold.
+                                // The focal point is the mean of both fingers,
+                                // so moving only one finger moves the focal
+                                // point and adjusts brightness as well.
+                                if (swipeContinuous == SwipeLiveMode.BRIGHTNESS) {
                                     applyBrightness(
-                                        (swipeStartBrightness -
-                                            (focal.y - swipeStartFocalY) / h)
-                                            .coerceIn(PlayerConfig.BrightnessMinValue, 1f)
+                                        TwoFingerBrightness.brightness(
+                                            swipeStartBrightness,
+                                            swipeStartFocalY,
+                                            a.y,
+                                            b.y,
+                                            h,
+                                        )
                                     )
                                 }
                                 trace.sample(now, 2, focal, zoom, panX, panY)
@@ -2046,26 +2029,29 @@ fun PlayerScreen(
                             interacting = false
                         }
                         trace.type = "twoFingerSwipe"
-                        if (!twoFingerSwipeCommitted) {
-                            // Armed by the hold but never dragged: the hold
-                            // itself was the gesture, so the lift fires
-                            // NOTHING. It is not a two-finger tap: only a
-                            // momentary tap (never armed) toggles play/pause
-                            // through the undecided path below.
+                        val dy = twoFingerLastFocal.y - swipeStartFocalY
+                        if (swipeContinuous == SwipeLiveMode.BRIGHTNESS) {
+                            // The drag already applied brightness from the
+                            // first movement. A lift with no movement fires
+                            // nothing: it is not a two-finger tap, because
+                            // only a momentary tap that never armed toggles
+                            // play/pause through the undecided path below.
+                            if (dy == 0f) {
+                                trace.note("armed=hold nodrag")
+                            } else {
+                                brightnessHudSeq++
+                                trace.note("dir=${if (dy < 0) "up" else "down"}")
+                                trace.note(
+                                    "continuous=1 bright=%.2f".format(brightness)
+                                )
+                            }
+                            telemetry.event("gesture", trace.toPayload())
+                            return@awaitEachGesture
+                        }
+                        if (abs(dy) < twoFingerSwipeSlopPx) {
                             trace.note("armed=hold nodrag")
                             telemetry.event("gesture", trace.toPayload())
                             return@awaitEachGesture
-                        }
-                        val dy = twoFingerLastFocal.y - twoFingerOriginFocal.y
-                        if (abs(dy) < twoFingerSwipeSlopPx) {
-                            // Committed but drifted back to the origin: an
-                            // abandoned swipe, no action.
-                            trace.note("armed=hold committed returned")
-                            telemetry.event("gesture", trace.toPayload())
-                            return@awaitEachGesture
-                        }
-                        if (swipeContinuous == SwipeLiveMode.BRIGHTNESS) {
-                            brightnessHudSeq++ // linger the pill ~2s past lift
                         }
                         val swipe = if (dy < 0) {
                             PlayerGesture.TWO_FINGER_SWIPE_UP
@@ -2073,19 +2059,12 @@ fun PlayerScreen(
                             PlayerGesture.TWO_FINGER_SWIPE_DOWN
                         }
                         trace.note("dir=${if (dy < 0) "up" else "down"}")
-                        if (swipeContinuous == SwipeLiveMode.BRIGHTNESS) {
-                            trace.note(
-                                "continuous=1 bright=%.2f".format(brightness)
-                            )
-                            telemetry.event("gesture", trace.toPayload())
-                        } else {
-                            trace.note("action=${gestures.map[swipe]}")
-                            telemetry.event("gesture", trace.toPayload())
-                            performGestureAction(
-                                gestures.map[swipe] ?: PlayerAction.NONE,
-                                twoFingerLastFocal, w, h, center,
-                            )
-                        }
+                        trace.note("action=${gestures.map[swipe]}")
+                        telemetry.event("gesture", trace.toPayload())
+                        performGestureAction(
+                            gestures.map[swipe] ?: PlayerAction.NONE,
+                            twoFingerLastFocal, w, h, center,
+                        )
                         return@awaitEachGesture
                     }
 

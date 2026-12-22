@@ -1,3 +1,7 @@
+* Two-finger brightness adjusts from the first movement
+
+Once the two-finger hold arms, moving either finger up or down adjusts the brightness right away, starting from the position where the hold armed. Moving only one finger while the other stays still also adjusts it, because the level follows the midpoint of the two fingers. Before this change the drag first had to travel a fifth of the screen height before any level change applied, so the start of every two-finger brightness swipe felt dead. The brightness pill still appears the moment the hold arms, and lifting the fingers after the hold has armed still does not toggle play/pause.
+
 * Two-finger hold shows brightness at arm time (v180)
 
 The two-finger tap and hold now shows the brightness pill with the current percentage the moment the hold arms, and keeps it on screen while the fingers stay down, matching the single-finger tap and hold. Before this change the pill did not appear until the drag had moved about a fifth of the screen height. Lifting the fingers after the hold has armed no longer counts as a two-finger tap, so it does not toggle play/pause. Only a momentary two-finger tap toggles play/pause.

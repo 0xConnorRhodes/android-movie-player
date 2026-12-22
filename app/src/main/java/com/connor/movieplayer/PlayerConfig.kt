@@ -55,28 +55,17 @@ object PlayerConfig {
      * crack at classifying them. */
     const val TwoFingerPinchSlopDp = 30
 
-    /** Vertical travel (as a fraction of the view height) that commits the
-     * armed two-finger swipe to live brightness tracking. A plain slop is
-     * not enough: a two-finger TAP on a real screen drifts several mm
-     * (~50-150px focal travel) — past a 20dp slop, so the old rule read
-     * every drifted tap as a brightness slide. A deliberate brightness
-     * drag sweeps hundreds of px; 20% of the view height sits far above
-     * any tap drift and well inside every real swipe. Below the commit the
-     * gesture applies no level change, and a lift without it fires
-     * nothing (the pill still shows from the moment of arming). */
-    const val TwoFingerSwipeCommitFraction = 0.2f
-
     /** How long two fingers must REST on the video (touch-slop-still)
      * before the two-finger swipe mode arms: a glow fills at each
      * fingertip over this window, then locks the gesture into swipe
      * mode (vertical drag = brightness, pinch suspended). Motion before
      * the hold completes classifies as pinch/pan instead — the swipe is
      * always HELD into, never moved into, so a sloppy swipe can never
-     * misfire into a pinch mid-drag. Arming is not a level commitment:
-     * the sweep only starts once real travel passes
-     * TwoFingerSwipeSlopDp. But an armed lift is not a tap either: a
-     * lift with no drag fires nothing, and only a momentary two-finger
-     * tap (never armed) toggles play/pause. */
+     * misfire into a pinch mid-drag. Once armed, the first movement of
+     * either finger adjusts the level from the arm position, with no
+     * travel threshold. An armed lift is not a tap either: a lift with
+     * no drag fires nothing, and only a momentary two-finger tap
+     * (never armed) toggles play/pause. */
     const val TwoFingerHoldMs = 500L
 
     /** How long the second press of a double tap must REST on the video

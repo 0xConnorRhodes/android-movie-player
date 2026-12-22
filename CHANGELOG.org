@@ -1,4 +1,4 @@
-* Brightness hold arms on tap, tap, hold
+* Brightness hold arms on tap, tap, hold (v185)
 
 A tap followed by a held press no longer plays the hold glow and no
 longer arms the brightness slider. Tap twice and hold on the last

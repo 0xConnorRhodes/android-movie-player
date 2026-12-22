@@ -55,6 +55,7 @@ object SettingsImport {
         "catalogUrl" to "Downloads",
         "agentEndpointUrl" to "Ask agent",
         "agentToken" to "Ask agent",
+        "brightnessHoldMs" to "Gestures",
     )
 
     /** Parses and validates bundle text. Throws [WrongAppException]
@@ -112,11 +113,40 @@ object SettingsImport {
                 "catalogUrl" -> store.setCatalogUrl(value)
                 "agentEndpointUrl" -> store.setAgentUrl(value)
                 "agentToken" -> store.setAgentToken(value)
+                "brightnessHoldMs" -> {
+                    // A non-numeric value writes nothing and is not
+                    // reported as applied; a numeric one lands
+                    // clamped to the accepted range by the store.
+                    val ms = value.trim().toLongOrNull() ?: continue
+                    store.setBrightnessHoldMs(ms)
+                }
                 else -> continue
             }
             applied.add(name)
         }
         return applied
+    }
+    /**
+     * Builds the bundle text for the store's current values: the
+     * export half of the round trip [parse] and [apply] complete.
+     * Every known field is written, the brightness hold duration as
+     * a number, so a bundle exported from one device imports the
+     * same values into another (or back into this one).
+     */
+    fun buildBundle(store: SettingsStore): String {
+        val fields = JSONObject()
+        fields.put("syncServerUrl", store.apiBase)
+        fields.put("syncUsername", store.syncUsername)
+        fields.put("syncPassword", store.syncPassword)
+        fields.put("catalogUrl", store.catalogUrl)
+        fields.put("agentEndpointUrl", store.agentUrl)
+        fields.put("agentToken", store.agentToken)
+        fields.put("brightnessHoldMs", store.brightnessHoldMs)
+        val root = JSONObject()
+        root.put("appId", APP_ID)
+        root.put("formatVersion", FORMAT_VERSION)
+        root.put("fields", fields)
+        return root.toString()
     }
 }
 

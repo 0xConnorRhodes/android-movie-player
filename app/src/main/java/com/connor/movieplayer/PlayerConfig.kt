@@ -55,39 +55,10 @@ object PlayerConfig {
      * crack at classifying them. */
     const val TwoFingerPinchSlopDp = 30
 
-    /** How long two fingers must REST on the video (touch-slop-still)
-     * before the two-finger swipe mode arms: a glow fills at each
-     * fingertip over this window, then locks the gesture into swipe
-     * mode (vertical drag = brightness, pinch suspended). Motion before
-     * the hold completes classifies as pinch/pan instead — the swipe is
-     * always HELD into, never moved into, so a sloppy swipe can never
-     * misfire into a pinch mid-drag. Once armed, the first movement of
-     * either finger adjusts the level from the arm position, with no
-     * travel threshold. An armed lift is not a tap either: a lift with
-     * no drag fires nothing, and only a momentary two-finger tap
-     * (never armed) toggles play/pause. */
-    const val TwoFingerHoldMs = 500L
-
-    /** How long the second press of a double tap must REST on the video
-     * (touch-slop-still) before the one-finger hold drag arms: a glow fills
-     * at the fingertip over this window, then the armed ring flash locks the
-     * gesture in (vertical drag = volume or brightness per the bound pair,
-     * and the gesture owns the screen — no pan, scrub, tap-swipe, or zoom).
-     * The preceding tap already rules out a plain long press (that arm slot
-     * is skipped for second-of-double-tap touches). Doubled from 300ms
-     * to 600ms (2026-11-12): at 300ms the speed tap-swipe false-armed
-     * brightness too often — a swipe that starts moving slowly has
-     * crossed little distance by 300ms, so the arm won the race. At
-     * 600ms a real swipe has had time to reveal itself, and any motion
-     * whose TOTAL travel from the down point passes touch slop before
-     * the hold completes cancels the arming (see PlayerScreen's
-     * arm-window slop check) and falls back to the tap-swipe / pan
-     * behavior. The default binding of the armed drag is VOLUME (2026-12:
-     * the old brightness binding kept claiming double-tap swipes — a
-     * double-tap-then-swipe with a human-length rest armed brightness
-     * and the swipe slid brightness instead of volume; as volume the arm
-     * can win the race without the gesture ever misfiring). */
-    const val DoubleTapHoldArmMs = 600L
+    // The brightness hold duration is not here: it is a user setting
+    // now (BrightnessHold in Gestures.kt, stored by SettingsStore),
+    // shared by the two-finger hold and the single-finger tap then
+    // tap-and-hold, default 500 ms.
 
     /** Brightness change per discrete BRIGHTNESS_UP/DOWN gesture action. */
     const val BrightnessGestureStep = 0.125f

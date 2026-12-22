@@ -1,6 +1,7 @@
 package com.connor.movieplayer.data
 
 import android.content.Context
+import com.connor.movieplayer.BrightnessHold
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
@@ -144,12 +145,62 @@ class SettingsImportTest {
         val known = setOf(
             "syncServerUrl", "syncUsername", "syncPassword",
             "catalogUrl", "agentEndpointUrl", "agentToken",
+            "brightnessHoldMs",
         )
         assertEquals(known, SettingsImport.FIELD_SECTIONS.keys)
         assertEquals(
-            setOf("Playback sync", "Downloads", "Ask agent"),
+            setOf("Playback sync", "Downloads", "Ask agent", "Gestures"),
             SettingsImport.FIELD_SECTIONS.values.toSet(),
         )
+    }
+
+    @Test
+    fun brightnessHoldImportAppliesClampedAndPersists() {
+        val store = SettingsStore(context, PlainCipher())
+        assertEquals(BrightnessHold.DEFAULT_MS, store.brightnessHoldMs)
+
+        val parsed = SettingsImport.parse(bundle("\"brightnessHoldMs\": 750"))
+        val applied = SettingsImport.apply(parsed, store)
+        assertEquals(listOf("brightnessHoldMs"), applied)
+        assertEquals(750L, store.brightnessHoldMs)
+
+        // Out-of-range imports clamp the same way the settings page does.
+        SettingsImport.apply(
+            SettingsImport.parse(bundle("\"brightnessHoldMs\": 99999")),
+            store,
+        )
+        assertEquals(BrightnessHold.MAX_MS, store.brightnessHoldMs)
+
+        // A non-numeric value writes nothing and is not applied.
+        val bad = SettingsImport.apply(
+            SettingsImport.parse(bundle("\"brightnessHoldMs\": \"soon\"")),
+            store,
+        )
+        assertTrue(bad.isEmpty())
+        assertEquals(BrightnessHold.MAX_MS, store.brightnessHoldMs)
+
+        // Persisted: a rebuilt store over the same prefs reads it back.
+        val rebuilt = SettingsStore(context, PlainCipher())
+        assertEquals(BrightnessHold.MAX_MS, rebuilt.brightnessHoldMs)
+    }
+
+    @Test
+    fun brightnessHoldRoundTripsThroughExportAndImport() {
+        val source = SettingsStore(context, PlainCipher())
+        source.setBrightnessHoldMs(750L)
+
+        val exported = SettingsImport.buildBundle(source)
+        val parsed = SettingsImport.parse(exported)
+        assertEquals("750", parsed.fields["brightnessHoldMs"])
+
+        context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+            .edit().clear().commit()
+        val target = SettingsStore(context, PlainCipher())
+        assertEquals(BrightnessHold.DEFAULT_MS, target.brightnessHoldMs)
+
+        val applied = SettingsImport.apply(parsed, target)
+        assertTrue(applied.contains("brightnessHoldMs"))
+        assertEquals(750L, target.brightnessHoldMs)
     }
 
     @Test

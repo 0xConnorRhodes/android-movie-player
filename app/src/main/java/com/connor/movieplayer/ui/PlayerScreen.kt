@@ -153,6 +153,7 @@ import com.connor.movieplayer.BuildConfig
 import com.connor.movieplayer.player.Preamp
 import com.connor.movieplayer.GestureDefaults
 import com.connor.movieplayer.GestureLiveModes
+import com.connor.movieplayer.BrightnessHold
 import com.connor.movieplayer.HoldArmPolicy
 import com.connor.movieplayer.HoldGlowPolicy
 import com.connor.movieplayer.InPip
@@ -780,7 +781,7 @@ fun PlayerScreen(
     var swipingBrightness by remember { mutableStateOf(false) }
     // Two-finger hold-to-arm feedback: while two RESTING fingers charge the
     // swipe mode, a soft glow fills at each fingertip
-    // ([twoFingerHoldProgress] 0..1 over TwoFingerHoldMs); when the hold
+    // ([twoFingerHoldProgress] 0..1 over the brightness hold duration); when the hold
     // completes the rings flash ([armedFlashSeq] bumps a ~400ms fade) to
     // confirm the gesture locked — from there vertical dragging adjusts
     // brightness and pinch interpretation is suspended.
@@ -888,6 +889,7 @@ fun PlayerScreen(
     // same always-fresh pattern as [OsdHitRects].
     val appSettings = App.get().settings
     val gestureMap by appSettings.gestureMapState
+    val brightnessHoldMs by appSettings.brightnessHoldMsState
     val gestures = remember { GestureDispatch() }
     LaunchedEffect(gestureMap) { gestures.map = gestureMap }
     // Plain fields, refreshed every composition. The pointerInput coroutine
@@ -895,6 +897,7 @@ fun PlayerScreen(
     // the coroutine (same trap as [OsdHitRects]).
     gestures.controlsVisible = controlsVisible
     gestures.zoomLocked = zoomLocked
+    gestures.brightnessHoldMs = brightnessHoldMs
     gestures.positionMs = position
     gestures.durationMs = duration
     gestures.densityDpi = context.resources.displayMetrics.densityDpi
@@ -1075,7 +1078,7 @@ fun PlayerScreen(
                     // from the arm position. A lift with no movement fires
                     // nothing: the hold armed, so this was a hold, not a tap.
                     // Hold-to-arm watch for the two-finger swipe: fills the
-                    // fingertip glow over TwoFingerHoldMs, then locks the
+                    // fingertip glow over the brightness hold duration, then locks the
                     // gesture into SWIPE. Cancelled by any motion past slop
                     // (the swipe must be HELD into), by pinch commitment,
                     // and at gesture end.
@@ -1083,7 +1086,7 @@ fun PlayerScreen(
                     // Hold-to-arm watch for the tap plus held second
                     // press brightness gesture: created only when this
                     // down follows one completed tap. Fills the
-                    // fingertip glow over DoubleTapHoldArmMs, then arms. Any motion past touch
+                    // fingertip glow over the brightness hold duration, then arms. Any motion past touch
                     // slop, a second finger, or an early lift cancels it —
                     // the tap-swipe / pan behavior takes over exactly as
                     // before the arming existed.
@@ -1340,8 +1343,8 @@ fun PlayerScreen(
                             twoFingerHoldProgress = 0f
                             holdGlowOn = true
                             val armStartMs = SystemClock.uptimeMillis()
-                            launch { driveHoldGlow(armStartMs, PlayerConfig.DoubleTapHoldArmMs) { twoFingerHoldProgress = it } }
-                            awaitHoldMs(armStartMs, PlayerConfig.DoubleTapHoldArmMs)
+                            launch { driveHoldGlow(armStartMs, BrightnessHold.singleFingerArmMs(gestures.brightnessHoldMs)) { twoFingerHoldProgress = it } }
+                            awaitHoldMs(armStartMs, BrightnessHold.singleFingerArmMs(gestures.brightnessHoldMs))
                             // Same still-hold check shape as the long-press
                             // job. A lift before now cancelled this job at
                             // gesture-end cleanup, so reaching this line
@@ -1549,7 +1552,7 @@ fun PlayerScreen(
                         if (count >= 2) {
                             // Two-finger transform. The swipe is HELD into,
                             // never moved into: two resting fingers arm
-                            // swipe mode after TwoFingerHoldMs (a glow fills
+                            // swipe mode after the brightness hold duration (a glow fills
                             // at each fingertip over the hold, then locks),
                             // and from then on vertical focal motion drives
                             // brightness continuously while pinch
@@ -1582,8 +1585,8 @@ fun PlayerScreen(
                                     twoFingerHoldProgress = 0f
                                     holdGlowSingle = false
                                     holdGlowOn = true
-                                    launch { driveHoldGlow(holdStartMs, PlayerConfig.TwoFingerHoldMs) { twoFingerHoldProgress = it } }
-                                    awaitHoldMs(holdStartMs, PlayerConfig.TwoFingerHoldMs)
+                                    launch { driveHoldGlow(holdStartMs, BrightnessHold.twoFingerArmMs(gestures.brightnessHoldMs)) { twoFingerHoldProgress = it } }
+                                    awaitHoldMs(holdStartMs, BrightnessHold.twoFingerArmMs(gestures.brightnessHoldMs))
                                     if (twoFingerMode == TwoFingerMode.UNDECIDED &&
                                         !significantMove && downIds.size >= 2
                                     ) {
@@ -3480,6 +3483,7 @@ private class GestureDispatch {
 
     /** Mirrors of snapshot state the gesture coroutine must see live. */
     var controlsVisible: Boolean = true
+    var brightnessHoldMs: Long = BrightnessHold.DEFAULT_MS
     var zoomLocked: Boolean = false
     var positionMs: Long = 0L
     var durationMs: Long = 0L

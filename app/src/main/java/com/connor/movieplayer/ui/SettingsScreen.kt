@@ -49,11 +49,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.documentfile.provider.DocumentFile
 import com.connor.movieplayer.App
+import com.connor.movieplayer.BrightnessHold
 import com.connor.movieplayer.PlayerAction
 import com.connor.movieplayer.PlayerGesture
 import com.connor.movieplayer.data.SettingsStore
@@ -324,6 +327,36 @@ private fun GestureSection(settings: SettingsStore) {
         "Reset to defaults",
         color = MaterialTheme.colorScheme.primary,
         modifier = Modifier.clickable { settings.resetGestures() }
+    )
+
+    Spacer(Modifier.height(24.dp))
+    Text("Brightness hold duration", fontWeight = FontWeight.Medium)
+    Spacer(Modifier.height(4.dp))
+    Text(
+        "How long a tap-and-hold must be held, in milliseconds, before " +
+            "the brightness slider arms. One value for both holds: the " +
+            "two-finger tap-and-hold and the tap then tap-and-hold. " +
+            "Accepted range ${BrightnessHold.MIN_MS} to ${BrightnessHold.MAX_MS} ms; " +
+            "values outside it are clamped. Changes apply to the next gesture.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+    Spacer(Modifier.height(8.dp))
+    // Local text, committed on every keystroke like the other text
+    // fields: digits only, and the store clamps to the accepted
+    // range, so an empty or partial entry never writes a bad value
+    // (a blank field parses to nothing and leaves the setting as is).
+    var holdText by remember { mutableStateOf(settings.brightnessHoldMs.toString()) }
+    OutlinedTextField(
+        value = holdText,
+        onValueChange = { input ->
+            holdText = input.filter { it.isDigit() }.take(4)
+            holdText.toLongOrNull()?.let { settings.setBrightnessHoldMs(it) }
+        },
+        label = { Text("Brightness hold duration (ms)") },
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+        modifier = Modifier.fillMaxWidth()
     )
 }
 

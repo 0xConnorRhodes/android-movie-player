@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.content.edit
+import com.connor.movieplayer.BrightnessHold
 import com.connor.movieplayer.GestureDefaults
 import com.connor.movieplayer.downloads.CatalogConfig
 import com.connor.movieplayer.PlayerAction
@@ -317,6 +318,30 @@ class SettingsStore(
         gestureMapState.value = GestureDefaults.MAP
     }
 
+    // --- Brightness hold duration ---
+
+    /**
+     * How long a tap-and-hold must rest before the brightness slider
+     * arms, in milliseconds: one shared value for the two-finger
+     * tap-and-hold and the single-finger tap then tap-and-hold again
+     * (see BrightnessHold for the range and the history). Live state
+     * like the gesture map: the player reads it for every gesture,
+     * so a change in Settings applies to the next gesture with no
+     * restart, and it persists across restarts in prefs.
+     */
+    val brightnessHoldMsState = mutableStateOf(
+        BrightnessHold.coerced(
+            prefs.getLong(KEY_BRIGHTNESS_HOLD_MS, BrightnessHold.DEFAULT_MS)
+        )
+    )
+    val brightnessHoldMs: Long get() = brightnessHoldMsState.value
+
+    fun setBrightnessHoldMs(ms: Long) {
+        val clamped = BrightnessHold.coerced(ms)
+        prefs.edit { putLong(KEY_BRIGHTNESS_HOLD_MS, clamped) }
+        brightnessHoldMsState.value = clamped
+    }
+
     private fun loadGestureMap(): Map<PlayerGesture, PlayerAction> =
         PlayerGesture.entries.associateWith { g ->
             prefs.getString("gesture_${g.name}", null)
@@ -343,6 +368,7 @@ class SettingsStore(
         private const val KEY_CLIPS_TREE = "clips_tree"
         private const val KEY_LOGGING_ENABLED = "logging_enabled"
         private const val KEY_SKIP_SILENCE = "skipSilence"
+        private const val KEY_BRIGHTNESS_HOLD_MS = "brightness_hold_ms"
         private const val KEY_SKIP_SILENCE_KEPT = "skipSilenceKeptSeconds"
         private const val KEY_SKIP_SILENCE_SHORTEST = "skipSilenceShortestSeconds"
 

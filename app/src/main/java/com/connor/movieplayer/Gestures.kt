@@ -245,6 +245,38 @@ object HoldArmPolicy {
 }
 
 /**
+ * The one shared brightness hold duration: how long a tap-and-hold
+ * must rest on the video before the brightness slider arms. Both
+ * arming gestures use it, the two-finger tap-and-hold and the
+ * single-finger tap then tap-and-hold again, so the two paths can
+ * never drift apart again (they once held separate hard-coded
+ * values, 500 ms and 600 ms; the single shared default is 500 ms,
+ * the old two-finger value, chosen 2026-12-22).
+ *
+ * The value is a user setting (SettingsStore.brightnessHoldMs),
+ * persisted and carried by settings import/export. The accepted
+ * range is [MIN_MS]..[MAX_MS]: below 100 ms a hold is too close to
+ * a tap to be a deliberate hold, and above 2000 ms a hold reads as
+ * the app not responding. Out-of-range values are clamped, the
+ * same way the neighboring numeric settings clamp (the preamp gain
+ * into its dB range, the skip-silence tuning into its seconds
+ * ranges).
+ */
+object BrightnessHold {
+    const val DEFAULT_MS = 500L
+    const val MIN_MS = 100L
+    const val MAX_MS = 2000L
+
+    fun coerced(ms: Long): Long = ms.coerceIn(MIN_MS, MAX_MS)
+
+    /** The duration the two-finger tap-and-hold arms on. */
+    fun twoFingerArmMs(configuredMs: Long): Long = coerced(configuredMs)
+
+    /** The duration the single-finger tap then tap-and-hold arms on. */
+    fun singleFingerArmMs(configuredMs: Long): Long = coerced(configuredMs)
+}
+
+/**
  * When the hold glow animation may play. Visual only: this policy
  * decides whether the glow is shown, never whether a hold arms or
  * fires. A single tap and hold on its own shows no glow, even though

@@ -18,13 +18,23 @@ import java.io.File
 class TelemetryTest {
 
     private val context: Context get() = ApplicationProvider.getApplicationContext()
-    private val eventsFile: File get() = File(context.filesDir, "telemetry/events.jsonl")
-    private val crashFile: File get() = File(context.filesDir, "last_crash.json")
+
+    /** The directory telemetry must live in: external files first. */
+    private val baseDir: File
+        get() = context.getExternalFilesDir(null) ?: context.filesDir
+    private val eventsFile: File get() = File(baseDir, "telemetry/events.jsonl")
+    private val crashFile: File get() = File(baseDir, "last_crash.json")
+
+    private val legacyEventsFile: File get() = File(context.filesDir, "telemetry/events.jsonl")
+    private val legacyRotatedFile: File get() = File(context.filesDir, "telemetry/events.1.jsonl")
+    private val legacyCrashFile: File get() = File(context.filesDir, "last_crash.json")
 
     @Before
     fun setUp() {
-        File(context.filesDir, "telemetry").deleteRecursively()
+        File(baseDir, "telemetry").deleteRecursively()
         crashFile.delete()
+        File(context.filesDir, "telemetry").deleteRecursively()
+        legacyCrashFile.delete()
     }
 
     @Test
@@ -76,5 +86,59 @@ class TelemetryTest {
         telemetry.flushNow()
         assertTrue(eventsFile.exists())
         assertEquals("after_flip", JSONObject(eventsFile.readLines()[0]).getString("type"))
+    }
+
+    @Test
+    fun filesLandInExternalFilesDirNotInternalStorage() {
+        // Robolectric provides an external files dir for the test
+        // context; when it does, that is where the files must go, and
+        // nothing may be written to the internal location.
+        val external = context.getExternalFilesDir(null) ?: return
+        assertEquals(external, baseDir)
+
+        val telemetry = Telemetry(context) { true }
+        telemetry.event("evt_external")
+        telemetry.flushNow()
+        telemetry.reportCrash(Thread.currentThread(), RuntimeException("boom"))
+
+        assertTrue(File(external, "telemetry/events.jsonl").exists())
+        assertTrue(File(external, "last_crash.json").exists())
+        assertFalse(legacyEventsFile.exists())
+        assertFalse(legacyCrashFile.exists())
+    }
+
+    @Test
+    fun migrationCopiesLegacyCrashAndEventsToExternalDir() {
+        legacyCrashFile.parentFile?.mkdirs()
+        legacyCrashFile.writeText("""{"type":"crash","legacy":true}""")
+        legacyEventsFile.parentFile?.mkdirs()
+        legacyEventsFile.writeText("{\"type\":\"old_event\"}\n")
+        legacyRotatedFile.writeText("{\"type\":\"older_event\"}\n")
+        assertFalse(crashFile.exists())
+        assertFalse(eventsFile.exists())
+
+        // Construction is the first run after the update. Migration
+        // runs even with logging off, so a pre-update crash is not
+        // stranded behind the toggle.
+        Telemetry(context) { false }
+
+        assertTrue(crashFile.exists())
+        assertEquals("""{"type":"crash","legacy":true}""", crashFile.readText())
+        assertTrue(eventsFile.exists())
+        assertEquals("{\"type\":\"old_event\"}", eventsFile.readLines()[0])
+        val rotated = File(baseDir, "telemetry/events.1.jsonl")
+        assertTrue(rotated.exists())
+        assertEquals("{\"type\":\"older_event\"}", rotated.readLines()[0])
+    }
+
+    @Test
+    fun migrationDoesNotOverwriteFilesAlreadyInExternalDir() {
+        crashFile.parentFile?.mkdirs()
+        crashFile.writeText("""{"type":"crash","current":true}""")
+        legacyCrashFile.writeText("""{"type":"crash","legacy":true}""")
+
+        Telemetry(context) { false }
+
+        assertEquals("""{"type":"crash","current":true}""", crashFile.readText())
     }
 }

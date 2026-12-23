@@ -668,9 +668,10 @@ private fun LoggingSection(settings: SettingsStore) {
     Spacer(Modifier.height(4.dp))
     Text(
         "Writes playback diagnostics and crash records to files on this " +
-            "device only. Nothing is sent anywhere; the files stay in the " +
-            "app's private storage for manual retrieval. Off by default: " +
-            "while off, nothing is written at all.",
+            "device only. Nothing is sent anywhere. The files are in " +
+            "Android/data/com.connor.movieplayer/files, so a file manager " +
+            "can open and share them. Off by default: while off, nothing " +
+            "is written at all.",
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant
     )

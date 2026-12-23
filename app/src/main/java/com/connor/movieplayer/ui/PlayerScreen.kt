@@ -3461,9 +3461,9 @@ fun PlayerScreen(
         }
 
         // Finish bar: a downloaded catalog video that just ended
-        // offers Remove download in a non-blocking bar over the
-        // player. Auto-dismisses; autoplay advance changes the item
-        // and hides it.
+        // offers Remove download and Delete everywhere in a
+        // non-blocking bar over the player. Auto-dismisses; autoplay
+        // advance changes the item and hides it.
         FinishRemoveBar(ended = ended, uri = uri)
 
     }
@@ -3784,15 +3784,48 @@ internal fun ChromeScroller(
     }
 }
 
+/** What the finish bar was told to do. */
+internal enum class FinishBarChoice { REMOVE_DOWNLOAD, DELETE_EVERYWHERE, DISMISS }
+
+/**
+ * Run one finish bar choice against [relpath]. The bar passes the
+ * catalog store's two deletes; [FinishBarChoice.DISMISS] runs
+ * neither, so dismissing changes nothing on the device or the
+ * server. Split out so tests can record which delete, if any, a
+ * choice runs.
+ */
+internal suspend fun applyFinishBarChoice(
+    choice: FinishBarChoice,
+    relpath: String,
+    removeDownload: suspend (String) -> Unit,
+    deleteEverywhere: suspend (String) -> Unit,
+) {
+    when (choice) {
+        FinishBarChoice.REMOVE_DOWNLOAD -> removeDownload(relpath)
+        FinishBarChoice.DELETE_EVERYWHERE -> deleteEverywhere(relpath)
+        FinishBarChoice.DISMISS -> Unit
+    }
+}
+
 /**
  * Non-blocking bar over the player when a downloaded catalog video
  * finishes: Remove download frees the device copy and keeps the
- * server copy. Shows only for a video in the catalog, and
- * auto-dismisses after a few seconds.
+ * server copy, and Delete everywhere deletes the server copy and
+ * the device copy (confirmed first with the same
+ * [DeleteEverywhereDialog] the library screens use). Shows only
+ * for a video in the catalog, and auto-dismisses after a few
+ * seconds.
  */
 @Composable
 private fun BoxScope.FinishRemoveBar(ended: Boolean, uri: String?) {
     val app = App.get()
+    // The scope and the delete confirmation state sit above the
+    // early returns below: hiding the bar must not cancel a delete
+    // the user just confirmed. A scope created below those returns
+    // leaves composition when the bar hides, which is the same trap
+    // as a dialog launching its own delete (see the learnings).
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     val catalog by app.catalog.items.collectAsState()
     val relpath = remember(uri) {
         val root = app.library.roots().firstOrNull()
@@ -3802,15 +3835,44 @@ private fun BoxScope.FinishRemoveBar(ended: Boolean, uri: String?) {
     val inCatalog = relpath != null && catalog.any { it.relpath == relpath }
     var dismissedFor by remember { mutableStateOf<String?>(null) }
     var removedFor by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(ended, uri) {
-        if (ended && uri != null) {
+    var deleteConfirmFor by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(ended, uri, deleteConfirmFor) {
+        if (ended && uri != null && deleteConfirmFor == null) {
             delay(8000)
             dismissedFor = uri
         }
     }
+    if (deleteConfirmFor == uri && relpath != null) {
+        DeleteEverywhereDialog(
+            name = relpath.substringAfterLast('/'),
+            onDismiss = { deleteConfirmFor = null },
+            onConfirm = {
+                removedFor = uri
+                scope.launch {
+                    val error = runCatching {
+                        applyFinishBarChoice(
+                            FinishBarChoice.DELETE_EVERYWHERE,
+                            relpath,
+                            removeDownload = { app.catalog.removeDownload(it) },
+                            deleteEverywhere = { app.catalog.deleteEverywhere(it) },
+                        )
+                    }.exceptionOrNull()
+                    if (error != null) {
+                        // The store deletes the server copy first,
+                        // so a failure keeps the local copy too.
+                        // Show the raw error and bring the bar back
+                        // so the choice can be retried or dismissed.
+                        removedFor = null
+                        Toast.makeText(
+                            context, error.toString(), Toast.LENGTH_LONG
+                        ).show()
+                    }
+                }
+            },
+        )
+    }
     if (!ended || !inCatalog || uri == null) return
     if (dismissedFor == uri || removedFor == uri) return
-    val scope = rememberCoroutineScope()
     Surface(
         modifier = Modifier
             .align(Alignment.BottomCenter)
@@ -3828,10 +3890,18 @@ private fun BoxScope.FinishRemoveBar(ended: Boolean, uri: String?) {
             TextButton(onClick = {
                 removedFor = uri
                 scope.launch {
-                    app.catalog.removeDownload(relpath!!)
+                    applyFinishBarChoice(
+                        FinishBarChoice.REMOVE_DOWNLOAD,
+                        relpath!!,
+                        removeDownload = { app.catalog.removeDownload(it) },
+                        deleteEverywhere = { app.catalog.deleteEverywhere(it) },
+                    )
                 }
             }) {
                 Text("Remove download")
+            }
+            TextButton(onClick = { deleteConfirmFor = uri }) {
+                Text("Delete everywhere")
             }
             IconButton(onClick = { dismissedFor = uri }) {
                 Icon(Icons.Filled.Close, contentDescription = "Dismiss")

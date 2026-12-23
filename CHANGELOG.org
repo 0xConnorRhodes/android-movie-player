@@ -1,3 +1,7 @@
+* Diagnostic logging files are now in the app files folder a file manager can open
+
+Diagnostic logging used to write its files to the app internal storage, which no file manager can see. The events log and the crash record now go to Android/data/com.connor.movieplayer/files, the same place the Music app puts its files, so they can be opened and shared from a file manager. File names, rotation, and the logging toggle work as before, and nothing is written while logging is off. On the first run after this update, a crash record or events file left in the old internal location is copied to the new folder when the new folder does not already have one, so a crash recorded before the update is not lost.
+
 * Brightness hold duration is now a setting
 
 Settings, on the Gestures page, has a new value: Brightness hold duration, in milliseconds. It sets how long a tap-and-hold must be held before the brightness slider arms. One value drives both holds, the two-finger tap-and-hold and the tap then tap-and-hold, and it applies to the next gesture with no restart. The default is 500 ms. The single-finger hold previously used its own 600 ms, so that one gesture now arms at 500 ms by default, the same as the two-finger hold. Values are accepted from 100 to 2000 ms and clamped to that range. The value is saved on the device and travels with settings import and export like the other settings. No gesture changes what it does, and the glow and pill look the same as before.

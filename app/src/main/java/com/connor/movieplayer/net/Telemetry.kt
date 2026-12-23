@@ -21,10 +21,19 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Local-only diagnostic logging: events and the crash record, written to
- * files in the app's private storage. Nothing is ever sent anywhere by
- * this code; there is no network path in it at all. The files exist so a
- * failure reproducible away from adb still leaves evidence on the device
- * for manual retrieval.
+ * files in the app's external files folder
+ * (`Android/data/com.connor.movieplayer/files/` on shared storage), so
+ * the files can be opened and shared from a file manager. Nothing is
+ * ever sent anywhere by this code; there is no network path in it at
+ * all. The files exist so a failure reproducible away from adb still
+ * leaves evidence on the device for manual retrieval. When the
+ * external files folder is unavailable, this falls back to the app's
+ * internal storage.
+ *
+ * On the first run after the move to external storage, a crash record
+ * or events file left in the old internal location is copied to the
+ * new location when the new location does not already have one, so a
+ * crash recorded before the update is not stranded.
  *
  * Everything this class writes is gated by the user's logging toggle
  * ([enabled], wired to SettingsStore.loggingEnabled, default OFF). While
@@ -35,8 +44,8 @@ import java.util.concurrent.atomic.AtomicBoolean
  * per file, at most two files), and a crash writes `last_crash.json`,
  * which stays on the device.
  *
- * [event] only enqueues on the caller — including the pinch/pan gesture
- * path — so JSON + file appends never run on the UI thread or steal
+ * [event] only enqueues on the caller, including the pinch/pan gesture
+ * path, so JSON + file appends never run on the UI thread or steal
  * Dispatchers.IO from playback sync.
  */
 class Telemetry(
@@ -51,11 +60,13 @@ class Telemetry(
 
     private val device: String = android.os.Build.MODEL ?: "android-device"
     private val session: String = newId()
-    private val filesDir: File = context.applicationContext.filesDir
+    private val internalDir: File = context.applicationContext.filesDir
+    private val filesDir: File = resolveBaseDir(context)
     private val sourceHash: String = BuildConfig.SOURCE_HASH
-    private val writer = TelemetryLogWriter(File(filesDir, "telemetry"))
+    private val writer = TelemetryLogWriter(File(filesDir, TELEMETRY_DIR))
 
     init {
+        migrateLegacyFiles()
         startWorker()
     }
 
@@ -87,6 +98,18 @@ class Telemetry(
             }
         }
         Log.e(TAG, "crash on ${thread.name}: $throwable")
+    }
+
+    /**
+     * Copy any telemetry files left in the old internal location to the
+     * new external location, without overwriting files the new location
+     * already has. Runs on construction, so it happens on the first run
+     * after the update whether or not logging is currently enabled: a
+     * crash recorded before the update stays reachable.
+     */
+    private fun migrateLegacyFiles() {
+        if (filesDir == internalDir) return
+        runCatching { migrateLegacyFiles(internalDir, filesDir) }
     }
 
     private fun startWorker() {
@@ -158,6 +181,7 @@ class Telemetry(
     private companion object {
         const val TAG = "Telemetry"
         const val CRASH_FILE = "last_crash.json"
+        const val TELEMETRY_DIR = "telemetry"
         const val COALESCE_MS = 75L
         const val MAX_BATCH = 64
         val dispatcher = Executors.newSingleThreadExecutor { r ->
@@ -166,5 +190,45 @@ class Telemetry(
                 priority = Thread.NORM_PRIORITY - 1
             }
         }.asCoroutineDispatcher()
+
+        /**
+         * The directory telemetry files live in: the app's external
+         * files folder when it is available, internal storage only as
+         * a fallback. This matches the Music app, whose files sit in
+         * `Android/data/<package>/files/` where a file manager can
+         * reach them.
+         */
+        fun resolveBaseDir(context: Context): File {
+            val appContext = context.applicationContext
+            return appContext.getExternalFilesDir(null) ?: appContext.filesDir
+        }
+
+        /**
+         * Copy the crash record and the events files from [fromDir]
+         * (the old internal location) to [toDir] (the new external
+         * location). A file is copied only when it exists at the source
+         * and does not exist at the destination, so files already in
+         * the new location are never overwritten.
+         */
+        fun migrateLegacyFiles(fromDir: File, toDir: File) {
+            if (fromDir == toDir) return
+            copyIfMissing(File(fromDir, CRASH_FILE), File(toDir, CRASH_FILE))
+            val legacyTelemetry = File(fromDir, TELEMETRY_DIR)
+            val newTelemetry = File(toDir, TELEMETRY_DIR)
+            copyIfMissing(
+                File(legacyTelemetry, TelemetryLogWriter.CURRENT_NAME),
+                File(newTelemetry, TelemetryLogWriter.CURRENT_NAME),
+            )
+            copyIfMissing(
+                File(legacyTelemetry, TelemetryLogWriter.ROTATED_NAME),
+                File(newTelemetry, TelemetryLogWriter.ROTATED_NAME),
+            )
+        }
+
+        private fun copyIfMissing(source: File, destination: File) {
+            if (!source.isFile || destination.exists()) return
+            destination.parentFile?.mkdirs()
+            source.copyTo(destination, overwrite = false)
+        }
     }
 }

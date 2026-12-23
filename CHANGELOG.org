@@ -1,4 +1,4 @@
-* Brightness hold duration is now a setting
+* Brightness hold duration is now a setting (v189)
 
 Settings, on the Gestures page, has a new value: Brightness hold duration, in milliseconds. It sets how long a tap-and-hold must be held before the brightness slider arms. One value drives both holds, the two-finger tap-and-hold and the tap then tap-and-hold, and it applies to the next gesture with no restart. The default is 500 ms. The single-finger hold previously used its own 600 ms, so that one gesture now arms at 500 ms by default, the same as the two-finger hold. Values are accepted from 100 to 2000 ms and clamped to that range. The value is saved on the device and travels with settings import and export like the other settings. No gesture changes what it does, and the glow and pill look the same as before.
 

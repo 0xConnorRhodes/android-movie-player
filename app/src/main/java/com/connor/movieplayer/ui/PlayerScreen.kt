@@ -153,6 +153,7 @@ import com.connor.movieplayer.BuildConfig
 import com.connor.movieplayer.player.Preamp
 import com.connor.movieplayer.GestureDefaults
 import com.connor.movieplayer.GestureLiveModes
+import com.connor.movieplayer.BrightnessCapture
 import com.connor.movieplayer.BrightnessHold
 import com.connor.movieplayer.HoldArmPolicy
 import com.connor.movieplayer.HoldGlowPolicy
@@ -460,19 +461,25 @@ fun PlayerScreen(
     // system setting. BRIGHTNESS_OVERRIDE_NONE (-1) means "follow system";
     // seed the slider from the system value in that case (never coerced up:
     // a system level under the old floor must stay under it).
-    val systemBrightness = remember {
-        runCatching {
-            Settings.System.getInt(
-                context.contentResolver,
-                Settings.System.SCREEN_BRIGHTNESS,
-            ) / 255f
-        }.getOrDefault(0.5f).coerceIn(0f, 1f)
-    }
+    // Raw system screen brightness (0..255), read fresh on every
+    // call, or null when the read fails. Arming a brightness gesture
+    // reads through this so the slider starts from the level in
+    // effect at arm time, never from a value captured when the
+    // player opened.
+    fun readSystemBrightnessRaw(): Int? = runCatching {
+        Settings.System.getInt(
+            context.contentResolver,
+            Settings.System.SCREEN_BRIGHTNESS,
+        )
+    }.getOrNull()
     var brightness by remember {
         mutableFloatStateOf(
-            window?.attributes?.screenBrightness
-                ?.takeIf { it in 0f..1f }
-                ?: systemBrightness
+            BrightnessCapture.startValue(
+                appSetValue = window?.attributes?.screenBrightness
+                    ?.takeIf { it in 0f..1f },
+                systemBrightness = readSystemBrightnessRaw(),
+                fallback = 0.5f,
+            )
         )
     }
     // True once the user has set a custom brightness this player session.
@@ -931,6 +938,25 @@ fun PlayerScreen(
         brightnessModified = true
     }
 
+    // Captures the effective current brightness for an arming
+    // brightness gesture and makes it the slider's current value.
+    // When the app has set a brightness this session, that value is
+    // the effective one. Otherwise the system setting is read fresh
+    // now, so a level changed after the player opened is the level
+    // the slider starts from. The capture writes no brightness:
+    // brightnessModified is left exactly as it was, so the window
+    // effect above keeps following the system until a real swipe
+    // after arming calls applyBrightness.
+    fun captureBrightnessStart(): Float {
+        val start = BrightnessCapture.startValue(
+            appSetValue = if (brightnessModified) brightness else null,
+            systemBrightness = readSystemBrightnessRaw(),
+            fallback = brightness,
+        )
+        brightness = start
+        return start
+    }
+
     // Toggle zoom: out to 1x, or in to the saved pinch target centered on
     // the triggering tap/hold position.
     fun toggleZoomAt(pos: Offset, w: Float, h: Float, center: Offset) {
@@ -1364,7 +1390,7 @@ fun PlayerScreen(
                                 armedFlashSeq++
                                 // Anchors move to commit time (real travel
                                 // past the slop); until then nothing applies.
-                                dtapHoldStartBrightness = brightness
+                                dtapHoldStartBrightness = captureBrightnessStart()
                                 dtapHoldStartVolume = streamVolumeFraction()
                                 dtapHoldStartY = singlePrev.y
                                 dtapHoldCommitted = false
@@ -1596,7 +1622,7 @@ fun PlayerScreen(
                                         // rest at arm time, so the first
                                         // movement after arming applies.
                                         twoFingerMode = TwoFingerMode.SWIPE
-                                        swipeStartBrightness = brightness
+                                        swipeStartBrightness = captureBrightnessStart()
                                         swipeStartFocalY = twoFingerLastFocal.y
                                         holdGlowOn = false
                                         armedFlashSeq++
@@ -1773,7 +1799,7 @@ fun PlayerScreen(
                                 ) {
                                     dtapHoldCommitted = true
                                     dtapHoldStartY = p.y
-                                    dtapHoldStartBrightness = brightness
+                                    dtapHoldStartBrightness = captureBrightnessStart()
                                     dtapHoldStartVolume = streamVolumeFraction()
                                 }
                                 if (dtapHoldCommitted) {

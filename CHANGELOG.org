@@ -1,9 +1,9 @@
 * "Mark played" in the folder browser long-press menu (v191)
 
-Connor asked (2026-12-08) for a "Mark played" entry in the long-press
-menu on a video file in the Folders browser, next to Rename and Delete
-file. The menu component (MediaRowMenu) is shared, so the entry also
-appears on the New and Recent rows; folder rows do not get it.
+The folder browser long-press menu on a video file now has a "Mark
+played" entry, next to Rename and Delete file. The menu component
+(MediaRowMenu) is shared, so the entry also appears on the New and
+Recent rows; folder rows do not get it.
 
 Choosing it marks the file played with no confirmation dialog: the
 menu dismisses and the row updates in place. The write is the same one
@@ -214,7 +214,7 @@ read-only folder, and client errors such as a missing file, still
 surface at once without retrying.
 * Voice sends record AAC/MPEG-4 below API 29 (v167)
 
-The voice recorder asked the platform for an OGG container and an
+The voice recorder set an OGG container and an
 Opus encoder on every device. Both are an API 29 pairing; below Q
 MediaRecorder rejects them before a single frame is captured, and a
 voice tap on an API 24 device died with "IllegalArgumentException:
@@ -560,9 +560,8 @@ paths, and the Test connection button (v154) probes the same pair.
 * Ask agent: Test connection button, and the token saves as typed (v154)
 Two flaws in the Ask agent settings section, one visible, one not.
 
-The section had no Test connection button (Connor's rule: every
-server-connection settings section gets one, asked for repeatedly
-across apps; the sync and downloads sections here already have
+The section had no Test connection button (every
+server-connection settings section gets one; the sync and downloads sections here already have
 theirs). It now has the same button: a labeled no-action POST
 through the same endpoint, token header, and multipart shape the
 send path uses, reading the same store fields Send reads at tap
@@ -641,7 +640,7 @@ the upgrade.
 * Ask agent: snowflake on the player toolbar messages your agent with the (v149)
   frame, position, and file (v149)
 
-Feature (Connor, 2026-12-17): a snowflake joins the player's chrome
+Feature (2026-12-17): a snowflake joins the player's chrome
 row. Tapping it pauses playback, captures the exact frame at the
 current position (MediaMetadataRetriever OPTION_CLOSEST, scaled to a
 1920px long edge, JPEG compressed under the 2 MiB gadget cap), and
@@ -668,7 +667,7 @@ with video context and a frame image, delivered to the main chat.
 
 * Portrait video no longer stretched before the decoder reports its size (v148)
 
-Bug (Connor, 2026-12-16): on a budget tablet, a 16:9 video
+Bug (2026-12-16): on a budget tablet, a 16:9 video
 opened in portrait filled the whole screen, stretched vertically,
 with no letterboxing. The same video letterboxed correctly on the
 phone.
@@ -694,7 +693,7 @@ after opening.
 
 * Playback speed and preamp pills hold their width while the label changes (v147)
 
-Bug (Connor, 2026-12-12, with a screen recording): in the player's
+Bug (2026-12-12): in the player's
 bottom control bar, the speed pill changed width every time its label
 did — "1x" is narrower than "1.15x" — so every control to its right
 (the dB readout, the clip button, picture-in-picture) shifted
@@ -719,7 +718,7 @@ shows the old +57px shift, so the check really tests this.
 
 * Settings: gestures get their own page; Server URL joins the main sync fields; Test connection button
 
-Three changes to the Settings page (Connor, 2026-12-12, after using
+Three changes to the Settings page (2026-12-12, after using
 v145 on the phone).
 
 The gesture assignments were a wall of chips rendered inline on the
@@ -764,7 +763,7 @@ to the app's signing key, which release builds never change.
 
 * Clips from HEVC + Opus files save instead of failing on the muxer
 
-Bug (Connor, 2026-12-07): making a clip from ai-hero-1.mp4 (HEVC video
+Bug (2026-12-07): making a clip from ai-hero-1.mp4 (HEVC video
 with Opus audio in an MP4) failed in the New clip screen with "Failed
 to add the track to the muxer".
 
@@ -785,7 +784,7 @@ keep the existing behavior. Raw errors still surface unchanged.
 
 * Folders tab refreshes in place: new folders appear without a restart
 
-Bug (Connor, 2026-12-07): a folder created in the file manager inside
+Bug (2026-12-07): a folder created in the file manager inside
 the scanned location never showed up in the Folders tab; only a force
 quit and relaunch revealed it. The tab listed whatever it had scanned
 when it was first composed and never looked again.
@@ -872,7 +871,7 @@ loopback, which looked like a feature bug and wasn't.
 
 * Bottom toolbar: preamp, clip and PiP dead again on the Fold (v138)
 
-Recurrence of the v125/v126 bug, caught on video (Connor, 2026-12-09
+Recurrence of the v125/v126 bug, caught on video (2026-12-09
 ~07:40 CST): foldable, unfolded, Movie Player v132, taps with
 visible tap indicators on the preamp (8dB) pill, the scissors and the
 PiP button do nothing; the speed pill in the same row works; exactly
@@ -886,9 +885,9 @@ by the scroller, which cancels the click of the control under the
 finger. At the Fold's width the row's content fits (zero travel), so
 the scroller steals taps with zero feedback — the row cannot even
 move to show why. Synthetic input tap never drifts, which is why the
-toolbar-controls e2e stayed green through v132. Connor's dead taps
+toolbar-controls e2e stayed green through v132. The dead taps
 show up in telemetry as 20-86ms pan events at the pill coordinates;
-his one slow touch is the lone toolbar_click; the bottom-edge flicks
+the one slow touch is the lone toolbar_click; the bottom-edge flicks
 that look like PiP attempts are home-swipes (auto-PiP), not button
 taps.
 
@@ -912,9 +911,9 @@ panel.
 
 * Videos played to the end gray out in the folder list like empty folders (v132)
 
-Bug (Connor, 2026-12-03): in the Folders tab, videos watched to the
+Bug (2026-12-03): in the Folders tab, videos watched to the
 end showed "Resume at 40:19" (their full length) at full strength,
-indistinguishable from an episode in progress. He wanted them to look
+indistinguishable from an episode in progress. They now look
 used up: the empty-folder treatment (dimmed icon and name) and no
 resume line.
 
@@ -972,9 +971,9 @@ label can sit stale after an in-place pause (both read state the
 compose does not observe). See $home_repo/apps/android/learnings/finished-video-resume-at-end.md.
 * Dismissing picture-in-picture keeps the audio playing (v131)
 
-Bug (Connor, 2026-12-03): dragging the PiP window to the X stopped
-playback entirely. He wants the dismissal to hand off to audio-only
-background playback instead: the window goes away, the audio keeps
+Bug (2026-12-03): dragging the PiP window to the X stopped
+playback entirely. The dismissal now hands off to audio-only
+background playback: the window goes away, the audio keeps
 playing.
 
 Mechanism: playback lives in PlaybackService, which already plays in
@@ -998,9 +997,9 @@ advancing after the window is gone (it previously asserted the stop).
 
 * Autoplay advance moves into PlaybackService so it fires with the screen off (v130)
 
-v130. Bug (Connor, 2026-12-01): autoplay apparently did not advance
+v130. Bug (2026-12-01): autoplay apparently did not advance
 to the next file in the folder while the phone was asleep, and only
-advanced when he picked the phone up and turned the screen on.
+advanced when the phone was picked up and the screen turned on.
 
 Investigation: the simple screen-off case did not reproduce on the
 emulator (a new autoplay-screen-off e2e leg advanced 01 -> 02 with
@@ -1028,7 +1027,7 @@ e2e scenario; autoplay-next still passes.
 
 * Multi-select from the file icon, with a bulk action bar (v129)
 
-v129. Feature (Connor, 2026-11-30): in the Folders and New file
+v129. Feature (2026-11-30): in the Folders and New file
 lists, tapping a row's circular file icon starts a multi-selection
 with that file selected. Selected rows are highlighted and their
 icon becomes a checkmark. While a selection is active, tapping a
@@ -1350,8 +1349,8 @@ passes on the phone pool and on the fold device class.
 v120. Making a clip used to open the trim timeline zoomed to five times
 the 15 second selection, about 75 seconds across the screen, so a longer
 clip meant pinching out first every time. The timeline now opens showing
-229 seconds across its full width, the zoom Connor pinched to and
-measured (24:25 to 28:14 visible on his screenshot). The default is a
+229 seconds across its full width, the zoom measured from the
+field screenshot (24:25 to 28:14 visible). The default is a
 visible span in seconds (DEFAULT_CLIP_WINDOW_MS / initialClipWindowMs in
 TrimOverlay.kt), not a scale factor, so the same span holds folded and
 unfolded. A video shorter than 229 seconds opens fitting the whole
@@ -1618,8 +1617,8 @@ menu and dialog stay centered and unclipped in every posture.
 
 * Speed crackle fix round two: coarser drag steps, throttled writes on both speed surfaces
 
-v111 stopped the hold-still crackle but Connor still heard
-"a little crackling when adjusting" on the Pixel. Reproduced it this
+v111 stopped the hold-still crackle but "a little crackling when
+adjusting" was still audible on the Pixel. Reproduced it this
 time: the wav-capture AVD (scripts/android-e2e/movie_player/
 speed-adjust-matrix.sh + crackle_metric.py) measured 2.9-6.7 audio pops
 per second during fine adjustments, slow drags, direction reversals and
@@ -1657,7 +1656,7 @@ concurrent load (stalls, truncations, SystemUI ANRs). The OSD-slider
 scenarios measured 1 valid run on v111 (2.87 pops/s) and 0 valid runs
 on this build — the slider fix is verified by mechanism (identical
 150ms throttle that took every swipe scenario to 0.0) rather than by
-its own three clean runs. If Connor still hears slider-drag crackle on
+its own three clean runs. If slider-drag crackle is still audible on
 the phone, the next lever is a longer interval or a coarser slider
 quantum, at the cost of audio-lag/pill granularity.
 

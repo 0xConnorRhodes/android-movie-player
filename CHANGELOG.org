@@ -1,4 +1,4 @@
-* "Mark played" in the folder browser long-press menu
+* "Mark played" in the folder browser long-press menu (v191)
 
 Connor asked (2026-12-08) for a "Mark played" entry in the long-press
 menu on a video file in the Folders browser, next to Rename and Delete

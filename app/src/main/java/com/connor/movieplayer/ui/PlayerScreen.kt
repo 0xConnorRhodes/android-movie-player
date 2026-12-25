@@ -459,25 +459,39 @@ fun PlayerScreen(
     // overlay below — the Screen Filter method of going darker than the
     // system allows. Restored on exit so the rest of the app keeps the
     // system setting. BRIGHTNESS_OVERRIDE_NONE (-1) means "follow system";
-    // seed the slider from the system value in that case (never coerced up:
-    // a system level under the old floor must stay under it).
+    // in that case the slider seeds by brightness mode — the stored
+    // system int in manual mode, the app's remembered value under
+    // adaptive — never coerced up: a system level under the old floor
+    // must stay under it.
     // Raw system screen brightness (0..255), read fresh on every
-    // call, or null when the read fails. Arming a brightness gesture
-    // reads through this so the slider starts from the level in
-    // effect at arm time, never from a value captured when the
-    // player opened.
+    // call, or null when the read fails. Only meaningful in manual
+    // brightness mode, where it is the level in effect.
     fun readSystemBrightnessRaw(): Int? = runCatching {
         Settings.System.getInt(
             context.contentResolver,
             Settings.System.SCREEN_BRIGHTNESS,
         )
     }.getOrNull()
+
+    // True when the system brightness mode is automatic (adaptive).
+    // Read fresh on every call; a failed read counts as manual so the
+    // capture keeps the v190 behavior on devices that hide the mode.
+    fun readBrightnessAutomatic(): Boolean = runCatching {
+        Settings.System.getInt(
+            context.contentResolver,
+            Settings.System.SCREEN_BRIGHTNESS_MODE,
+        )
+    }.getOrDefault(Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL) ==
+        Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC
+
     var brightness by remember {
         mutableFloatStateOf(
             BrightnessCapture.startValue(
                 appSetValue = window?.attributes?.screenBrightness
                     ?.takeIf { it in 0f..1f },
-                systemBrightness = readSystemBrightnessRaw(),
+                rememberedBrightness = App.get().settings.rememberedBrightness,
+                storedBrightness = readSystemBrightnessRaw(),
+                automaticMode = readBrightnessAutomatic(),
                 fallback = 0.5f,
             )
         )
@@ -933,24 +947,32 @@ fun PlayerScreen(
 
     // Only records the value — the LaunchedEffect above owns the window
     // (applying or clearing the override as foreground/PiP state changes).
+    // Also remembers the level (persisted): under adaptive brightness it
+    // is what the next session's capture seeds from, there being no
+    // readable effective level.
     fun applyBrightness(v: Float) {
         brightness = v
         brightnessModified = true
+        App.get().settings.setRememberedBrightness(v)
     }
 
     // Captures the effective current brightness for an arming
     // brightness gesture and makes it the slider's current value.
     // When the app has set a brightness this session, that value is
-    // the effective one. Otherwise the system setting is read fresh
-    // now, so a level changed after the player opened is the level
-    // the slider starts from. The capture writes no brightness:
-    // brightnessModified is left exactly as it was, so the window
-    // effect above keeps following the system until a real swipe
-    // after arming calls applyBrightness.
+    // the effective one. Otherwise the route is the system brightness
+    // mode: in manual mode the stored int (the real level there) is
+    // read fresh now; in automatic (adaptive) mode the stored int is
+    // only the last manual level, so the capture starts from the last
+    // brightness the user set inside the app instead. The capture
+    // writes no brightness: brightnessModified is left exactly as it
+    // was, so the window effect above keeps following the system until
+    // a real swipe after arming calls applyBrightness.
     fun captureBrightnessStart(): Float {
         val start = BrightnessCapture.startValue(
             appSetValue = if (brightnessModified) brightness else null,
-            systemBrightness = readSystemBrightnessRaw(),
+            rememberedBrightness = App.get().settings.rememberedBrightness,
+            storedBrightness = readSystemBrightnessRaw(),
+            automaticMode = readBrightnessAutomatic(),
             fallback = brightness,
         )
         brightness = start
@@ -996,14 +1018,19 @@ fun PlayerScreen(
             PlayerAction.SEEK_BACK -> c?.seekBack()
             PlayerAction.SEEK_FORWARD -> c?.seekForward()
             PlayerAction.BRIGHTNESS_UP -> {
+                // Step from the mode-aware captured level, not from
+                // the slider's open seed: without the capture the
+                // first press under adaptive brightness would jump
+                // the slider's stale value plus a step.
                 applyBrightness(
-                    (brightness + PlayerConfig.BrightnessGestureStep).coerceAtMost(1f)
+                    (captureBrightnessStart() + PlayerConfig.BrightnessGestureStep)
+                        .coerceAtMost(1f)
                 )
                 brightnessHudSeq++
             }
             PlayerAction.BRIGHTNESS_DOWN -> {
                 applyBrightness(
-                    (brightness - PlayerConfig.BrightnessGestureStep)
+                    (captureBrightnessStart() - PlayerConfig.BrightnessGestureStep)
                         .coerceAtLeast(PlayerConfig.BrightnessMinValue)
                 )
                 brightnessHudSeq++
@@ -3023,6 +3050,14 @@ fun PlayerScreen(
                                     controlsActivity++
                                     brightnessExpanded = !brightnessExpanded
                                     if (brightnessExpanded) {
+                                        // The slider binds the slider state
+                                        // seeded at player open; re-capture
+                                        // at expand so the slider starts from
+                                        // the mode-aware source (the app's
+                                        // remembered value under adaptive,
+                                        // the stored int under manual). No-op
+                                        // once the app has set a brightness.
+                                        captureBrightnessStart()
                                         speedExpanded = false
                                         gainExpanded = false
                                     }

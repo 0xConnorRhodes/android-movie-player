@@ -12,6 +12,7 @@ import com.connor.movieplayer.GestureDefaults
 import com.connor.movieplayer.downloads.CatalogConfig
 import com.connor.movieplayer.PlayerAction
 import com.connor.movieplayer.PlayerGesture
+import com.connor.movieplayer.PlayerConfig
 import com.connor.movieplayer.player.Preamp
 import com.connor.movieplayer.player.SkipSilenceTuning
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -342,6 +343,31 @@ class SettingsStore(
         brightnessHoldMsState.value = clamped
     }
 
+    // --- Remembered brightness ---
+
+    /**
+     * The last brightness the user set inside the app, in
+     * PlayerConfig.BrightnessMinValue (-1)..1 (negatives are the dim
+     * overlay range), or null when the user has not set one yet.
+     * Persisted across sessions. Under automatic (adaptive) brightness
+     * the stored system SCREEN_BRIGHTNESS int is only the last manual
+     * level, not the level in effect, and no API exposes the effective
+     * level — so the player seeds its brightness capture from this
+     * remembered value instead. Manual brightness mode keeps the stored
+     * system int, which there is the real level.
+     */
+    val rememberedBrightnessState = mutableStateOf<Float?>(
+        prefs.getFloat(KEY_REMEMBERED_BRIGHTNESS, Float.NaN)
+            .takeUnless { it.isNaN() }
+    )
+    val rememberedBrightness: Float? get() = rememberedBrightnessState.value
+
+    fun setRememberedBrightness(v: Float) {
+        val clamped = v.coerceIn(PlayerConfig.BrightnessMinValue, 1f)
+        prefs.edit { putFloat(KEY_REMEMBERED_BRIGHTNESS, clamped) }
+        rememberedBrightnessState.value = clamped
+    }
+
     private fun loadGestureMap(): Map<PlayerGesture, PlayerAction> =
         PlayerGesture.entries.associateWith { g ->
             prefs.getString("gesture_${g.name}", null)
@@ -369,6 +395,7 @@ class SettingsStore(
         private const val KEY_LOGGING_ENABLED = "logging_enabled"
         private const val KEY_SKIP_SILENCE = "skipSilence"
         private const val KEY_BRIGHTNESS_HOLD_MS = "brightness_hold_ms"
+        private const val KEY_REMEMBERED_BRIGHTNESS = "remembered_brightness"
         private const val KEY_SKIP_SILENCE_KEPT = "skipSilenceKeptSeconds"
         private const val KEY_SKIP_SILENCE_SHORTEST = "skipSilenceShortestSeconds"
 

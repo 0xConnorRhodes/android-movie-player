@@ -9,6 +9,8 @@
 #      event): tapping Share log opens the system share sheet with the
 #      events file attached (the sheet shows events.jsonl); backing out
 #      returns to Settings untouched.
+#   C. Unfolded posture (wm size 2076x2152 + density 480 on the fold
+#      AVD): the Settings page lays out with the Share log row intact.
 #
 # The share sheet's real target check (Agent Messenger receives the
 # file) needs the phone, where Agent Messenger is installed; on the
@@ -105,6 +107,19 @@ open_settings() {
     e2e_wait_text "Theme" 15 || fail "settings never showed the Theme row"
 }
 
+# Leave whatever surface is up and stand on the app root (the browser
+# listing, whose Settings gear opens the page). After an activity
+# recreation (wm size change) the app relands on the same root.
+to_root() {
+    local i
+    for i in 1 2 3 4 5 6; do
+        if e2e_text_on_screen "Got it"; then e2e_tap_text "Got it" || true; sleep 1; continue; fi
+        if e2e_text_on_screen "share_log_show"; then e2e_dismiss_cling; return 0; fi
+        adb_e shell input keyevent KEYCODE_BACK; sleep 1.5
+    done
+    fail "never reached the app root"
+}
+
 to_folders() {
     local i
     for i in $(seq 1 6); do
@@ -191,5 +206,24 @@ shot 02-share-sheet
 adb_e shell input keyevent KEYCODE_BACK; sleep 2
 e2e_wait_text "Diagnostic logging" 10 || fail "settings did not come back after the sheet"
 echo "ok: with the log recorded, Share log opens the sheet with events.jsonl"
+
+# --- leg C: unfolded posture ---------------------------------------------------
+# The activity recreates on the size change; the scenario re-navigates.
+adb_e shell wm size 2076x2152 >/dev/null
+adb_e shell wm density 480 >/dev/null
+sleep 3
+e2e_launch "$PKG"
+e2e_wait_text "Movie Player" 30
+e2e_dismiss_cling
+to_root
+open_settings
+e2e_scroll_to_text "Share log" 15 || fail "Share log row missing unfolded"
+shot 03-unfolded
+e2e_assert_text "Opens the share sheet" || fail "Share log row incomplete unfolded"
+adb_e shell wm size reset >/dev/null
+adb_e shell wm density reset >/dev/null
+sleep 2
+adb_e shell wm size reset >/dev/null 2>&1 || true
+echo "ok: unfolded, the row lays out whole"
 
 echo "OK: share-log — no-file tap says so plainly; with a log the sheet offers events.jsonl"

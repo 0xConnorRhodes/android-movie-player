@@ -1,4 +1,4 @@
-* Adaptive brightness captures start from the app's remembered value (v206)
+* Adaptive brightness captures start from the app's remembered value (v207)
 
 Under adaptive brightness the brightness capture read the system's
 SCREEN_BRIGHTNESS setting whenever the app had not set a brightness

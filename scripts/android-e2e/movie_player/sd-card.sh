@@ -157,6 +157,28 @@ sleep 2
 adb_e shell am force-stop "$PKG"
 e2e_launch "$PKG"
 e2e_wait_text "Movie Player" 30
+tap_exact() { # TEXT — tap the node whose visible text is exactly this
+    local center
+    center=$(e2e_dump | E2E_TARGET="$1" python3 -c '
+import os, re, sys
+xml = sys.stdin.read()
+target = os.environ["E2E_TARGET"]
+for node in re.finditer(r"<node [^>]*>", xml):
+    tag = node.group(0)
+    # uiautomator single-quotes an attribute whose value contains
+    # double quotes (the Q grant button text), so match both shapes.
+    q = chr(39)
+    tm = re.search("text=" + q + "([^" + q + "]*)" + q, tag) \
+        or re.search(r"text=\"([^\"]*)\"", tag)
+    if not tm or tm.group(1) != target: continue
+    bm = re.search(r"bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]\"", tag)
+    if not bm: continue
+    print((int(bm.group(1)) + int(bm.group(3))) // 2,
+          (int(bm.group(2)) + int(bm.group(4))) // 2)
+    break') || return 1
+    [ -n "$center" ] || return 1
+    adb_e shell input tap $center
+}
 e2e_dismiss_cling
 e2e_tap_text "Folders"
 sleep 2
@@ -164,10 +186,32 @@ if ! e2e_text_on_screen "sd_show"; then
     e2e_wait_text "Add folder" 15
     e2e_tap_text "Add folder"
     sleep 2
-    e2e_wait_text "USE THIS FOLDER" 20 || fail "folder picker did not open"
+    # Q names the grant button after the folder (ALLOW ACCESS TO
+    # "SD_SHOW"); newer releases say USE THIS FOLDER.
+    opened=""
+    for i in $(seq 1 20); do
+        if e2e_text_on_screen 'ALLOW ACCESS TO' || e2e_text_on_screen "USE THIS FOLDER"; then
+            opened=1
+            break
+        fi
+        sleep 1
+    done
+    [ -n "$opened" ] || fail "folder picker did not open"
     if ! e2e_text_on_screen "sd_show"; then
-        # API 30+ opens the tree picker at the internal root; Q hid the
-        # root entirely (no path to sync on an API 29 image).
+        # API 30+ opens the tree picker at the internal root. Q opens it
+        # at Downloads with the internal storage root hidden; switch the
+        # root on (a persisted DocumentsUI setting) and enter it from
+        # the drawer, so the walk below has a path to sync.
+        if ! e2e_text_on_screen "sync"; then
+            e2e_tap_text "More options"
+            if e2e_text_on_screen "Show internal storage"; then
+                e2e_tap_text "Show internal storage"
+                sleep 1
+            fi
+            e2e_tap_text "Show roots"
+            e2e_tap_text "Android SDK built" || fail "picker lists no internal storage root"
+            sleep 1.5
+        fi
         e2e_scroll_to_text "sync" 6 || fail "picker lists no 'sync'"
         e2e_tap_text "sync"
         sleep 1.5
@@ -182,9 +226,11 @@ if ! e2e_text_on_screen "sd_show"; then
         e2e_tap_text "sd_show" || fail "fixture folder not in vids"
         sleep 1.5
     fi
-    e2e_tap_text "USE THIS FOLDER"
+    if ! tap_exact 'ALLOW ACCESS TO "SD_SHOW"'; then
+        e2e_tap_text "USE THIS FOLDER"
+    fi
     e2e_wait_text "ALLOW" 10
-    e2e_tap_text "ALLOW"
+    tap_exact "ALLOW" || e2e_tap_text "ALLOW"
     e2e_wait_text "sd_show" 20 || fail "sync/vids grant did not land"
 fi
 

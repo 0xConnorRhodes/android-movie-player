@@ -76,6 +76,7 @@ import com.connor.movieplayer.data.RemoteWatchStore
 import com.connor.movieplayer.downloads.DownloadRecord
 import com.connor.movieplayer.downloads.DownloadState
 import com.connor.movieplayer.downloads.DownloadStatus
+import com.connor.movieplayer.downloads.DownloadLocation
 import com.connor.movieplayer.downloads.EnqueueResult
 import com.connor.movieplayer.downloads.LibraryEntry
 import com.connor.movieplayer.downloads.LocalMediaFile
@@ -752,9 +753,12 @@ fun SearchScreen(
         emptyMap(), localRevision,
     ) {
         value = withContext(Dispatchers.IO) {
-            val root = app.library.roots().firstOrNull()
-            if (root == null) emptyMap()
-            else SafFiles.walkMedia(context, root)
+            val roots = listOfNotNull(
+                app.library.roots().firstOrNull(),
+                DownloadLocation.cardRoot(app),
+            ).distinct()
+            if (roots.isEmpty()) emptyMap()
+            else SafFiles.walkMediaAll(context, roots)
         }
     }
 

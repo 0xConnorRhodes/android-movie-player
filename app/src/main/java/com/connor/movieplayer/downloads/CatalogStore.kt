@@ -29,7 +29,10 @@ import java.security.MessageDigest
 class CatalogStore(
     context: Context,
     private val api: CatalogApi,
-    private val rootProvider: () -> String?,
+    /** Every root downloads live in: the library root plus the app's
+     *  SD card dir when a card is mounted. The mirror rule walks and
+     *  cleans all of them; deletes try them all. */
+    private val roots: () -> List<String>,
     private val downloads: () -> DownloadQueue?,
     private val onLocalChanged: () -> Unit,
 ) {
@@ -98,28 +101,31 @@ class CatalogStore(
     }
 
     /**
-     * Delete every local file absent from [catalog]. Partials of
-     * queued downloads whose target is still in the catalog are
-     * kept; everything else goes, hand-copied files included.
+     * Delete every local file absent from [catalog], in every root.
+     * Partials of queued downloads whose target is still in the
+     * catalog are kept; everything else goes, hand-copied files
+     * included. The card holds only app-written downloads, so the
+     * same catalog-is-the-truth rule applies there unchanged.
      */
     private fun applyMirror(catalog: List<CatalogItem>): Int {
-        val root = rootProvider() ?: return 0
         val catalogPaths = catalog.map { it.relpath }.toSet()
         val queued = downloads()?.records?.value
             ?.map { it.relpath }?.toSet().orEmpty()
-        val local = SafFiles.walkFiles(appContext, root)
         var deleted = 0
-        for ((relpath, uri) in local) {
-            if (relpath in catalogPaths) continue
-            if (relpath.endsWith(SafFiles.PART_SUFFIX)) {
-                val target = relpath.removeSuffix(SafFiles.PART_SUFFIX)
-                if (target in catalogPaths && target in queued) continue
+        for (root in roots()) {
+            val local = SafFiles.walkFiles(appContext, root)
+            for ((relpath, uri) in local) {
+                if (relpath in catalogPaths) continue
+                if (relpath.endsWith(SafFiles.PART_SUFFIX)) {
+                    val target = relpath.removeSuffix(SafFiles.PART_SUFFIX)
+                    if (target in catalogPaths && target in queued) continue
+                }
+                val ok = runCatching {
+                    androidx.documentfile.provider.DocumentFile
+                        .fromSingleUri(appContext, uri)?.delete()
+                }.getOrDefault(false) == true
+                if (ok) deleted++
             }
-            val ok = runCatching {
-                androidx.documentfile.provider.DocumentFile
-                    .fromSingleUri(appContext, uri)?.delete()
-            }.getOrDefault(false) == true
-            if (ok) deleted++
         }
         // Queue records for videos the server no longer has are dead.
         val queue = downloads()
@@ -134,13 +140,18 @@ class CatalogStore(
     }
 
     /**
-     * Remove download: free the device copy, keep the server copy
-     * and the catalog entry. True when the file is gone.
+     * Remove download: free the device copy from whichever location
+     * holds it, keep the server copy and the catalog entry. True
+     * when the file is gone (from every root it was in).
      */
     suspend fun removeDownload(relpath: String): Boolean =
         withContext(Dispatchers.IO) {
-            val root = rootProvider() ?: return@withContext false
-            val ok = SafFiles.delete(appContext, root, relpath)
+            val rootList = roots()
+            if (rootList.isEmpty()) return@withContext false
+            var ok = true
+            for (root in rootList) {
+                ok = SafFiles.delete(appContext, root, relpath) && ok
+            }
             if (ok) {
                 bumpLocalRevision()
                 onLocalChanged()
@@ -157,7 +168,7 @@ class CatalogStore(
         api.deleteFile(relpath)
         downloads()?.forget(relpath)
         withContext(Dispatchers.IO) {
-            rootProvider()?.let { root ->
+            for (root in roots()) {
                 SafFiles.delete(appContext, root, relpath)
                 SafFiles.delete(appContext, root, relpath + SafFiles.PART_SUFFIX)
             }

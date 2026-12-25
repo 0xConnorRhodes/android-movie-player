@@ -52,7 +52,9 @@ import com.connor.movieplayer.data.BrowseItem
 import com.connor.movieplayer.data.FileRoots
 import com.connor.movieplayer.data.FolderCache
 import com.connor.movieplayer.data.FolderListing
+import com.connor.movieplayer.data.MediaSupport
 import com.connor.movieplayer.data.PositionStore
+import com.connor.movieplayer.downloads.DownloadLocation
 import com.connor.movieplayer.downloads.LibraryEntry
 import com.connor.movieplayer.downloads.SafFiles
 import com.connor.movieplayer.downloads.formatSize
@@ -100,15 +102,45 @@ fun FolderBrowser(
     val localRevision by app.catalog.localRevision.collectAsState()
     val starredFolders by app.starredFolders.stars.collectAsState()
     var localRelpaths by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var cardItems by remember { mutableStateOf<List<BrowseItem>>(emptyList()) }
     var freeBytes by remember { mutableStateOf(-1L) }
     LaunchedEffect(localRevision, refreshKey) {
         val root = screen.rootUri
+        val roots = listOfNotNull(root, DownloadLocation.cardRoot(context)).distinct()
         val (paths, free) = withContext(Dispatchers.IO) {
-            SafFiles.localMediaRelpaths(context, root) to
+            SafFiles.localMediaRelpathsAll(context, roots) to
                 SafFiles.freeBytes(context, root)
         }
         localRelpaths = paths
         freeBytes = free
+    }
+    // Card downloads sit outside the granted tree, so the folder scan
+    // never sees them; this per-folder walk lets rows render and play
+    // from their relpaths in the card dir instead.
+    LaunchedEffect(screen, localRevision, refreshKey) {
+        val cardRoot = DownloadLocation.cardRoot(context) ?: return@LaunchedEffect
+        val prefix = if (screen.childPath.isEmpty()) {
+            ""
+        } else {
+            screen.childPath.joinToString("/") + "/"
+        }
+        cardItems = withContext(Dispatchers.IO) {
+            runCatching { SafFiles.walkMedia(context, cardRoot) }
+                .getOrDefault(emptyMap())
+                .filterKeys {
+                    it.startsWith(prefix) &&
+                        !it.substring(prefix.length).contains('/')
+                }
+                .map { (relpath, f) ->
+                    BrowseItem.Media(
+                        name = relpath.substringAfterLast('/'),
+                        uri = f.uri,
+                        isVideo = MediaSupport.isVideo(relpath),
+                        size = f.size,
+                        lastModified = f.lastModified,
+                    )
+                }
+        }
     }
     LaunchedEffect(localRevision) {
         if (localRevision > 0) refreshKey++
@@ -213,7 +245,10 @@ fun FolderBrowser(
 
     val unifiedEntries: List<LibraryEntry> = mergeFolder(
         childPath = screen.childPath,
-        local = listing.orEmpty(),
+        // Card rows first: mergeFolder keys by name and later entries
+        // win, so a folder scan hit (the library-root copy) keeps
+        // precedence over the card copy of the same video.
+        local = cardItems + listing.orEmpty(),
         catalog = catalogItems,
         downloads = downloadRecords.associateBy { it.relpath },
         localRelpaths = localRelpaths,

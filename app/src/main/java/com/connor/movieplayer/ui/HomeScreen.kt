@@ -87,6 +87,7 @@ import androidx.documentfile.provider.DocumentFile
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.connor.movieplayer.App
 import com.connor.movieplayer.data.RecentEntry
+import com.connor.movieplayer.downloads.DownloadLocation
 import com.connor.movieplayer.downloads.LibraryEntry
 import com.connor.movieplayer.downloads.LocalMediaFile
 import com.connor.movieplayer.downloads.SafFiles
@@ -420,6 +421,14 @@ private fun RecentsPage(
  * re-walks when this page resumes, when a download finishes, or when
  * the mirror rule deletes.
  */
+/**
+ * Roots the local library half covers: the folder being browsed plus
+ * the app's SD card dir when a card is mounted. Downloads can live
+ * in either location, so both listings merge into one local half.
+ */
+private fun downloadRoots(app: App, browseRoot: String?): List<String> =
+    listOfNotNull(browseRoot, DownloadLocation.cardRoot(app)).distinct()
+
 @Composable
 private fun NewPage(
     target: BrowseTarget?,
@@ -442,12 +451,12 @@ private fun NewPage(
         emptyMap(), target, localRevision, refreshKey,
     ) {
         value = withContext(Dispatchers.IO) {
-            val root = target?.rootUri
-            if (root == null) emptyMap()
+            val roots = downloadRoots(app, target?.rootUri)
+            if (roots.isEmpty()) emptyMap()
             // Guard the walk so a flaky SAF provider can never strand
             // the tab on the spinner — any failure surfaces as an
             // empty local half instead.
-            else runCatching { SafFiles.walkMedia(context, root) }
+            else runCatching { SafFiles.walkMediaAll(context, roots) }
                 .getOrDefault(emptyMap())
         }
     }
@@ -609,9 +618,9 @@ private fun DownloadedPage(
         emptyMap(), target, localRevision, refreshKey,
     ) {
         value = withContext(Dispatchers.IO) {
-            val root = target?.rootUri
-            if (root == null) emptyMap()
-            else runCatching { SafFiles.walkMedia(context, root) }
+            val roots = downloadRoots(app, target?.rootUri)
+            if (roots.isEmpty()) emptyMap()
+            else runCatching { SafFiles.walkMediaAll(context, roots) }
                 .getOrDefault(emptyMap())
         }
     }

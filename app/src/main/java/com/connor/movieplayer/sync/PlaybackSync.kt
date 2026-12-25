@@ -37,7 +37,11 @@ class PlaybackSync(
      *  through the picker (the first granted root), i.e. the browse target.
      *  Sourced live so it stays locked to the folder the user browses/plays
      *  from; never persisted, so it can't drift. */
-    private val rootProvider: () -> String?
+    private val rootProvider: () -> String?,
+    /** The app's SD card dir when a card is mounted, else null.
+     *  Downloads living there key under the same relpath as the
+     *  library-root copy, so their positions sync identically. */
+    private val cardRootProvider: () -> String? = { null },
 ) {
     /** Current connectivity snapshot — safe to read from any thread. */
     val isOnline: Boolean get() = network.online.value
@@ -49,12 +53,13 @@ class PlaybackSync(
     private val loggedPushOk = HashSet<String>()
     private val loggedPushFail = HashSet<String>()
 
-    /** Relative path for [uri] under the sync root, or null if sync is off / uri is outside the root. */
+    /** Relative path for [uri] under the sync root, or null if sync is off / uri is outside the root.
+     *  A copy living in the app's SD card dir keys under the same relpath. */
     fun relpath(uri: String): String? {
         if (!settings.syncEnabled) return null
         val root = rootProvider() ?: return null
         if (root.isEmpty()) return null
-        return Relpath.of(root, uri)
+        return Relpath.of(root, uri) ?: cardRootProvider()?.let { Relpath.of(it, uri) }
     }
 
     fun isActive(uri: String): Boolean = relpath(uri) != null
@@ -63,10 +68,12 @@ class PlaybackSync(
     fun syncRoot(): String? =
         if (!settings.syncEnabled) null else rootProvider()?.takeIf { it.isNotEmpty() }
 
-    /** Resolve a server relpath back to an on-device SAF uri, or null if sync is off. */
+    /** Resolve a server relpath back to an on-device uri, or null if sync is off.
+     *  The sync root copy wins; a copy in the app's SD card dir is the fallback. */
     fun uriForRelpath(relpath: String): String? {
         val root = syncRoot() ?: return null
         return Relpath.uriFor(root, relpath)?.toString()
+            ?: cardRootProvider()?.let { Relpath.uriFor(it, relpath)?.toString() }
     }
 
     suspend fun recent(limit: Int = 50): List<ServerRecent> {

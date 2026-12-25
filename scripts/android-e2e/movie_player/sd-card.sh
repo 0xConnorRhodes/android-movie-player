@@ -1,0 +1,312 @@
+#!/usr/bin/env bash
+# movie_player sd-card — the "Download to SD card" setting writes new
+# downloads to the app's own folder on the removable SD card volume, and
+# falls back to internal storage when the toggle is off or the card is
+# gone. The emulator's physical SD card is the card — the scenario needs
+# an API 29 image, because API 30+ emulator images fuse the card into
+# shared storage and have no removable volume at all. Legs:
+#   1 on-card       toggle on + card present: the setting's summary names
+#                   the card, the download lands under
+#                   /storage/<uuid>/Android/data/<pkg>/files/ and plays
+#   2 off-internal  toggle off: the summary says internal storage, the
+#                   next download lands under the granted library folder
+#                   and plays, and both rows show in the Downloaded tab
+#                   (a library spanning both locations)
+#   3 remove        Remove download on the card copy deletes it from the
+#                   card only; the internal copy stays
+#   4 no-card       `sm unmount` (pull the card) with the toggle on: the
+#                   summary says no card was found and the next download
+#                   falls back to internal storage and plays
+#
+# The catalog is a static stub HTTP server on the host (10.0.2.2 from the
+# emulator) whose /api/app/download serves the bytes regardless of the
+# requested path. Nothing is baked into the app: the sync username and
+# password are entered once through the Settings UI, exactly as a user
+# would (the catalog validates against them, so they must be set).
+. "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
+
+PKG="${E2E_PKG:?}"
+SHOW=/sdcard/sync/vids/sd_show
+ASSETS="$(dirname "${BASH_SOURCE[0]}")/assets"
+CPORT=15987          # catalog stub
+TESTPW='e2e-sd-card-pw'
+
+fail() { echo "FAIL: $*" >&2; exit 1; }
+
+STUB_PID=""
+cleanup() {
+    adb_e shell "run-as $PKG cat files/telemetry/events.jsonl" > "$E2E_OUT/telemetry-events.jsonl" 2>/dev/null || true
+    adb_e shell "run-as $PKG cat shared_prefs/settings.xml" > "$E2E_OUT/settings-final.xml" 2>/dev/null || true
+    adb_e logcat -d > "$E2E_OUT/logcat.log" 2>/dev/null || true
+    [ -n "$STUB_PID" ] && kill "$STUB_PID" 2>/dev/null
+    adb_e shell am force-stop "$PKG" >/dev/null 2>&1 || true
+}
+trap cleanup EXIT
+
+# --- catalog stub: listing + download bytes -----------------------------------
+STUBDIR=$(mktemp -d)
+mkdir -p "$STUBDIR/api/app"
+SIZE=$(stat -c %s "$ASSETS/e2e-sd.mp4")
+cp "$ASSETS/e2e-sd.mp4" "$STUBDIR/api/app/bytes.mp4"
+python3 - "$SIZE" <<'PYEOF' > "$STUBDIR/api/app/catalog"
+import json, sys
+items = [
+    {"relpath": "sd_show/01-card.mp4", "size": int(sys.argv[1]), "durationMs": 3000, "thumb": False},
+    {"relpath": "sd_show/02-internal.mp4", "size": int(sys.argv[1]), "durationMs": 3000, "thumb": False},
+    {"relpath": "sd_show/03-fallback.mp4", "size": int(sys.argv[1]), "durationMs": 3000, "thumb": False},
+]
+print(json.dumps({"generatedAt": "e2e", "probing": False, "movies": items}))
+PYEOF
+# http.server cannot map a query string to a file, so rewrite the download
+# route onto the bytes file; every other path serves from the tree.
+cat > "$STUBDIR/serve.py" <<'PYEOF'
+import http.server, os, sys, urllib.parse
+root = sys.argv[1]
+os.chdir(root)
+class H(http.server.SimpleHTTPRequestHandler):
+    def translate_path(self, path):
+        p = urllib.parse.urlparse(path).path
+        if p == "/api/app/download":
+            return os.path.join(root, "api", "app", "bytes.mp4")
+        return super().translate_path(path)
+    def log_message(self, *a):
+        pass
+http.server.ThreadingHTTPServer(("127.0.0.1", int(sys.argv[2])), H).serve_forever()
+PYEOF
+python3 "$STUBDIR/serve.py" "$STUBDIR" "$CPORT" > "$E2E_OUT/catalog-stub.log" 2>&1 &
+STUB_PID=$!
+sleep 1
+curl -s -m 5 "http://127.0.0.1:$CPORT/api/app/catalog" | grep -q sd_show \
+    || fail "catalog stub never served the catalog"
+curl -s -m 5 -o /dev/null -w "%{http_code} %{size_download}\n" \
+    "http://127.0.0.1:$CPORT/api/app/download?path=sd_show/01-card.mp4" \
+    | grep -q "200 $SIZE" || fail "stub never served download bytes"
+
+# --- fixtures + prefs, cold ----------------------------------------------------
+adb_e shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS >/dev/null 2>&1 || true
+adb_e shell wm size reset >/dev/null 2>&1 || true
+adb_e shell wm density reset >/dev/null 2>&1 || true
+e2e_set_night no
+
+# The removable card volume, by uuid — the app writes here with the toggle on.
+CARD_VOL=$(adb_e shell sm list-volumes | grep '^public:' | awk '{print $1}' | head -1)
+CARD_UUID=$(adb_e shell sm list-volumes | grep '^public:' | awk '{print $3}' | head -1)
+[ -n "$CARD_UUID" ] || fail "emulator has no removable SD card volume (needs an API <= 29 image)"
+CARD_BASE="/storage/$CARD_UUID"
+adb_e shell "test -d $CARD_BASE/Android/data" || fail "no Android/data on card: $CARD_BASE"
+
+adb_e shell mkdir -p "$SHOW"
+adb_e shell am force-stop "$PKG"
+# Catalog url points at the stub; no api_base, so sync itself stays idle
+# (its API client never gets a server URL). Sync is still switched on: the
+# Settings UI only shows the Server username/password fields when it is,
+# and the catalog needs those to authenticate. Wi-Fi-only is off so queued
+# downloads start at once. The sync username/password are entered through
+# the Settings UI below.
+adb_e shell "run-as $PKG sh -c 'mkdir -p shared_prefs && cat > shared_prefs/settings.xml'" <<XML
+<?xml version='1.0' encoding='utf-8' standalone='yes' ?>
+<map>
+    <boolean name="sync_enabled" value="true" />
+    <boolean name="logging_enabled" value="true" />
+    <boolean name="wifi_only_downloads" value="false" />
+    <string name="catalog_url">http://10.0.2.2:$CPORT</string>
+</map>
+XML
+adb_e shell "run-as $PKG sh -c 'rm -f shared_prefs/movie_positions.xml shared_prefs/movie_catalog.xml shared_prefs/movie_downloads.xml'" >/dev/null 2>&1
+
+# --- on-device catalog setup: username/password through the Settings UI ------
+e2e_launch "$PKG"
+e2e_wait_text "Movie Player" 30
+e2e_dismiss_cling
+e2e_tap_text "Settings"
+e2e_wait_text "Accent color" 15 || fail "settings did not open"
+e2e_scroll_to_text "Server username" 24 || fail "username field never appeared"
+e2e_tap_text "Server username"
+sleep 1
+adb_e shell input text 'connor'
+adb_e shell input keyevent KEYCODE_BACK
+sleep 1
+e2e_scroll_to_text "Server password" 24 || fail "password field never appeared"
+e2e_tap_text "Server password"
+sleep 1
+adb_e shell input text "$TESTPW"
+sleep 2
+adb_e shell input keyevent KEYCODE_BACK
+sleep 1
+adb_e shell input keyevent KEYCODE_HOME
+sleep 2
+
+# --- SAF grant for the sync/vids tree -----------------------------------------
+adb_e shell am force-stop "$PKG"
+e2e_launch "$PKG"
+e2e_wait_text "Movie Player" 30
+e2e_dismiss_cling
+e2e_tap_text "Folders"
+sleep 2
+if ! e2e_text_on_screen "sd_show"; then
+    e2e_wait_text "Add folder" 15
+    e2e_tap_text "Add folder"
+    sleep 2
+    e2e_wait_text "USE THIS FOLDER" 20 || fail "folder picker did not open"
+    if ! e2e_text_on_screen "sd_show"; then
+        # API 30+ opens the tree picker at the internal root; Q hid the
+        # root entirely (no path to sync on an API 29 image).
+        e2e_scroll_to_text "sync" 6 || fail "picker lists no 'sync'"
+        e2e_tap_text "sync"
+        sleep 1.5
+        e2e_scroll_to_text "vids" 6 || fail "picker lists no 'vids'"
+        e2e_tap_text "vids"
+        sleep 1.5
+        e2e_wait_text "sd_show" 15 || fail "fixture folder not in vids"
+    fi
+    e2e_tap_text "USE THIS FOLDER"
+    e2e_wait_text "ALLOW" 10
+    e2e_tap_text "ALLOW"
+    e2e_wait_text "sd_show" 20 || fail "sync/vids grant did not land"
+fi
+
+# --- helpers -------------------------------------------------------------------
+shot() { # NAME — screenshot (+ the dump it pairs with)
+    e2e_screenshot "$1"
+    e2e_dump > "$E2E_OUT/$1.xml" || true
+    SHOT="$1"
+}
+goto_downloaded() {
+    e2e_tap_text "Downloaded" || fail "no Downloaded tab"
+    sleep 1
+}
+goto_new() {
+    e2e_tap_text "New" || fail "no New tab"
+    sleep 1
+}
+wait_file() { # DEVICE-PATH [TRIES] — a file exists on the device filesystem
+    for i in $(seq 1 "${2:-30}"); do
+        adb_e shell "test -f '$1'" && return 0
+        sleep 2
+    done
+    fail "file never landed: $1"
+}
+wait_gone_file() { # DEVICE-PATH — a file is really gone
+    for i in $(seq 1 15); do
+        adb_e shell "test -f '$1'" || return 0
+        sleep 2
+    done
+    fail "file is still there: $1"
+}
+set_toggle() { # ON|OFF — flip "Download to SD card" from wherever we are,
+    # ending back on the Downloaded tab with the flip applied
+    local want="$1" state target
+    target="sd_card_downloads\" value=\"$([ "$want" = ON ] && echo true || echo false)\""
+    e2e_tap_text "Settings" || fail "no Settings tab"
+    e2e_wait_text "Accent color" 15
+    e2e_scroll_to_text "Download to SD card" 24 \
+        || fail "'Download to SD card' never appeared"
+    # Toggling the row recomposes the summary; read the pref back from
+    # the store until the flip landed (the on-disk copy lags briefly).
+    for i in 1 2 3 4 5; do
+        state=$(adb_e shell "run-as $PKG cat shared_prefs/settings.xml" | tr -d '\r')
+        case "$state" in
+            *"$target"*) break ;;
+        esac
+        e2e_tap_text "Download to SD card"
+        sleep 2
+    done
+    adb_e shell "run-as $PKG cat shared_prefs/settings.xml" | tr -d '\r' \
+        | grep -q "$target" || fail "toggle did not land ($want)"
+    adb_e shell input keyevent KEYCODE_BACK
+    sleep 1.5
+    goto_downloaded
+}
+download_row() { # NAME DEVICE-PATH — queue the download from the New tab
+    # (where undownloaded rows carry the download button) and wait for
+    # the file to land
+    goto_new
+    e2e_tap_desc "Download $1" || fail "no download button for $1"
+    wait_file "$2" 45
+}
+play_row() { # NAME — tap the row (its local copy plays), wait for PLAYING,
+    # then back out to the Downloaded list
+    e2e_tap_text "$1" || fail "$1 row not tappable"
+    e2e_session_wait PLAYING 30 || fail "$1 never played"
+    sleep 1
+    adb_e shell input keyevent KEYCODE_BACK
+    sleep 1.5
+    adb_e shell input keyevent KEYCODE_BACK
+    sleep 2
+    goto_downloaded
+}
+
+# --- leg 1: toggle on + card present -> download to the card -------------------
+e2e_tap_text "Settings"
+e2e_wait_text "Accent color" 15
+e2e_scroll_to_text "Download to SD card" 24 || fail "toggle row never appeared"
+e2e_dump > "$E2E_OUT/summary-off.xml"
+grep -q "Off: new downloads go to internal storage" "$E2E_OUT/summary-off.xml" \
+    || fail "off summary not shown before the first flip"
+e2e_tap_text "Download to SD card"
+sleep 2
+e2e_dump > "$E2E_OUT/summary-card.xml"
+# The apostrophe in "app's" is XML-escaped in the dump, so match around it.
+grep -q "downloads go to the app" "$E2E_OUT/summary-card.xml" \
+    && grep -q "folder on the SD card" "$E2E_OUT/summary-card.xml" \
+    || fail "card summary not shown with the toggle on"
+shot 01-summary-card
+adb_e shell input keyevent KEYCODE_BACK
+sleep 1.5
+
+e2e_tap_text "New"
+sleep 1
+e2e_wait_text "01-card.mp4" 30 || fail "catalog row for 01-card.mp4 missing"
+download_row "01-card.mp4" "$CARD_BASE/Android/data/$PKG/files/sd_show/01-card.mp4"
+adb_e shell "test -f $SHOW/01-card.mp4" \
+    && fail "card download leaked into internal storage"
+shot 02-card-downloaded
+goto_downloaded
+play_row "01-card.mp4"
+
+# --- leg 2: toggle off -> download to internal storage -------------------------
+set_toggle OFF
+download_row "02-internal.mp4" "$SHOW/02-internal.mp4"
+adb_e shell "test -f $CARD_BASE/Android/data/$PKG/files/sd_show/02-internal.mp4" \
+    && fail "internal download leaked onto the card"
+# Both locations visible at once, and both play.
+e2e_tap_text "Downloaded"
+e2e_wait_text "01-card.mp4" 20 || fail "card row missing from the Downloaded tab"
+e2e_wait_text "02-internal.mp4" 20 || fail "internal row missing from the Downloaded tab"
+shot 03-both-locations
+play_row "02-internal.mp4"
+
+# --- leg 3: Remove download deletes only its own copy --------------------------
+center=$(e2e_node_center "01-card.mp4") || fail "01-card.mp4 not on screen"
+x=$(echo "$center" | cut -d' ' -f1); y=$(echo "$center" | cut -d' ' -f2)
+adb_e shell input swipe "$x" "$y" "$x" "$y" 1200
+e2e_wait_text "Remove download" 10 || fail "no 'Remove download' in the menu"
+e2e_tap_text "Remove download"
+sleep 2
+wait_gone_file "$CARD_BASE/Android/data/$PKG/files/sd_show/01-card.mp4"
+adb_e shell "test -f $SHOW/02-internal.mp4" || fail "internal copy was deleted too"
+shot 04-after-remove
+
+# --- leg 4: card pulled with the toggle on -> plain fallback --------------------
+set_toggle ON
+adb_e shell sm unmount "$CARD_VOL" || fail "sm unmount failed"
+sleep 3
+e2e_tap_text "Settings"
+e2e_wait_text "Accent color" 15
+e2e_scroll_to_text "Download to SD card" 24
+e2e_dump > "$E2E_OUT/summary-no-card.xml"
+grep -q "No SD card found" "$E2E_OUT/summary-no-card.xml" \
+    || fail "no-card fallback summary not shown"
+shot 05-summary-no-card
+goto_downloaded
+
+e2e_tap_text "New"
+sleep 1
+e2e_wait_text "03-fallback.mp4" 20 || fail "catalog row for 03-fallback.mp4 missing"
+download_row "03-fallback.mp4" "$SHOW/03-fallback.mp4"
+adb_e shell "test -f $CARD_BASE/Android/data/$PKG/files/sd_show/03-fallback.mp4" 2>/dev/null \
+    && fail "fallback download wrote to the pulled card"
+goto_downloaded
+play_row "03-fallback.mp4"
+
+echo "OK: the SD card toggle writes to the card, falls back to internal storage when off or when the card is gone, and deletes stay per-location"

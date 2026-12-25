@@ -55,7 +55,7 @@ class CatalogStoreFinishBarTest {
         store = CatalogStore(
             context = context,
             api = api,
-            rootProvider = { rootUri },
+            roots = { listOf(rootUri) },
             downloads = { null },
             onLocalChanged = {},
         )

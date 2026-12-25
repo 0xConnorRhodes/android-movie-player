@@ -90,6 +90,19 @@ object SafFiles {
                 LocalMediaFile(f.uri.toString(), f.size, f.lastModified)
             }
 
+    /**
+     * Media across every root a library may span (the library root
+     * and the app's SD card dir). When one relpath exists in both
+     * locations the first root wins, so the listing, playback, and
+     * resume stay tied to the copy that was there first.
+     */
+    fun walkMediaAll(context: Context, roots: List<String>): Map<String, LocalMediaFile> {
+        if (roots.isEmpty()) return emptyMap()
+        val out = LinkedHashMap<String, LocalMediaFile>()
+        for (root in roots.asReversed()) out.putAll(walkMedia(context, root))
+        return out
+    }
+
     /** Every file under the root (media or not), keyed by relpath.
      *  Used directly by the mirror rule; [walkFiles] and [walkMedia]
      *  project it. */
@@ -176,13 +189,39 @@ object SafFiles {
             .filter { com.connor.movieplayer.data.MediaSupport.isMedia(it) }
             .toSet()
 
+    /** [localMediaRelpaths] across every root a library may span. */
+    fun localMediaRelpathsAll(context: Context, roots: List<String>): Set<String> {
+        if (roots.isEmpty()) return emptySet()
+        val out = HashSet<String>()
+        for (root in roots) out += localMediaRelpaths(context, root)
+        return out
+    }
+
     /**
-     * Free bytes on the volume holding the root. Uses the storage
-     * volume for the tree uri where the platform supports it, else
-     * the primary storage stat. -1 when unknown.
+     * Free bytes on the volume holding the root. File-path roots
+     * (the library folder, the app's SD card dir) stat their own
+     * path, so a card root reports the card, never internal storage.
+     * Tree uris use the storage volume for the uri where the platform
+     * supports it, else the primary storage stat. -1 when unknown.
      */
     fun freeBytes(context: Context, rootUri: String): Long {
         val sm = context.getSystemService(StorageManager::class.java)
+        val rootPath = FileRoots.pathOf(rootUri)
+        if (rootPath != null) {
+            if (sm != null) {
+                val volume = runCatching { sm.getStorageVolume(File(rootPath)) }
+                    .getOrNull()
+                val uuid = volume?.uuid
+                if (uuid != null && android.os.Build.VERSION.SDK_INT >= 29) {
+                    val allocatable = runCatching {
+                        sm.getAllocatableBytes(java.util.UUID.fromString(uuid))
+                    }.getOrDefault(-1L)
+                    if (allocatable >= 0) return allocatable
+                }
+            }
+            return runCatching { StatFs(rootPath).availableBytes }
+                .getOrDefault(-1L)
+        }
         if (sm != null && android.os.Build.VERSION.SDK_INT >= 29) {
             val volume = runCatching { sm.getStorageVolume(Uri.parse(rootUri)) }
                 .getOrNull()

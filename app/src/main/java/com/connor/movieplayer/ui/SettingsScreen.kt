@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -42,6 +43,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.material3.Slider
 import androidx.compose.runtime.remember
@@ -50,6 +52,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardType
@@ -69,8 +72,11 @@ import com.connor.movieplayer.net.ConnectionTestResult
 import com.connor.movieplayer.net.PlaybackApi
 import com.connor.movieplayer.player.Preamp
 import com.connor.movieplayer.ui.theme.contentOn
+import com.connor.movieplayer.downloads.DownloadLocation
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import java.io.File
+import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -887,5 +893,45 @@ private fun DownloadsSection(settings: SettingsStore) {
                 if (!it) App.get().downloads.kick()
             }
         )
+    }
+
+    val activityContext = LocalContext.current
+    var sdCard by settings.sdCardDownloadsState
+    // Re-checked when the toggle flips or the section recomposes; a
+    // card inserted while this screen stays open is picked up on the
+    // next recomposition.
+    val cardPresent by produceState(false, sdCard) {
+        value = withContext(Dispatchers.IO) {
+            DownloadLocation.cardRoot(activityContext) != null
+        }
+    }
+    Spacer(Modifier.height(16.dp))
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .toggleable(
+                value = sdCard,
+                role = Role.Switch,
+                onValueChange = { settings.setSdCardDownloads(it) },
+            ),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text("Download to SD card", fontWeight = FontWeight.Medium)
+            Text(
+                when {
+                    !sdCard -> "Off: new downloads go to internal storage."
+                    cardPresent ->
+                        "New downloads go to the app's folder on the " +
+                            "SD card. Videos already downloaded stay put."
+                    else ->
+                        "No SD card found: new downloads go to internal " +
+                            "storage until one is inserted."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Switch(checked = sdCard, onCheckedChange = null)
     }
 }

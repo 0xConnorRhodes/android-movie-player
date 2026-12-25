@@ -1185,14 +1185,21 @@ print(m.group(1) if m else "")' || true)
 # so it is cheap to poll, works with the OSD hidden, a system cling up, or a
 # list screen in front of the player.
 e2e_session_state() {
+    # PlaybackState renders its state as a name on newer releases
+    # (state=PLAYING(3)) and as a bare number on older ones
+    # (state=3,) — API 31 prints numbers — so accept both and map the
+    # numeric form onto the names scenarios compare against.
     adb_e shell dumpsys media_session 2>/dev/null | E2E_PKG="${E2E_PKG:?}" python3 -c '
 import os, re, sys
+NAMES = {"0": "NONE", "1": "STOPPED", "2": "PAUSED", "3": "PLAYING"}
 for block in sys.stdin.read().split("package="):
     if not block.startswith(os.environ["E2E_PKG"]): continue
     if "active=true" not in block: continue
-    m = re.search(r"state=PlaybackState \{state=([A-Z]+)\(\d+\)", block)
-    if m: print(m.group(1))
-    break' | tr -d "\r"
+    m = re.search(r"state=PlaybackState \{state=([A-Z0-9]+)[,(]", block)
+    if m:
+        v = m.group(1)
+        print(NAMES.get(v, v))
+        break' | tr -d "\r"
 }
 
 e2e_session_wait() { # STATE [TIMEOUT_S]

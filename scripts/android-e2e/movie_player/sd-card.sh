@@ -51,9 +51,9 @@ cp "$ASSETS/e2e-sd.mp4" "$STUBDIR/api/app/bytes.mp4"
 python3 - "$SIZE" <<'PYEOF' > "$STUBDIR/api/app/catalog"
 import json, sys
 items = [
-    {"relpath": "sd_show/01-card.mp4", "size": int(sys.argv[1]), "durationMs": 3000, "thumb": False},
-    {"relpath": "sd_show/02-internal.mp4", "size": int(sys.argv[1]), "durationMs": 3000, "thumb": False},
-    {"relpath": "sd_show/03-fallback.mp4", "size": int(sys.argv[1]), "durationMs": 3000, "thumb": False},
+    {"relpath": "sd_show/01-card.mp4", "size": int(sys.argv[1]), "durationMs": 60000, "thumb": False},
+    {"relpath": "sd_show/02-internal.mp4", "size": int(sys.argv[1]), "durationMs": 60000, "thumb": False},
+    {"relpath": "sd_show/03-fallback.mp4", "size": int(sys.argv[1]), "durationMs": 60000, "thumb": False},
 ]
 print(json.dumps({"generatedAt": "e2e", "probing": False, "movies": items}))
 PYEOF
@@ -96,6 +96,14 @@ CARD_BASE="/storage/$CARD_UUID"
 adb_e shell "test -d $CARD_BASE/Android/data" || fail "no Android/data on card: $CARD_BASE"
 
 adb_e shell mkdir -p "$SHOW"
+# Stale fixtures from an earlier run of this scenario must not count as
+# downloaded (the queue checks both roots before enqueueing). Root adb
+# (an emulator image) can remove the app's card dir; without root a
+# first run is clean anyway, and a stale one fails loudly below.
+adb_e shell "rm -rf $CARD_BASE/Android/data/$PKG/files $SHOW" >/dev/null 2>&1 || true
+adb_e shell mkdir -p "$SHOW"
+adb_e shell "test -e $CARD_BASE/Android/data/$PKG/files/sd_show" \
+    && fail "stale card fixture present: wipe the app or run adb root first"
 adb_e shell am force-stop "$PKG"
 # Catalog url points at the stub; no api_base, so sync itself stays idle
 # (its API client never gets a server URL). Sync is still switched on: the
@@ -171,6 +179,14 @@ shot() { # NAME — screenshot (+ the dump it pairs with)
     e2e_dump > "$E2E_OUT/$1.xml" || true
     SHOT="$1"
 }
+# A long Settings screen: the down-scroll can overshoot the Downloads
+# section and then never come back (scroll_to only swipes up). Chase the
+# row in both directions.
+find_toggle_row() { # — "Download to SD card" on screen
+    e2e_scroll_to_text "Download to SD card" 8 \
+        || e2e_scroll_up_to_text "Download to SD card" 8 \
+        || e2e_scroll_to_text "Download to SD card" 8
+}
 goto_downloaded() {
     e2e_tap_text "Downloaded" || fail "no Downloaded tab"
     sleep 1
@@ -199,8 +215,7 @@ set_toggle() { # ON|OFF — flip "Download to SD card" from wherever we are,
     target="sd_card_downloads\" value=\"$([ "$want" = ON ] && echo true || echo false)\""
     e2e_tap_text "Settings" || fail "no Settings tab"
     e2e_wait_text "Accent color" 15
-    e2e_scroll_to_text "Download to SD card" 24 \
-        || fail "'Download to SD card' never appeared"
+    find_toggle_row || fail "'Download to SD card' never appeared"
     # Toggling the row recomposes the summary; read the pref back from
     # the store until the flip landed (the on-disk copy lags briefly).
     for i in 1 2 3 4 5; do
@@ -248,7 +263,7 @@ play_row() { # NAME — wait until the row's local copy is in the listing
 # --- leg 1: toggle on + card present -> download to the card -------------------
 e2e_tap_text "Settings"
 e2e_wait_text "Accent color" 15
-e2e_scroll_to_text "Download to SD card" 24 || fail "toggle row never appeared"
+find_toggle_row || fail "toggle row never appeared"
 e2e_dump > "$E2E_OUT/summary-off.xml"
 grep -q "Off: new downloads go to internal storage" "$E2E_OUT/summary-off.xml" \
     || fail "off summary not shown before the first flip"
@@ -302,7 +317,7 @@ adb_e shell sm unmount "$CARD_VOL" || fail "sm unmount failed"
 sleep 3
 e2e_tap_text "Settings"
 e2e_wait_text "Accent color" 15
-e2e_scroll_to_text "Download to SD card" 24
+find_toggle_row
 e2e_dump > "$E2E_OUT/summary-no-card.xml"
 grep -q "No SD card found" "$E2E_OUT/summary-no-card.xml" \
     || fail "no-card fallback summary not shown"

@@ -1,3 +1,40 @@
+* Adaptive brightness captures start from the app's remembered value
+
+Under adaptive brightness the brightness capture read the system's
+SCREEN_BRIGHTNESS setting whenever the app had not set a brightness
+this session. That stored int is only the last manual level: ambient
+adjustments never write it, and no Android API exposes the level
+actually applied. Arming a brightness gesture, expanding the
+controls-overlay brightness row, or pressing the discrete brightness
+steps could therefore start from a value the screen was not at. The
+pill showed that stale level and the first movement wrote it to the
+window, for example snapping to the stored 153 (60%) on devices
+whose last manual level was long out of date.
+
+Captures now branch on the system brightness mode. Manual mode keeps
+reading the stored int, which there is the real level (the v190
+behavior, unchanged). Automatic mode reads instead the last
+brightness the user set inside the app, persisted across sessions in
+the settings store (new rememberedBrightness field), and starts from
+that value; with nothing remembered yet it keeps the slider's own
+current state rather than inventing a level. The stored int is never
+consulted under adaptive brightness. The starting number may still
+differ from the screen's effective level, which nothing readable
+reports, but it is the user's own last chosen level instead of a
+possibly ancient manual anchor.
+
+All four entry points agree. The three gesture arming paths already
+captured at arm. The controls-overlay brightness row now captures
+when it expands, and the BRIGHTNESS_UP and BRIGHTNESS_DOWN steps
+capture before stepping instead of stepping from the player-open
+seed. Every applied brightness (swipes, steps, and the slider) is
+written to the remembered field as it is applied.
+
+Covered by BrightnessCaptureTest: adaptive mode prefers the
+remembered value over the stored int, falls back to the slider state
+when nothing is remembered, manual mode still scales the stored int,
+and the capture stays a pure read for every source.
+
 * Share log from Settings (v205)
 
 Settings' Diagnostic logging section gains a Share log row under the

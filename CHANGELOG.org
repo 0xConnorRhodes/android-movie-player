@@ -1,3 +1,37 @@
+* "Download to SD card" setting
+
+New toggle in Settings, Downloads: when it is on and the device has a
+removable SD card, new downloads land in the app's own folder on the
+card (Android/data/com.connor.movieplayer/files on the card volume),
+which needs no storage permission. When it is off, or no card is
+mounted, new downloads go to the library folder on internal storage
+exactly as before, and the setting's summary says plainly which of
+the three cases applies while it is on. The toggle defaults to off,
+persists across restarts, and takes effect in the running process:
+the download queue picks the location when each download starts, so
+a flip or a card (un)plug is honored without a relaunch. Videos
+already downloaded stay where they are, and nothing migrates.
+
+A library can now span both locations, so the parts that look at
+device files cover both: the New, Downloaded, Search, and Folders
+listings merge the card's files with the library root's (the library
+root copy wins when the same video exists in both), playback and
+resume work from either uri, Remove download and Delete everywhere
+delete from whichever location holds the file, and the mirror rule
+applies to the card too, so a video the server no longer has is
+cleaned from the card the same as from internal storage. Playback
+positions for card copies sync under the same relpath key as before
+(PlaybackSync treats the card dir as a second key source), so
+cross-device resume does not silently stop for SD-card downloads.
+The not-enough-space check stats the card's own volume, not internal
+storage, when the download targets the card.
+
+Covered by DownloadLocationTest (toggle state and card presence in,
+chosen directory out) and the new sd-card e2e scenario: download to
+the card with the toggle on, play it from the card, download to
+internal storage with the toggle off, and remove the card with the
+toggle on and watch downloads fall back to internal storage.
+
 * Adaptive brightness captures start from the app's remembered value (v207)
 
 Under adaptive brightness the brightness capture read the system's
@@ -73,7 +107,6 @@ message and no sheet; logging on plus one played video: the sheet
 offers events.jsonl).
 
 * "Mark played" in the folder browser long-press menu (v202)
-
 
 The folder browser long-press menu on a video file now has a "Mark
 played" entry, next to Rename and Delete file. The menu component
@@ -267,7 +300,6 @@ preference.
 
 * Theme setting: System, Light, or Dark (v167)
 
-
 Settings gains a Theme choice. System, the default, follows the
 device theme as before. Light and Dark pin the app to that scheme
 regardless of the device theme, and the choice persists across
@@ -358,7 +390,6 @@ remapped through the persisted gesture map. The HUD asserts read the
 pills in-flight because the ~2s post-lift linger always lost the dump
 race.
 * Finished videos keep out of Recents (v166)
-
 
 Recents is the resume list: what you pick up where you left off. A
 finished video has nothing to resume, yet it sat at the top of the
@@ -886,7 +917,6 @@ cap) and the new folder-refresh e2e scenario: a folder created on
 disk while the app runs appears after re-entering the tab with the
 app pid unchanged, and an unchanged re-entry logs scanned=false.
 * Playback sync uses a scoped account; telemetry stays on the device (v144)
-
 
 Split out of the Forge monorepo into this repo, with its full
 history back to 2026-07-01.

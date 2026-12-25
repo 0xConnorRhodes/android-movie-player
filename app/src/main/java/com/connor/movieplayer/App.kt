@@ -14,6 +14,7 @@ import com.connor.movieplayer.data.SettingsStore
 import com.connor.movieplayer.data.StarredFolders
 import com.connor.movieplayer.downloads.CatalogApi
 import com.connor.movieplayer.downloads.CatalogStore
+import com.connor.movieplayer.downloads.DownloadLocation
 import com.connor.movieplayer.downloads.DownloadQueue
 import com.connor.movieplayer.net.NetworkMonitor
 import com.connor.movieplayer.net.PlaybackApi
@@ -84,6 +85,16 @@ class App : Application() {
         // root, and a folder granted mid-session (e.g. on first run) takes
         // effect without a restart.
         val browseRoot: () -> String? = { library.roots().firstOrNull() }
+        // The app's directory on a removable SD card, when one is
+        // mounted: the second download location. Resolved live so a
+        // card inserted or removed mid-session is honored at once.
+        val cardRoot: () -> String? = { DownloadLocation.cardRoot(this) }
+        // Every root downloads may live in: the library folder plus
+        // the card dir. Existence checks, deletes, listings, and the
+        // mirror rule cover all of them.
+        val downloadRoots: () -> List<String> = {
+            listOfNotNull(browseRoot(), cardRoot()).distinct()
+        }
         sync = PlaybackSync(
             settings,
             PlaybackApi(
@@ -95,6 +106,7 @@ class App : Application() {
             remoteWatch,
             network,
             browseRoot,
+            cardRootProvider = cardRoot,
         )
         // Telemetry is initialized before the flush collector below is
         // launched: the collector runs on Dispatchers.IO and can reach
@@ -140,12 +152,18 @@ class App : Application() {
         catalogApi = CatalogApi(config = { settings.catalogConfig() })
         lateinit var queueRef: DownloadQueue
         catalog = CatalogStore(
-            this, catalogApi, browseRoot,
+            this, catalogApi, downloadRoots,
             downloads = { queueRef },
             onLocalChanged = { },
         )
         downloads = DownloadQueue(
-            this, catalogApi, settings, network, browseRoot,
+            this, catalogApi, settings, network,
+            rootProvider = {
+                DownloadLocation.choose(
+                    settings.sdCardDownloads, cardRoot(), browseRoot()
+                )
+            },
+            allRoots = downloadRoots,
             onLocalChanged = { catalog.bumpLocalRevision() },
         )
         queueRef = downloads

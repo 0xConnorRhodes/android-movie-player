@@ -53,7 +53,16 @@ class DownloadQueue(
     private val api: CatalogApi,
     private val settings: SettingsStore,
     private val network: NetworkMonitor,
+    /** Where new downloads write: the SD card app dir when the
+     *  toggle is on and a card is present, else the library root.
+     *  Resolved live per download, so a toggle flip takes effect in
+     *  the running process and a missing card falls back to internal
+     *  storage. */
     private val rootProvider: () -> String?,
+    /** Every root downloads may already live in: the library root
+     *  plus the SD card dir. Existence checks and deletes try them
+     *  all, so a library can span both locations. */
+    private val allRoots: () -> List<String> = { listOfNotNull(rootProvider()) },
     private val onLocalChanged: () -> Unit,
 ) {
     private val appContext = context.applicationContext
@@ -100,13 +109,21 @@ class DownloadQueue(
      * when it will not fit; nothing is auto-deleted to make room.
      */
     fun enqueue(item: CatalogItem, downloadNow: Boolean = false): EnqueueResult {
+        val roots = allRoots()
+        if (roots.isEmpty()) {
+            return EnqueueResult.Blocked(
+                "No videos folder is granted on this device yet."
+            )
+        }
+        // Already on this device, in either location: never re-download
+        // a copy into the other one.
+        if (roots.any { SafFiles.exists(appContext, it, item.relpath) }) {
+            return EnqueueResult.AlreadyDownloaded
+        }
         val root = rootProvider()
             ?: return EnqueueResult.Blocked(
                 "No videos folder is granted on this device yet."
             )
-        if (SafFiles.exists(appContext, root, item.relpath)) {
-            return EnqueueResult.AlreadyDownloaded
-        }
         val existing = recordFor(item.relpath)
         if (existing != null) {
             if (downloadNow && !existing.overrideNetwork) {
@@ -187,14 +204,16 @@ class DownloadQueue(
         kick()
     }
 
-    /** Cancel and delete the partial file. */
+    /** Cancel and delete the partial file, wherever it is: a paused
+     *  download may predate a toggle flip that moved new downloads
+     *  to the other location. */
     fun cancel(relpath: String) {
         val record = recordFor(relpath) ?: return
         if (record.status == DownloadStatus.DOWNLOADING) {
             cancelRequested = relpath
         } else {
             scope.launch {
-                rootProvider()?.let { root ->
+                for (root in allRoots()) {
                     SafFiles.delete(appContext, root, relpath + SafFiles.PART_SUFFIX)
                 }
                 update(_records.value.filterNot { it.relpath == relpath })
@@ -227,6 +246,9 @@ class DownloadQueue(
     }
 
     private suspend fun downloadOne(record: DownloadRecord) {
+        // The root is chosen when the download starts, so a toggle
+        // flip and a card (un)plug between enqueue and start are
+        // both honored; this download keeps writing to it once begun.
         val root = rootProvider() ?: run {
             fail(record, "No videos folder is granted on this device yet.")
             return
@@ -237,9 +259,7 @@ class DownloadQueue(
             when {
                 cancelRequested == record.relpath -> {
                     cancelRequested = null
-                    SafFiles.delete(
-                        appContext, root, record.relpath + SafFiles.PART_SUFFIX
-                    )
+                    deletePartEverywhere(record.relpath)
                     update(_records.value.filterNot { it.relpath == record.relpath })
                 }
                 pauseRequested == record.relpath -> {
@@ -256,9 +276,7 @@ class DownloadQueue(
             when {
                 cancelRequested == record.relpath -> {
                     cancelRequested = null
-                    SafFiles.delete(
-                        appContext, root, record.relpath + SafFiles.PART_SUFFIX
-                    )
+                    deletePartEverywhere(record.relpath)
                     update(_records.value.filterNot { it.relpath == record.relpath })
                     onLocalChanged()
                 }
@@ -403,6 +421,13 @@ class DownloadQueue(
                 )
             }
             finishFile(folder, target, record)
+        }
+    }
+
+    /** Delete a partial from every root it may sit in. */
+    private fun deletePartEverywhere(relpath: String) {
+        for (root in allRoots()) {
+            SafFiles.delete(appContext, root, relpath + SafFiles.PART_SUFFIX)
         }
     }
 

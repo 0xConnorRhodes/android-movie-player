@@ -262,6 +262,20 @@ class SettingsStore(
         wifiOnlyDownloadsState.value = on
     }
 
+    // New downloads land on the removable SD card (the app's own
+    // folder on the card, no storage permission needed) instead of
+    // the library root. Default off: downloads have always gone to
+    // internal storage. Files already downloaded stay where they
+    // are; turning this off affects only new downloads.
+    val sdCardDownloadsState =
+        mutableStateOf(prefs.getBoolean(KEY_SD_CARD_DOWNLOADS, false))
+    val sdCardDownloads: Boolean get() = sdCardDownloadsState.value
+
+    fun setSdCardDownloads(on: Boolean) {
+        prefs.edit { putBoolean(KEY_SD_CARD_DOWNLOADS, on) }
+        sdCardDownloadsState.value = on
+    }
+
     // --- Diagnostics logging (local-only telemetry) ---
 
     /** Gates everything the telemetry/logging code writes to disk
@@ -391,6 +405,7 @@ class SettingsStore(
         private const val KEY_AGENT_TOKEN_ENC = "winter_token_enc"
         private const val KEY_CATALOG_URL = "catalog_url"
         private const val KEY_WIFI_ONLY_DOWNLOADS = "wifi_only_downloads"
+        private const val KEY_SD_CARD_DOWNLOADS = "sd_card_downloads"
         private const val KEY_CLIPS_TREE = "clips_tree"
         private const val KEY_LOGGING_ENABLED = "logging_enabled"
         private const val KEY_SKIP_SILENCE = "skipSilence"

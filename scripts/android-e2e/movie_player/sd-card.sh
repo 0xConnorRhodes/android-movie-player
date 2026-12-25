@@ -224,8 +224,17 @@ download_row() { # NAME DEVICE-PATH — queue the download from the New tab
     e2e_tap_desc "Download $1" || fail "no download button for $1"
     wait_file "$2" 45
 }
-play_row() { # NAME — tap the row (its local copy plays), wait for PLAYING,
-    # then back out to the Downloaded list
+play_row() { # NAME — wait until the row's local copy is in the listing
+    # (the Play affordance appears; the tap lands as a re-enqueue no-op
+    # while the queue record is still dissolving), tap the row, wait for
+    # PLAYING, then back out to the Downloaded list
+    local tries
+    for tries in $(seq 1 15); do
+        e2e_dump | grep -q 'content-desc="Play"' && break
+        sleep 2
+        [ "$tries" = 15 ] && fail "$1 never showed a Play affordance"
+    done
+    sleep 1
     e2e_tap_text "$1" || fail "$1 row not tappable"
     e2e_session_wait PLAYING 30 || fail "$1 never played"
     sleep 1

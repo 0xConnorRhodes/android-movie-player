@@ -1,5 +1,7 @@
 package com.connor.movieplayer.ui
 
+import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -54,6 +56,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.core.content.FileProvider
 import androidx.documentfile.provider.DocumentFile
 import com.connor.movieplayer.App
 import com.connor.movieplayer.BrightnessHold
@@ -67,6 +70,7 @@ import com.connor.movieplayer.net.PlaybackApi
 import com.connor.movieplayer.player.Preamp
 import com.connor.movieplayer.ui.theme.contentOn
 import kotlinx.coroutines.launch
+import java.io.File
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -663,6 +667,8 @@ internal fun AgentSection(settings: SettingsStore) {
 @Composable
 private fun LoggingSection(settings: SettingsStore) {
     var enabled by settings.loggingEnabledState
+    var message by remember { mutableStateOf<String?>(null) }
+    val context = LocalContext.current
 
     Text("Diagnostic logging", style = MaterialTheme.typography.titleMedium)
     Spacer(Modifier.height(4.dp))
@@ -691,6 +697,63 @@ private fun LoggingSection(settings: SettingsStore) {
         }
         Switch(checked = enabled, onCheckedChange = { settings.setLoggingEnabled(it) })
     }
+
+    Spacer(Modifier.height(12.dp))
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable {
+                message = null
+                val file = App.get().telemetry.eventsFile()
+                if (file == null) {
+                    message = "No log file yet. Nothing has been recorded."
+                } else {
+                    shareLogFile(context, file)
+                }
+            },
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text("Share log", fontWeight = FontWeight.Medium)
+            Text(
+                "Opens the share sheet with the events log attached.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Text(
+            "Share",
+            color = MaterialTheme.colorScheme.primary,
+            fontWeight = FontWeight.Medium,
+            modifier = Modifier.padding(12.dp)
+        )
+    }
+    message?.let {
+        Spacer(Modifier.height(8.dp))
+        Text(
+            it,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+/**
+ * Opens the share sheet for the local telemetry events file. The
+ * authority matches the FileProvider in the app manifest
+ * (${applicationId}.diagnosticsprovider).
+ */
+private fun shareLogFile(context: Context, file: File) {
+    val uri = FileProvider.getUriForFile(
+        context,
+        context.packageName + ".diagnosticsprovider",
+        file,
+    )
+    val send = Intent(Intent.ACTION_SEND)
+        .setType("application/json")
+        .putExtra(Intent.EXTRA_STREAM, uri)
+        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    context.startActivity(Intent.createChooser(send, null))
 }
 
 @Composable

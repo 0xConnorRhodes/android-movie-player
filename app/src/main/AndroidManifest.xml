@@ -78,6 +78,20 @@
             android:exported="true"
             android:grantUriPermissions="false" />
 
+        <!-- Share log: hands the telemetry events file to the share
+             sheet through a content URI. Not exported; read grants are
+             handed out per share only, and the paths file scopes the
+             provider to the telemetry folder alone. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.diagnosticsprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/log_paths" />
+        </provider>
+
         <service
             android:name=".player.PlaybackService"
             android:exported="true"

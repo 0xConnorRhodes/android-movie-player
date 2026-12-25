@@ -82,6 +82,13 @@ class Telemetry(
         wake.trySend(Unit)
     }
 
+    /**
+     * The events log file to share, or null when nothing was recorded
+     * yet (logging never on, or no event written). Never fabricates an
+     * empty file.
+     */
+    fun eventsFile(): File? = shareableEventsFile(filesDir)
+
     fun reportCrash(thread: Thread, throwable: Throwable) {
         if (enabled()) {
             val payload = JSONObject().apply {
@@ -178,10 +185,21 @@ class Telemetry(
         val ts: String,
     )
 
-    private companion object {
+    companion object {
         const val TAG = "Telemetry"
         const val CRASH_FILE = "last_crash.json"
         const val TELEMETRY_DIR = "telemetry"
+
+        /**
+         * The events file under a telemetry base dir that is safe to
+         * share, or null when nothing was recorded yet. The
+         * missing-file case stays a null and is never turned into an
+         * empty file; a lone rotated file does not count as shareable.
+         */
+        fun shareableEventsFile(baseDir: File): File? =
+            File(File(baseDir, TELEMETRY_DIR), TelemetryLogWriter.CURRENT_NAME)
+                .takeIf { it.isFile }
+
         const val COALESCE_MS = 75L
         const val MAX_BATCH = 64
         val dispatcher = Executors.newSingleThreadExecutor { r ->

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Scope of the share-log FileProvider: only the telemetry folder.
+     The events log normally lives in the app's external files folder
+     (see Telemetry.resolveBaseDir); the internal files dir covers the
+     fallback where external storage is unavailable. Only ever the
+     events files inside either telemetry folder are reachable through
+     the provider. -->
+<paths>
+  <external-files-path
+    name="telemetry"
+    path="telemetry/" />
+  <files-path
+    name="telemetry-fallback"
+    path="telemetry/" />
+</paths>

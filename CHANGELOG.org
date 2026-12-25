@@ -1,4 +1,33 @@
+* Share log from Settings
+
+Settings' Diagnostic logging section gains a Share log row under the
+toggle. Tapping it resolves the app's telemetry events file
+(telemetry/events.jsonl in the app's external files folder) and opens
+the Android share sheet with the file attached through a FileProvider
+scoped to the telemetry folder alone (authority
+${applicationId}.diagnosticsprovider, not exported, read grants handed
+out per share), so the log reaches another app, Agent Messenger
+included, without a file manager or a computer. Nothing about what the
+app logs or where it writes changed, and nothing is sent anywhere by
+the app itself: the share sheet hands the file to whichever target is
+picked.
+
+With no log file recorded yet (logging never enabled, or no event
+written) the row says so plainly in place, "No log file yet. Nothing
+has been recorded.", instead of sharing nothing or fabricating an
+empty file. Only the current events file is offered; the rotated
+events.1.jsonl stays reachable through a file manager, as the section
+text already describes.
+
+Covered by TelemetryEventsFileTest (the share decision: the current
+file when it exists, null when nothing was recorded, a lone rotated
+file or a directory does not count, and the missing case creates
+nothing) and a new e2e scenario share-log (fresh state: the plain
+message and no sheet; logging on plus one played video: the sheet
+offers events.jsonl).
+
 * "Mark played" in the folder browser long-press menu (v202)
+
 
 The folder browser long-press menu on a video file now has a "Mark
 played" entry, next to Rename and Delete file. The menu component

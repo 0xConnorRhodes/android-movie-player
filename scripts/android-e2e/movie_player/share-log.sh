@@ -36,8 +36,9 @@ shot() {
     SHOT="$1"
 }
 
-# The switch of the row whose label is $1: a checkable node in the same
-# vertical band as the label text. Prints "x y checked" or nothing.
+# The switch of the row whose label is $1: a checkable node on the
+# right half of the screen whose vertical band overlaps the label's.
+# Prints "x y checked" or nothing.
 settings_switch() { # LABEL
     e2e_dump | E2E_TARGET="$1" python3 -c '
 import os, re, sys
@@ -55,9 +56,11 @@ for node in re.finditer(r"<node [^>]*>", xml):
     if "checkable=\"true\"" not in tag: continue
     bm = re.search(r"bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]\"", tag)
     if not bm: continue
-    y1, y2 = int(bm.group(2)), int(bm.group(4))
-    if y1 >= band[0] - 20 and y2 <= band[1] + 20:
-        x = (int(bm.group(1)) + int(bm.group(3))) // 2
+    x1, y1, x2, y2 = map(int, bm.groups())
+    if x1 < 500: continue
+    overlap = min(y2, band[1]) - max(y1, band[0])
+    if overlap >= 20:
+        x = (x1 + x2) // 2
         y = (y1 + y2) // 2
         ck = re.search(r"checked=\"([^\"]*)\"", tag)
         print(x, y, ck.group(1) if ck else "?"); sys.exit(0)

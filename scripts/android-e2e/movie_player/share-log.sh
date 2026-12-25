@@ -81,8 +81,10 @@ set_switch() { # LABEL VALUE_KEY VALUE
 }
 
 pref_has() { # VALUE_KEY VALUE — grep the app's settings.xml
+    # SharedPreferences stores booleans as attributes:
+    # <boolean name="logging_enabled" value="true" />
     adb_e shell "run-as $PKG cat shared_prefs/settings.xml" 2>/dev/null |
-        grep -q "name=\"$1\">$2<"
+        grep -q "name=\"$1\"[^>]*value=\"$2\""
 }
 
 scroll_and_tap() { # TEXT MAX_SWIPES

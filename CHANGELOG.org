@@ -1,4 +1,4 @@
-* "Mark played" in the folder browser long-press menu (v196)
+* "Mark played" in the folder browser long-press menu (v197)
 
 The folder browser long-press menu on a video file now has a "Mark
 played" entry, next to Rename and Delete file. The menu component

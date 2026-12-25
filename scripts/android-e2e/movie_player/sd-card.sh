@@ -83,6 +83,14 @@ curl -s -m 5 -o /dev/null -w "%{http_code} %{size_download}\n" \
     | grep -q "200 $SIZE" || fail "stub never served download bytes"
 
 # --- fixtures + prefs, cold ----------------------------------------------------
+# Guard against a foreign install: this scenario needs the build under
+# test, not whatever another session left on the device.
+if [ -n "${E2E_EXPECTED_VERSION:-}" ]; then
+    got=$(adb_e shell dumpsys package "$PKG" | tr -d '\r' \
+        | grep -m1 versionName | grep -oE '[0-9]+' || true)
+    [ "$got" = "$E2E_EXPECTED_VERSION" ] \
+        || fail "device runs movie_player v$got, expected v$E2E_EXPECTED_VERSION"
+fi
 adb_e shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS >/dev/null 2>&1 || true
 adb_e shell wm size reset >/dev/null 2>&1 || true
 adb_e shell wm density reset >/dev/null 2>&1 || true
@@ -102,8 +110,9 @@ adb_e shell mkdir -p "$SHOW"
 # first run is clean anyway, and a stale one fails loudly below.
 adb_e shell "rm -rf $CARD_BASE/Android/data/$PKG/files $SHOW" >/dev/null 2>&1 || true
 adb_e shell mkdir -p "$SHOW"
-adb_e shell "test -e $CARD_BASE/Android/data/$PKG/files/sd_show" \
-    && fail "stale card fixture present: wipe the app or run adb root first"
+if adb_e shell "test -e $CARD_BASE/Android/data/$PKG/files/sd_show"; then
+    fail "stale card fixture present: wipe the app or run adb root first"
+fi
 adb_e shell am force-stop "$PKG"
 # Catalog url points at the stub; no api_base, so sync itself stays idle
 # (its API client never gets a server URL). Sync is still switched on: the
@@ -179,25 +188,63 @@ shot() { # NAME — screenshot (+ the dump it pairs with)
     e2e_dump > "$E2E_OUT/$1.xml" || true
     SHOT="$1"
 }
-# A long Settings screen: the down-scroll can overshoot the Downloads
-# section and then never come back (scroll_to only swipes up). Chase the
-# row in both directions.
+# A long Settings screen: flings overshoot and a dump can land stale or
+# partial, so walk by section anchors — down while the sync section is
+# in view, hard back up when the agent/logging sections show up — and
+# settle before each dump.
 find_toggle_row() { # — "Download to SD card" on screen
-    e2e_scroll_to_text "Download to SD card" 8 \
-        || e2e_scroll_up_to_text "Download to SD card" 8 \
-        || e2e_scroll_to_text "Download to SD card" 8
+    local i d step
+    step="$E2E_OUT/toggle-walk.log"
+    : > "$step"
+    for i in $(seq 1 30); do
+        d=$(e2e_dump)
+        if printf '%s' "$d" | grep -q "Download to SD card"; then
+            echo "step $i: FOUND" >> "$step"
+            return 0
+        fi
+        if printf '%s' "$d" | grep -Eq "Ask agent|Diagnostic logging|Clips folder"; then
+            echo "step $i: past-section (overshot)" >> "$step"
+            adb_e shell input swipe 540 800 540 2200 400   # overshot: hard back up
+        elif printf '%s' "$d" | grep -Eq "Download on Wi-Fi only|Waiting downloads"; then
+            echo "step $i: in-section" >> "$step"
+            adb_e shell input swipe 540 1800 540 1500 300  # section in view: small step
+        elif printf '%s' "$d" | grep -q "Settings"; then
+            echo "step $i: settings-other ($(printf '%s' "$d" | grep -oE 'text="[^"]{1,24}"' | head -3 | tr '\n' ' '))" >> "$step"
+            adb_e shell input swipe 540 1700 540 900 300   # still above: step down
+        else
+            echo "step $i: no-settings-dump ($(printf '%s' "$d" | wc -c) bytes)" >> "$step"
+            adb_e shell input swipe 540 1700 540 900 300
+        fi
+        sleep 1.5
+    done
+    return 1
 }
 goto_downloaded() {
-    e2e_tap_text "Downloaded" || fail "no Downloaded tab"
-    sleep 1
+    # A misdirected tap (stale dump bounds) can land on a row and open
+    # the player; BACK out of it, relaunch if BACK left the app, and
+    # retry the tab.
+    local i
+    for i in 1 2 3; do
+        if e2e_tap_text "Downloaded"; then sleep 1; return 0; fi
+        adb_e shell input keyevent KEYCODE_BACK
+        sleep 1.5
+        if ! e2e_text_on_screen "Movie Player"; then
+            e2e_launch "$PKG" >/dev/null 2>&1 || true
+            sleep 3
+            e2e_dismiss_cling
+        fi
+        sleep 1
+    done
+    fail "no Downloaded tab"
 }
 goto_new() {
     e2e_tap_text "New" || fail "no New tab"
     sleep 1
 }
 wait_file() { # DEVICE-PATH [TRIES] — a file exists on the device filesystem
+    local i
     for i in $(seq 1 "${2:-30}"); do
-        adb_e shell "test -f '$1'" && return 0
+        if adb_e shell "test -f '$1'" 2>/dev/null; then return 0; fi
         sleep 2
     done
     fail "file never landed: $1"
@@ -245,9 +292,11 @@ play_row() { # NAME — wait until the row's local copy is in the listing
     # PLAYING, then back out to the Downloaded list
     local tries
     for tries in $(seq 1 15); do
-        e2e_dump | grep -q 'content-desc="Play"' && break
+        if e2e_dump | grep -q 'content-desc="Play"'; then break; fi
         sleep 2
-        [ "$tries" = 15 ] && fail "$1 never showed a Play affordance"
+        if [ "$tries" = 15 ]; then
+            fail "$1 never showed a Play affordance"
+        fi
     done
     sleep 1
     e2e_tap_text "$1" || fail "$1 row not tappable"
@@ -282,8 +331,9 @@ e2e_tap_text "New"
 sleep 1
 e2e_wait_text "01-card.mp4" 30 || fail "catalog row for 01-card.mp4 missing"
 download_row "01-card.mp4" "$CARD_BASE/Android/data/$PKG/files/sd_show/01-card.mp4"
-adb_e shell "test -f $SHOW/01-card.mp4" \
-    && fail "card download leaked into internal storage"
+if adb_e shell "test -f $SHOW/01-card.mp4"; then
+    fail "card download leaked into internal storage"
+fi
 shot 02-card-downloaded
 goto_downloaded
 play_row "01-card.mp4"
@@ -291,8 +341,9 @@ play_row "01-card.mp4"
 # --- leg 2: toggle off -> download to internal storage -------------------------
 set_toggle OFF
 download_row "02-internal.mp4" "$SHOW/02-internal.mp4"
-adb_e shell "test -f $CARD_BASE/Android/data/$PKG/files/sd_show/02-internal.mp4" \
-    && fail "internal download leaked onto the card"
+if adb_e shell "test -f $CARD_BASE/Android/data/$PKG/files/sd_show/02-internal.mp4"; then
+    fail "internal download leaked onto the card"
+fi
 # Both locations visible at once, and both play.
 e2e_tap_text "Downloaded"
 e2e_wait_text "01-card.mp4" 20 || fail "card row missing from the Downloaded tab"
@@ -328,8 +379,9 @@ e2e_tap_text "New"
 sleep 1
 e2e_wait_text "03-fallback.mp4" 20 || fail "catalog row for 03-fallback.mp4 missing"
 download_row "03-fallback.mp4" "$SHOW/03-fallback.mp4"
-adb_e shell "test -f $CARD_BASE/Android/data/$PKG/files/sd_show/03-fallback.mp4" 2>/dev/null \
-    && fail "fallback download wrote to the pulled card"
+if adb_e shell "test -f $CARD_BASE/Android/data/$PKG/files/sd_show/03-fallback.mp4" 2>/dev/null; then
+    fail "fallback download wrote to the pulled card"
+fi
 goto_downloaded
 play_row "03-fallback.mp4"
 

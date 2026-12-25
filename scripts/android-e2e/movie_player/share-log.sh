@@ -90,6 +90,16 @@ pref_has() { # VALUE_KEY VALUE — grep the app's settings.xml
         grep -q "name=\"$1\"[^>]*value=\"$2\""
 }
 
+back_to_list() {
+    local i
+    for i in 1 2 3 4 5; do
+        if e2e_text_on_screen "01-long.mp4"; then e2e_dismiss_cling; return 0; fi
+        if e2e_text_on_screen "Got it"; then e2e_tap_text "Got it" || true; sleep 1; continue; fi
+        adb_e shell input keyevent KEYCODE_BACK; sleep 1.5
+    done
+    fail "never left the player"
+}
+
 open_settings() {
     e2e_tap_desc "Settings" || e2e_tap_text "Settings"
     e2e_wait_text "Theme" 15 || fail "settings never showed the Theme row"
@@ -170,8 +180,7 @@ e2e_tap_text "share_log_show" && e2e_wait_text "01-long.mp4" 15 || fail "show fo
 e2e_tap_text "01-long.mp4" || fail "row not tappable: 01-long.mp4"
 e2e_session_wait PLAYING 20 || fail "01 never started playing"
 sleep 3   # the play event flushes on the telemetry worker (~75ms coalesce)
-adb_e shell input keyevent KEYCODE_BACK; sleep 2
-e2e_text_on_screen "01-long.mp4" || fail "never left the player"
+back_to_list
 
 open_settings
 e2e_scroll_to_text "Share log" 15 || fail "Share log row missing (leg B)"

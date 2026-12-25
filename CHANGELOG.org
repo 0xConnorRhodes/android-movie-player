@@ -2,8 +2,8 @@
 
 Settings' Diagnostic logging section gains a Share log row under the
 toggle. Tapping it resolves the app's telemetry events file
-(telemetry/events.jsonl in the app's external files folder) and opens
-the Android share sheet with the file attached through a FileProvider
+(events.jsonl inside the app's external files folder) and opens the
+Android share sheet with the file attached through a FileProvider
 scoped to the telemetry folder alone (authority
 ${applicationId}.diagnosticsprovider, not exported, read grants handed
 out per share), so the log reaches another app, Agent Messenger

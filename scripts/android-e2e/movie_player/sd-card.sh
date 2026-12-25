@@ -51,9 +51,9 @@ cp "$ASSETS/e2e-sd.mp4" "$STUBDIR/api/app/bytes.mp4"
 python3 - "$SIZE" <<'PYEOF' > "$STUBDIR/api/app/catalog"
 import json, sys
 items = [
-    {"relpath": "sd_show/01-card.mp4", "size": int(sys.argv[1]), "durationMs": 60000, "thumb": False},
-    {"relpath": "sd_show/02-internal.mp4", "size": int(sys.argv[1]), "durationMs": 60000, "thumb": False},
-    {"relpath": "sd_show/03-fallback.mp4", "size": int(sys.argv[1]), "durationMs": 60000, "thumb": False},
+    {"relpath": "01-card.mp4", "size": int(sys.argv[1]), "durationMs": 60000, "thumb": False},
+    {"relpath": "02-internal.mp4", "size": int(sys.argv[1]), "durationMs": 60000, "thumb": False},
+    {"relpath": "03-fallback.mp4", "size": int(sys.argv[1]), "durationMs": 60000, "thumb": False},
 ]
 print(json.dumps({"generatedAt": "e2e", "probing": False, "movies": items}))
 PYEOF
@@ -76,10 +76,10 @@ PYEOF
 python3 "$STUBDIR/serve.py" "$STUBDIR" "$CPORT" > "$E2E_OUT/catalog-stub.log" 2>&1 &
 STUB_PID=$!
 sleep 1
-curl -s -m 5 "http://127.0.0.1:$CPORT/api/app/catalog" | grep -q sd_show \
+curl -s -m 5 "http://127.0.0.1:$CPORT/api/app/catalog" | grep -q 01-card.mp4 \
     || fail "catalog stub never served the catalog"
 curl -s -m 5 -o /dev/null -w "%{http_code} %{size_download}\n" \
-    "http://127.0.0.1:$CPORT/api/app/download?path=sd_show/01-card.mp4" \
+    "http://127.0.0.1:$CPORT/api/app/download?path=01-card.mp4" \
     | grep -q "200 $SIZE" || fail "stub never served download bytes"
 
 # --- fixtures + prefs, cold ----------------------------------------------------
@@ -174,7 +174,13 @@ if ! e2e_text_on_screen "sd_show"; then
         e2e_scroll_to_text "vids" 6 || fail "picker lists no 'vids'"
         e2e_tap_text "vids"
         sleep 1.5
-        e2e_wait_text "sd_show" 15 || fail "fixture folder not in vids"
+    fi
+    # Walk into sd_show and grant exactly it: catalog relpaths are bare
+    # filenames, so the grant root must be the fixture folder itself.
+    # A stale dump can misdirect a row tap, so verify before entering.
+    if ! e2e_text_on_screen "No items"; then
+        e2e_tap_text "sd_show" || fail "fixture folder not in vids"
+        sleep 1.5
     fi
     e2e_tap_text "USE THIS FOLDER"
     e2e_wait_text "ALLOW" 10
@@ -330,7 +336,7 @@ sleep 1.5
 e2e_tap_text "New"
 sleep 1
 e2e_wait_text "01-card.mp4" 30 || fail "catalog row for 01-card.mp4 missing"
-download_row "01-card.mp4" "$CARD_BASE/Android/data/$PKG/files/sd_show/01-card.mp4"
+download_row "01-card.mp4" "$CARD_BASE/Android/data/$PKG/files/01-card.mp4"
 if adb_e shell "test -f $SHOW/01-card.mp4"; then
     fail "card download leaked into internal storage"
 fi
@@ -341,7 +347,7 @@ play_row "01-card.mp4"
 # --- leg 2: toggle off -> download to internal storage -------------------------
 set_toggle OFF
 download_row "02-internal.mp4" "$SHOW/02-internal.mp4"
-if adb_e shell "test -f $CARD_BASE/Android/data/$PKG/files/sd_show/02-internal.mp4"; then
+if adb_e shell "test -f $CARD_BASE/Android/data/$PKG/files/02-internal.mp4"; then
     fail "internal download leaked onto the card"
 fi
 # Both locations visible at once, and both play.
@@ -358,7 +364,7 @@ adb_e shell input swipe "$x" "$y" "$x" "$y" 1200
 e2e_wait_text "Remove download" 10 || fail "no 'Remove download' in the menu"
 e2e_tap_text "Remove download"
 sleep 2
-wait_gone_file "$CARD_BASE/Android/data/$PKG/files/sd_show/01-card.mp4"
+wait_gone_file "$CARD_BASE/Android/data/$PKG/files/01-card.mp4"
 adb_e shell "test -f $SHOW/02-internal.mp4" || fail "internal copy was deleted too"
 shot 04-after-remove
 
@@ -379,7 +385,7 @@ e2e_tap_text "New"
 sleep 1
 e2e_wait_text "03-fallback.mp4" 20 || fail "catalog row for 03-fallback.mp4 missing"
 download_row "03-fallback.mp4" "$SHOW/03-fallback.mp4"
-if adb_e shell "test -f $CARD_BASE/Android/data/$PKG/files/sd_show/03-fallback.mp4" 2>/dev/null; then
+if adb_e shell "test -f $CARD_BASE/Android/data/$PKG/files/03-fallback.mp4" 2>/dev/null; then
     fail "fallback download wrote to the pulled card"
 fi
 goto_downloaded

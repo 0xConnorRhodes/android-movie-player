@@ -87,16 +87,6 @@ pref_has() { # VALUE_KEY VALUE — grep the app's settings.xml
         grep -q "name=\"$1\"[^>]*value=\"$2\""
 }
 
-scroll_and_tap() { # TEXT MAX_SWIPES
-    local text="$1" max="$2" i
-    for i in $(seq 1 "$max"); do
-        if e2e_text_on_screen "$text"; then e2e_tap_text "$text"; return 0; fi
-        adb_e shell input swipe 540 1500 540 800 400; sleep 1
-    done
-    e2e_text_on_screen "$text" && { e2e_tap_text "$text"; return 0; }
-    return 1
-}
-
 open_settings() {
     e2e_tap_desc "Settings" || e2e_tap_text "Settings"
     e2e_wait_text "Theme" 15 || fail "settings never showed the Theme row"
@@ -157,7 +147,8 @@ fi
 
 # --- leg A: nothing recorded yet ----------------------------------------------
 open_settings
-scroll_and_tap "Share log" 8 || fail "Share log row missing"
+e2e_scroll_to_text "Share log" 15 || fail "Share log row missing"
+e2e_tap_text "Share log"
 e2e_wait_text "No log file yet" 5 || fail "no-file tap gave no plain message"
 shot 01-no-file-message
 # Still on Settings: no sheet opened over the message.
@@ -166,7 +157,7 @@ echo "ok: no log file yet says so plainly and stays in Settings"
 
 # --- leg B: logging on, one play event, share the sheet -----------------------
 # Logging off means the play event writes nothing; turn it on first.
-scroll_and_tap "Enable logging" 8 || fail "Enable logging row missing"
+e2e_scroll_to_text "Enable logging" 15 || fail "Enable logging row missing"
 sleep 1
 set_switch "Enable logging" "logging_enabled" "true"
 echo "ok: logging toggled on (pref = true)"
@@ -180,7 +171,8 @@ adb_e shell input keyevent KEYCODE_BACK; sleep 2
 e2e_text_on_screen "01-long.mp4" || fail "never left the player"
 
 open_settings
-scroll_and_tap "Share log" 8 || fail "Share log row missing (leg B)"
+e2e_scroll_to_text "Share log" 15 || fail "Share log row missing (leg B)"
+e2e_tap_text "Share log"
 # The system share sheet covers the app and previews the file name.
 e2e_wait_text "events.jsonl" 10 || fail "share sheet did not offer the events file"
 shot 02-share-sheet

@@ -14,16 +14,16 @@
 # file) needs the phone, where Agent Messenger is installed; on the
 # pooled AVD this scenario proves the sheet opens and carries the file.
 #
-# Fixture under share_log_show/: 01-long.mp4 (240s, the shared test
-# source). The events file is never written by the scenario: the app's
-# own play event must produce it.
+# Fixture under share_log_show/: 01-long.mp4, generated with ffmpeg
+# (the repo carries no binary fixtures). The events file is never
+# written by the scenario: the app's own play event must produce it.
 #
 #   scripts/bin/android-e2e movie_player share-log
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 
 PKG="${E2E_PKG:?}"
 SHOW=/sdcard/sync/vids/share_log_show
-ASSETS="$(dirname "${BASH_SOURCE[0]}")/assets"
+VID=/sdcard/sync/vids/share_log_show/01-long.mp4
 
 note() { echo "scenario: $*" >&2; }
 fail() { echo "FAIL: $*" >&2; e2e_dump > "$E2E_OUT/fail-dump.xml" 2>/dev/null || true; e2e_screenshot "fail-screen" || true; exit 1; }
@@ -118,8 +118,17 @@ adb_e shell wm size reset >/dev/null 2>&1 || true
 adb_e shell wm density reset >/dev/null 2>&1 || true
 e2e_set_night no
 
-adb_e shell mkdir -p "$SHOW"
-adb_e push "$ASSETS/e2e-testsrc.mp4" "$SHOW/01-long.mp4" >/dev/null
+adb_e shell mkdir -p "$(dirname "$VID")"
+SHOW_LOCAL="$E2E_OUT/01-long.mp4"
+if [ ! -f "$SHOW_LOCAL" ]; then
+    note "generating 01-long.mp4 (ffmpeg)"
+    ffmpeg -y -loglevel error -f lavfi -i "testsrc2=size=1280x720:rate=30:duration=90" \
+        -f lavfi -i "sine=frequency=440:duration=90" \
+        -c:v libx264 -preset veryfast -pix_fmt yuv420p -c:a aac -shortest "$SHOW_LOCAL"
+fi
+if ! adb_e shell "ls $VID" >/dev/null 2>&1; then
+    adb_e push "$SHOW_LOCAL" "$VID" >/dev/null
+fi
 
 e2e_launch "$PKG"
 e2e_wait_text "Movie Player" 30

@@ -35,7 +35,16 @@ remembered value over the stored int, falls back to the slider state
 when nothing is remembered, manual mode still scales the stored int,
 and the capture stays a pure read for every source.
 
-* Share log from Settings (v205)
+* Stamp-only release (v205)
+
+No app change ships in v205. The release run built the v204 code
+again under the next version number from a stale checkout on the
+releasing machine, so the v205 APK is functionally identical to the
+v204 APK. The next release, v206, carries the actual change
+(adaptive brightness captures start from the app's remembered
+value) and its notes describe it.
+
+* Share log from Settings (v204)
 
 Settings' Diagnostic logging section gains a Share log row under the
 toggle. Tapping it resolves the app's telemetry events file

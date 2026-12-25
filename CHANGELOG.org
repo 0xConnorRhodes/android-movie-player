@@ -1,4 +1,4 @@
-* Share log from Settings (v203)
+* Share log from Settings (v204)
 
 Settings' Diagnostic logging section gains a Share log row under the
 toggle. Tapping it resolves the app's telemetry events file

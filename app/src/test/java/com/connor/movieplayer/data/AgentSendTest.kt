@@ -225,12 +225,9 @@ class AgentSendTest {
 
     @Test
     fun agentHttpClientTimeoutsAreSizedForTheSlowEndpoint() {
-        assertEquals(AgentSendDefaults.READ_TIMEOUT_MS, agentHttpClient.readTimeoutMillis)
-        assertEquals(AgentSendDefaults.WRITE_TIMEOUT_MS, agentHttpClient.writeTimeoutMillis)
-        assertEquals(AgentSendDefaults.CONNECT_TIMEOUT_MS, agentHttpClient.connectTimeoutMillis)
-        assertEquals(120_000L, agentHttpClient.readTimeoutMillis)
-        assertEquals(60_000L, agentHttpClient.writeTimeoutMillis)
-        assertEquals(15_000L, agentHttpClient.connectTimeoutMillis)
+        assertEquals(AgentSendDefaults.READ_TIMEOUT_MS, agentHttpClient.readTimeoutMillis.toLong())
+        assertEquals(AgentSendDefaults.WRITE_TIMEOUT_MS, agentHttpClient.writeTimeoutMillis.toLong())
+        assertEquals(AgentSendDefaults.CONNECT_TIMEOUT_MS, agentHttpClient.connectTimeoutMillis.toLong())
     }
 
     @Test

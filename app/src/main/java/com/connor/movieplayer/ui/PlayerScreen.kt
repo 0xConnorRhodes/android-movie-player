@@ -329,7 +329,7 @@ fun PlayerScreen(
         AskAgentController(
             scope,
             recorderFactory = { AgentVoiceRecorder(context) },
-            send = { payload ->
+            send = com.connor.movieplayer.data.trackedAgentSend("voice") { payload ->
                 com.connor.movieplayer.data.sendToAgent(
                     App.get().settings.agentUrl,
                     App.get().settings.agentToken,
@@ -3438,6 +3438,20 @@ fun PlayerScreen(
         // a denied RECORD_AUDIO grant (which shows the raw error).
         if (showAgent) {
             val app = App.get()
+            // One tracker per composer open (remembered): the attempt
+            // count per send_id survives recomposition while the panel
+            // is up. Typed sends mint a fresh send_id per Send click,
+            // so the retry event fires only where a send_id repeats
+            // (the voice sheet's Retry).
+            val trackedSend = remember {
+                com.connor.movieplayer.data.trackedAgentSend("typed") { payload ->
+                    com.connor.movieplayer.data.sendToAgent(
+                        app.settings.agentUrl,
+                        app.settings.agentToken,
+                        payload,
+                    )
+                }
+            }
             AgentComposer(
                 frameBitmap = agentFrame,
                 fileName = agentTitle,
@@ -3451,13 +3465,7 @@ fun PlayerScreen(
                     agentInitialError = null
                     if (agentWasPlaying) c?.play()
                 },
-                send = { payload ->
-                    com.connor.movieplayer.data.sendToAgent(
-                        app.settings.agentUrl,
-                        app.settings.agentToken,
-                        payload,
-                    )
-                },
+                send = trackedSend,
             )
         }
 

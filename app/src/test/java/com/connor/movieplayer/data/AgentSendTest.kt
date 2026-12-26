@@ -17,6 +17,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 import java.io.File
+import java.util.concurrent.TimeUnit
 
 /**
  * AgentSend: the multipart body carries every contract field (the
@@ -116,7 +117,10 @@ class AgentSendTest {
                     payload(message = ""), client = OkHttpClient(),
                 )
             }
-            assertEquals(AgentSendResult.Success("E2E test: check the frame"), result)
+            assertEquals(
+                AgentSendResult.Success("E2E test: check the frame", "sent"),
+                result,
+            )
         } finally {
             server.shutdown()
         }
@@ -134,7 +138,7 @@ class AgentSendTest {
                     client = OkHttpClient(),
                 )
             }
-            assertEquals(AgentSendResult.Success(null), result)
+            assertEquals(AgentSendResult.Success(null, "sent"), result)
         } finally {
             server.shutdown()
         }
@@ -163,7 +167,7 @@ class AgentSendTest {
                     client = OkHttpClient(),
                 )
             }
-            assertEquals(AgentSendResult.Success(null), result)
+            assertEquals(AgentSendResult.Success(null, "sent"), result)
             val sent = server.takeRequest()
             assertEquals("tok", sent.getHeader("x-agent-token"))
             assertTrue(sent.getHeader("Content-Type")!!.startsWith("multipart/form-data"))
@@ -215,6 +219,42 @@ class AgentSendTest {
         }
         assertTrue(result is AgentSendResult.Failure)
         assertTrue((result as AgentSendResult.Failure).rawError.contains("not configured"))
+    }
+
+    // --- client sizing --------------------------------------------------------
+
+    @Test
+    fun agentHttpClientTimeoutsAreSizedForTheSlowEndpoint() {
+        assertEquals(AgentSendDefaults.READ_TIMEOUT_MS, agentHttpClient.readTimeoutMillis)
+        assertEquals(AgentSendDefaults.WRITE_TIMEOUT_MS, agentHttpClient.writeTimeoutMillis)
+        assertEquals(AgentSendDefaults.CONNECT_TIMEOUT_MS, agentHttpClient.connectTimeoutMillis)
+        assertEquals(120_000L, agentHttpClient.readTimeoutMillis)
+        assertEquals(60_000L, agentHttpClient.writeTimeoutMillis)
+        assertEquals(15_000L, agentHttpClient.connectTimeoutMillis)
+    }
+
+    @Test
+    fun sendCompletesWhenTheServerAnswersAfterTheStockReadTimeout() {
+        // Production shape of the 2026-12-25 failure: the endpoint
+        // answers long after OkHttpClient's default 10 s read timeout
+        // would have given up (the server transcribes, then delivers,
+        // before responding). sendToAgent's default client is the
+        // agent client, so the send must complete, not time out.
+        val server = MockWebServer()
+        server.enqueue(
+            MockResponse()
+                .setBodyDelay(11, TimeUnit.SECONDS)
+                .setBody("{\"status\":\"sent\",\"transcript\":\"slow server\"}")
+        )
+        server.start()
+        try {
+            val result = runBlockingTest {
+                sendToAgent(server.url("/notes/send").toString(), "tok", payload())
+            }
+            assertEquals(AgentSendResult.Success("slow server", "sent"), result)
+        } finally {
+            server.shutdown()
+        }
     }
 
     // --- frame scaling / compression ------------------------------------------

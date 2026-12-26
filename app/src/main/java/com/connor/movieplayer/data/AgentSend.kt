@@ -16,6 +16,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 import java.io.File
 import java.util.UUID
+import java.util.concurrent.TimeUnit
 
 /**
  * "Ask agent": capture the current video frame and send it to the
@@ -48,7 +49,15 @@ data class AgentSendPayload(
  *  older servers answer without the field); anything else keeps the
  *  surface open with the raw error text shown. */
 sealed class AgentSendResult {
-    data class Success(val transcript: String? = null) : AgentSendResult()
+    /** [status] is the endpoint's status field ("sent", or
+     *  "duplicate" when the send_id was already delivered and dedupe
+     *  answered instead), null when the body carries none; the send
+     *  telemetry records it. */
+    data class Success(
+        val transcript: String? = null,
+        val status: String? = null,
+    ) : AgentSendResult()
+
     data class Failure(val httpCode: Int?, val rawError: String) : AgentSendResult()
 }
 
@@ -61,7 +70,33 @@ object AgentSendDefaults {
 
     /** JPEG quality steps tried, in order, before shrinking the frame. */
     val JPEG_QUALITY_STEPS = intArrayOf(85, 65, 45)
+
+    /** Read timeout for one agent send. The endpoint answers only
+     *  after all of its work is done — audio transcription first,
+     *  then the musegadget delivery under a server-side timeout of
+     *  SEND_TIMEOUT_S = 120 seconds — so a voice send routinely
+     *  takes 20-30 seconds. The stock OkHttpClient's 10-second read
+     *  timeout failed sends the server went on to deliver (dedupe on
+     *  send_id kept the retries from doubling); this client must
+     *  outlast the server's own delivery timeout. */
+    const val READ_TIMEOUT_MS = 120_000L
+
+    /** Write timeout: a frame JPEG (capped at MAX_IMAGE_BYTES) plus
+     *  a recorded audio clip, over a local network. */
+    const val WRITE_TIMEOUT_MS = 60_000L
+
+    /** Connect timeout. */
+    const val CONNECT_TIMEOUT_MS = 15_000L
 }
+
+/** The HTTP client for the agent send path and the Settings probe.
+ *  One shared instance: the timeouts are the point, and OkHttp
+ *  pools connections across sends. */
+val agentHttpClient: OkHttpClient = OkHttpClient.Builder()
+    .connectTimeout(AgentSendDefaults.CONNECT_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+    .writeTimeout(AgentSendDefaults.WRITE_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+    .readTimeout(AgentSendDefaults.READ_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+    .build()
 
 /** Multipart body exactly as the endpoint's contract reads it. The
  *  notes fields ride along empty (source selects the movie path). */
@@ -110,7 +145,7 @@ suspend fun sendToAgent(
     endpoint: String,
     token: String,
     payload: AgentSendPayload,
-    client: OkHttpClient = OkHttpClient(),
+    client: OkHttpClient = agentHttpClient,
 ): AgentSendResult = withContext(Dispatchers.IO) {
     if (endpoint.isBlank() || token.isBlank()) {
         return@withContext AgentSendResult.Failure(
@@ -124,9 +159,13 @@ suspend fun sendToAgent(
             .post(agentRequestBody(payload))
             .build()
         client.newCall(request).execute().use { resp ->
-            if (resp.isSuccessful) AgentSendResult.Success(transcriptOf(resp.body?.string()))
-            else AgentSendResult.Failure(resp.code, resp.body?.string()?.ifBlank { "HTTP ${resp.code}" }
-                ?: "HTTP ${resp.code}")
+            if (resp.isSuccessful) {
+                val body = resp.body?.string()
+                AgentSendResult.Success(transcriptOf(body), responseStatusOf(body))
+            } else {
+                AgentSendResult.Failure(resp.code, resp.body?.string()?.ifBlank { "HTTP ${resp.code}" }
+                    ?: "HTTP ${resp.code}")
+            }
         }
     } catch (e: Exception) {
         AgentSendResult.Failure(null, "${e.javaClass.simpleName}: ${e.message}")
@@ -147,7 +186,7 @@ suspend fun sendToAgent(
 suspend fun testAgentConnection(
     endpoint: String,
     token: String,
-    client: OkHttpClient = OkHttpClient(),
+    client: OkHttpClient = agentHttpClient,
 ): ConnectionTestResult = withContext(Dispatchers.IO) {
     if (endpoint.isBlank() || token.isBlank()) {
         val missing = buildList {
@@ -254,6 +293,16 @@ internal fun compressUnderCap(src: Bitmap, outFile: File): File? {
 
 /** A fresh send id, minted once per send (the endpoint dedupes on it). */
 fun newAgentSendId(): String = UUID.randomUUID().toString()
+
+/** The endpoint's status field ("sent", "duplicate"), or null when
+ *  the body carries none (older server) or is not JSON. Like the
+ *  transcript, an absent status is not an error. */
+internal fun responseStatusOf(responseBody: String?): String? {
+    if (responseBody.isNullOrBlank()) return null
+    return runCatching { JSONObject(responseBody).optString("status") }
+        .getOrNull()
+        ?.takeIf { it.isNotBlank() }
+}
 
 /** The transcript a voice send's response echoes back, or null when
  *  the body carries none (older server, or a typed send). A non-JSON

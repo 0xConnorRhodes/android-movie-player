@@ -1,3 +1,31 @@
+* Agent sends wait out the slow notes/send endpoint
+
+Ask agent sends now use an HTTP client with timeouts sized to the
+notes/send endpoint instead of OkHttpClient's defaults. The endpoint
+answers only after all of its work is done: audio transcription
+first, then delivery under a server-side delivery timeout of 120
+seconds, so a voice send routinely takes 20 to 30 seconds before the
+response comes back. The stock 10-second read timeout therefore
+failed while the server was still working, the app showed the raw
+timeout exception behind Retry, and the server delivered the send
+anyway; dedupe on send_id kept the retries from doubling it. The new
+client's read timeout is 120 seconds, matching the server's delivery
+timeout, and its connect and write timeouts are sized for a frame
+image plus a recorded audio clip over a local network. The Settings
+connection test now uses the same client. Nothing else about failure
+handling changed: failed sends still show the raw error text, and
+Retry still reposts the same send_id.
+
+The events log now records agent sends, which it previously did not
+cover at all. Each attempt writes an event with the send_id, the
+source (voice or typed), and the audio and image byte counts. A
+success writes the send_id, the attempt duration in milliseconds,
+and whether the server answered duplicate for that send_id. A
+failure writes the send_id, the duration, the HTTP code when there
+is one, and the exact error text the composer shows. A retry writes
+the send_id and the attempt number. A failure of the kind this
+change fixes is now diagnosable from the events file alone.
+
 * "Download to SD card" setting (v209)
 
 New toggle in Settings, Downloads: when it is on and the device has a

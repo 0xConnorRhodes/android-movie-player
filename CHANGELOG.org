@@ -1,4 +1,4 @@
-* Agent sends wait out the slow notes/send endpoint (v211)
+* Agent sends wait out the slow notes/send endpoint (v212)
 
 Ask agent sends now use an HTTP client with timeouts sized to the
 notes/send endpoint instead of OkHttpClient's defaults. The endpoint

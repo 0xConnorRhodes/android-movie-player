@@ -50,8 +50,8 @@ class SettingsStore(
 
     val defaultGainDbState = mutableStateOf(prefs.getFloat(KEY_DEFAULT_GAIN, 0f))
 
-    /** Coerced on read: stored values from the retired ±25 dB slider can
-     *  sit above the audio_preamp range's +15 ceiling. */
+    /** Coerced on read: stored values from the retired ±25 dB slider or
+     *  the retired +15 dB-boost ceiling can sit above the +5 ceiling. */
     val defaultGainDb: Float
         get() = defaultGainDbState.value.coerceIn(Preamp.MIN_DB, Preamp.MAX_DB)
 

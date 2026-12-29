@@ -24,6 +24,16 @@ class PositionStoreTest {
     private val uri = "content://docs/tree/root/document/root%2Fshow%2F01.mp4"
 
     @Test
+    fun `per-file gain obeys the +5 boost ceiling both ways`() {
+        // Above the old +2 mark, in range: round-trips exactly.
+        store.setGain(uri, 3.5f)
+        assertEquals(3.5f, store.getGain(uri)!!, 0f)
+        // Above the ceiling: clamps on save.
+        store.setGain(uri, 12f)
+        assertEquals(5f, store.getGain(uri)!!, 0f)
+    }
+
+    @Test
     fun `played to the end marks finished and exposes no resume position`() {
         store.set(uri, 600_000L)
 

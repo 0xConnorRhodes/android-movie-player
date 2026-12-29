@@ -127,8 +127,9 @@ class PositionStore(context: Context) {
 
     /** Per-file preamp override in dB, or null to follow the app default.
      *  True dB (apps/android/learnings/preamp-db-standard.md); coerced on
-     *  read into the audio_preamp slider range (stored values from the
-     *  retired ±25 dB slider can sit above its +15 ceiling). */
+     *  read into the preamp slider range (stored values from the retired
+     *  ±25 dB slider or the retired +15 dB-boost ceiling can sit above
+     *  the +5 ceiling). */
     fun getGain(uri: String): Float? =
         if (prefs.contains(gainKey(uri)))
             prefs.getFloat(gainKey(uri), 0f).coerceIn(Preamp.MIN_DB, Preamp.MAX_DB)

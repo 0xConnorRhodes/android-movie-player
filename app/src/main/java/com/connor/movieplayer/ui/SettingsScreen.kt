@@ -769,7 +769,7 @@ private fun PreampSection(settings: SettingsStore) {
         Text("Default preamp", style = MaterialTheme.typography.titleMedium)
         Text(
             "Applied to videos without their own dB override. True dB in " +
-                "0.5 dB steps, same scale as the podcasts and audiobook players.",
+                "0.5 dB steps, boosts capped at +5 dB.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )

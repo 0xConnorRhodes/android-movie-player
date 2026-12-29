@@ -3032,8 +3032,9 @@ fun PlayerScreen(
                                 .map { MediaSupport.speedLabel(it / 100f) }
                         )
                         // Preamp readouts are 0.5 dB steps in
-                        // -50..+15 dB, audio_preamp's slider contract
-                        // (both stores coerce into that range). Widest
+                        // -50..+5 dB (audio_preamp's floor and step;
+                        // the boost cap is this app's; both stores
+                        // coerce into that range). Widest
                         // label: "-50.0dB".
                         val gainLabelWidth =
                             rememberWidestLabelWidth(

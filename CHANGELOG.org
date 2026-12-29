@@ -1,3 +1,16 @@
+* Preamp boost ceiling lowered to +5 dB
+
+The preamp slider's boost ceiling is now +5 dB, down from +15 dB. The
+range is -50 to +5 dB in 0.5 dB steps; the floor, the step, and the
+0 dB default are unchanged, and the gain still reaches playback through
+the same audio effect path. The ceiling is defined once and every
+consumer reads it: the Settings default slider, the per-file override
+slider in the player, and the app default and per-file stores all clamp
+to the same +5 dB. Gains stored above +5 dB by earlier releases clamp
+to +5 dB when they are saved or read, so an old +12 dB setting plays
+back at exactly +5 dB. The other players keep the fleet-wide +15 dB
+ceiling; this app now deliberately sits below it.
+
 * Agent sends wait out the slow notes/send endpoint (v212)
 
 Ask agent sends now use an HTTP client with timeouts sized to the

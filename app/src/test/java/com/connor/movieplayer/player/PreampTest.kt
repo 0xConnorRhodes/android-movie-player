@@ -12,17 +12,18 @@ import org.junit.Test
  * MediaPad — see apps/android/learnings/preamp-db-standard.md).
  *
  * audio_preamp (PreampMath) is the benchmark: 1 slider unit = 1 true dB,
- * slider -50..+15 in 0.5 dB steps, millibels only ever enter the LE.
+ * slider -50..+5 in 0.5 dB steps (the boost cap is this app's, below the
+ * fleet contract's +15), millibels only ever enter the LE.
  */
 class PreampTest {
 
     @Test
-    fun `slider range and step match the audio_preamp benchmark`() {
+    fun `slider floor and step match the audio_preamp benchmark, boosts cap at +5`() {
         assertEquals(-50f, Preamp.MIN_DB, 0f)
-        assertEquals(15f, Preamp.MAX_DB, 0f)
+        assertEquals(5f, Preamp.MAX_DB, 0f)
         assertEquals(0.5f, Preamp.STEP_DB, 0f)
-        // 65 dB span / 0.5 dB steps -> 131 stops -> 129 gaps between them
-        assertEquals(129, Preamp.sliderSteps())
+        // 55 dB span / 0.5 dB steps -> 110 stops -> 109 gaps between them
+        assertEquals(109, Preamp.sliderSteps())
     }
 
     @Test
@@ -71,6 +72,6 @@ class PreampTest {
         assertEquals("+0.5", Preamp.formatDb(0.5f))
         assertEquals("-1.5", Preamp.formatDb(-1.5f))
         assertEquals("-50.0", Preamp.formatDb(Preamp.MIN_DB))
-        assertEquals("+15.0", Preamp.formatDb(Preamp.MAX_DB))
+        assertEquals("+5.0", Preamp.formatDb(Preamp.MAX_DB))
     }
 }

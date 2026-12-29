@@ -10,9 +10,12 @@ import kotlinx.coroutines.flow.StateFlow
  * per-app preamps attach per-session DynamicsProcessing input gain (true
  * dB) with LoudnessEnhancer fallback; a dB value means the same thing in
  * every app (movie_player, podcasts, audiobook_player, audio_preamp).
- * audio_preamp is the benchmark app; its range and 0.5 dB step are the
- * slider contract here too (the standard grandfathered the old ±25 dB,
- * the 2026-12 MediaPad over-attenuation report retired that).
+ * audio_preamp is the benchmark app; its 0.5 dB step and -50 floor are
+ * the slider contract here too (the standard grandfathered the old ±25 dB,
+ * the 2026-12 MediaPad over-attenuation report retired that). This app
+ * caps boosts at +5 dB, below the fleet contract's +15 ceiling — Connor's
+ * 2026-12 call for the movie player; stored gains above +5 clamp on save
+ * and on read.
  *
  * Sub-DynamicsProcessing stacks (below API 28, or wherever the DP
  * constructor fails) never feed negative gains to a per-session
@@ -23,9 +26,10 @@ import kotlinx.coroutines.flow.StateFlow
  * carries boosts only, pinned to 0 when idle.
  */
 object Preamp {
-    /** Slider range and step — audio_preamp's slider contract. */
+    /** Slider range and step — floor and step from audio_preamp's
+     *  slider contract; the +5 boost ceiling is this app's own cap. */
     const val MIN_DB = -50f
-    const val MAX_DB = 15f
+    const val MAX_DB = 5f
     const val STEP_DB = 0.5f
 
     /** E2E lever (same pattern as audio_preamp's force_le): when true,

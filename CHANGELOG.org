@@ -1,4 +1,4 @@
-* Preamp boost ceiling lowered to +5 dB
+* Preamp boost ceiling lowered to +5 dB (v213)
 
 The preamp slider's boost ceiling is now +5 dB, down from +15 dB. The
 range is -50 to +5 dB in 0.5 dB steps; the floor, the step, and the

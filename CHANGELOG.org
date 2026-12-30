@@ -1,3 +1,21 @@
+* The download gate logs its network classification
+
+Downloads that wait for Wi-Fi are gated on the app's network
+classification, and that decision was invisible in the events log, so
+a report of downloads held while a device was on Wi-Fi could not be
+diagnosed from the export. The classification and the evidence behind
+it are now logged in two places. At app start, the event records
+whether an active network exists, its transport list, and the
+NOT_METERED and INTERNET capabilities the classification reads. Each
+time the download queue decides a download's fate, a download_gate
+event records the same evidence next to the decision: whether the
+download was released or held, the Wi-Fi-only setting, and the
+per-download override. The gate still classifies the network by the
+NOT_METERED capability of the active network alone; only the
+visibility changed. The next report of this kind can be diagnosed
+from the events export without reproducing the device's network
+state.
+
 * Preamp boost ceiling lowered to +5 dB (v213)
 
 The preamp slider's boost ceiling is now +5 dB, down from +15 dB. The

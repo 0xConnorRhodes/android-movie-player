@@ -127,7 +127,7 @@ class App : Application() {
                     "syncRootTreeId" to (root?.let { u -> treeIdOf(u) } ?: "null"),
                     "online" to network.online.value,
                     "pending" to sync.pendingCount(),
-                ),
+                ) + network.classify().evidence(),
             )
         }
         // Offline-first replay: deliver any positions queued while offline as
@@ -158,6 +158,7 @@ class App : Application() {
         )
         downloads = DownloadQueue(
             this, catalogApi, settings, network,
+            telemetry = telemetry,
             rootProvider = {
                 DownloadLocation.choose(
                     settings.sdCardDownloads, cardRoot(), browseRoot()

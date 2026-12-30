@@ -6,6 +6,7 @@ import androidx.core.content.edit
 import androidx.documentfile.provider.DocumentFile
 import com.connor.movieplayer.data.SettingsStore
 import com.connor.movieplayer.net.NetworkMonitor
+import com.connor.movieplayer.net.Telemetry
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -64,6 +65,8 @@ class DownloadQueue(
      *  all, so a library can span both locations. */
     private val allRoots: () -> List<String> = { listOfNotNull(rootProvider()) },
     private val onLocalChanged: () -> Unit,
+    /** Local-only diagnostics; absent in tests. */
+    private val telemetry: Telemetry? = null,
 ) {
     private val appContext = context.applicationContext
     private val prefs = appContext
@@ -239,10 +242,32 @@ class DownloadQueue(
     private suspend fun runEngine() {
         while (true) {
             val next = _records.value.firstOrNull {
-                it.status == DownloadStatus.QUEUED && !waitingForWifi(it)
+                if (it.status != DownloadStatus.QUEUED) {
+                    false
+                } else {
+                    val held = waitingForWifi(it)
+                    if (held) logGate(it, held = true)
+                    !held
+                }
             } ?: return
+            logGate(next, held = false)
             downloadOne(next)
         }
+    }
+
+    /** The gate's decision with the evidence behind it: the next
+     *  "Wi-Fi read as cellular" report must be diagnosable from the
+     *  events export alone, not guessed at. */
+    private fun logGate(record: DownloadRecord, held: Boolean) {
+        telemetry?.event(
+            "download_gate",
+            mapOf(
+                "relpath" to record.relpath,
+                "held" to held,
+                "wifiOnly" to settings.wifiOnlyDownloads,
+                "override" to record.overrideNetwork,
+            ) + network.classify().evidence(),
+        )
     }
 
     private suspend fun downloadOne(record: DownloadRecord) {

@@ -1,4 +1,4 @@
-* The download gate logs its network classification
+* The download gate logs its network classification (v214)
 
 Downloads that wait for Wi-Fi are gated on the app's network
 classification, and that decision was invisible in the events log, so

@@ -1,3 +1,23 @@
+* Clip exports record attempt, success, and failure events
+
+Exporting a clip recorded nothing about itself in the events log: the
+log had the toolbar click that opened the trim overlay and nothing
+after it, so the clip-export failures on the tablet could not be
+diagnosed from the export. Clip export now writes three events.
+clip_export_attempt records the video and audio codecs, whether the
+audio will be transcoded to AAC, the API level, whether the
+destination is a SAF document or a plain file, and the start and end
+of the span. clip_export_ok records the output byte count, the export
+duration, and whether the API 24/25 cache-file muxer path was used.
+clip_export_fail records the exception class and message with the
+attempt context and the stage that failed: validating the range,
+resolving the Clips folder, opening the source, creating the
+destination, adding a track, starting the muxer, copying samples,
+transcoding the audio, stopping the muxer, or copying the cache file
+into the destination. Failures still show the same error text as
+before, and nothing about the export path itself changed. The next
+clip failure on the tablet records its exception and its stage.
+
 * The download gate logs its network classification (v214)
 
 Downloads that wait for Wi-Fi are gated on the app's network

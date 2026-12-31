@@ -14,8 +14,10 @@ import android.provider.DocumentsContract
 import android.util.Log
 import androidx.documentfile.provider.DocumentFile
 import com.connor.movieplayer.App
+import com.connor.movieplayer.net.Telemetry
 import java.io.File
 import java.nio.ByteBuffer
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -61,12 +63,53 @@ object ClipExporter {
         startMs: Long,
         endMs: Long,
     ): Result = withContext(Dispatchers.IO) {
+        val telemetry = App.get().telemetry
+        val trace = ClipExportTrace(startMs, endMs, Build.VERSION.SDK_INT)
+        val startedAt = System.currentTimeMillis()
+        try {
+            val r = exportRange(
+                context, srcUri, nameBase, startMs, endMs, trace, telemetry,
+            )
+            telemetry.event(
+                "clip_export_ok",
+                trace.okPayload(r.bytes, System.currentTimeMillis() - startedAt),
+            )
+            r
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            reportFail(telemetry, trace, e)
+            throw e
+        }
+    }
+
+    /** One failure event per export: the original exception class and
+     *  message and the stage it reached, over the attempt context. */
+    private fun reportFail(telemetry: Telemetry, trace: ClipExportTrace, e: Exception) {
+        if (trace.failureReported) return
+        trace.failureReported = true
+        telemetry.event("clip_export_fail", trace.failPayload(e))
+    }
+
+    /** The export itself; [trace] and [telemetry] only observe it. */
+    private fun exportRange(
+        context: Context,
+        srcUri: String,
+        nameBase: String,
+        startMs: Long,
+        endMs: Long,
+        trace: ClipExportTrace,
+        telemetry: Telemetry,
+    ): Result {
         if (endMs - startMs < 300) {
             throw ExportException("Clip is too short — pick at least 0.5s")
         }
+        trace.stage = ClipExportTrace.STAGE_RESOLVE_FOLDER
         val destDir = clipsDir(context, srcUri)
+        trace.destKind = if (destDir.uri.scheme == "file") "file" else "saf"
+        trace.stage = ClipExportTrace.STAGE_OPEN_SOURCE
         val extractor = MediaExtractor()
-        try {
+        return try {
             extractor.setDataSource(context, Uri.parse(srcUri), null)
             var videoTrack = -1
             var audioTrack = -1
@@ -116,6 +159,13 @@ object ClipExporter {
                 }
             }
 
+            trace.container = if (webm) "webm" else "mp4"
+            trace.videoCodec = videoMime
+            trace.audioCodec = audioMime
+            trace.transcodeAudio = transcodeAudio
+            telemetry.event("clip_export_attempt", trace.attemptPayload())
+
+            trace.stage = ClipExportTrace.STAGE_CREATE_DESTINATION
             val name = uniqueName(destDir, nameBase, ext)
             val dest = destDir.createFile(mime, name)
                 ?: throw ExportException("Couldn't create the clip file — folder may be read-only")
@@ -125,19 +175,21 @@ object ClipExporter {
                     copyRangeTranscodingAudio(
                         context, extractor, srcUri, dest.uri,
                         videoTrack, audioTrack,
-                        startMs * 1000, endMs * 1000,
+                        startMs * 1000, endMs * 1000, trace,
                     )
                 } else {
                     copyRange(
                         context, extractor, dest.uri, container,
                         videoTrack, if (includeAudio) audioTrack else -1,
-                        startMs * 1000, endMs * 1000,
+                        startMs * 1000, endMs * 1000, trace,
                     )
                 }
                 Result(dest.uri, dest.name ?: name, bytes)
             } catch (e: Exception) {
                 runCatching { dest.delete() }
                 Log.w(TAG, "clip export failed", e)
+                // Record the original exception before it is converted.
+                reportFail(telemetry, trace, e)
                 throw ExportException(
                     e.message ?: "Couldn't copy the clip — this file's format may not support it"
                 )
@@ -157,21 +209,25 @@ object ClipExporter {
         audioTrack: Int,
         startUs: Long,
         endUs: Long,
+        trace: ClipExportTrace,
     ): Long {
-        DestMuxer(context, destUri, container).use { dest ->
+        DestMuxer(context, destUri, container, trace).use { dest ->
             val muxer = dest.muxer
             try {
                 val muxIdx = HashMap<Int, Int>()
                 var maxBuf = 1 shl 20
                 for (track in listOfNotNull(videoTrack, audioTrack.takeIf { t -> t >= 0 })) {
                     val format = extractor.getTrackFormat(track)
+                    trace.stage = ClipExportTrace.STAGE_ADD_TRACK
                     muxIdx[track] = muxer.addTrack(format)
                     val cap = runCatching {
                         format.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE)
                     }.getOrDefault(0)
                     if (cap > maxBuf) maxBuf = cap
                 }
+                trace.stage = ClipExportTrace.STAGE_START_MUXER
                 muxer.start()
+                trace.stage = ClipExportTrace.STAGE_COPY_SAMPLES
 
                 extractor.selectTrack(videoTrack)
                 if (audioTrack >= 0) extractor.selectTrack(audioTrack)
@@ -202,6 +258,7 @@ object ClipExporter {
                     bytes += size
                     extractor.advance()
                 }
+                trace.stage = ClipExportTrace.STAGE_FINISH_MUXER
                 muxer.stop()
                 dest.finish()
                 return bytes
@@ -229,8 +286,9 @@ object ClipExporter {
         audioTrack: Int,
         startUs: Long,
         endUs: Long,
+        trace: ClipExportTrace,
     ): Long {
-        DestMuxer(context, destUri, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4).use { dest ->
+        DestMuxer(context, destUri, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4, trace).use { dest ->
             val muxer = dest.muxer
             val audioExtractor = MediaExtractor()
             var decoder: MediaCodec? = null
@@ -239,6 +297,7 @@ object ClipExporter {
                 // Video track: stream copy, added up front.
                 val videoFormat = videoExtractor.getTrackFormat(videoTrack)
                 val muxVideoIdx = muxer.addTrack(videoFormat)
+                trace.stage = ClipExportTrace.STAGE_AUDIO_TRANSCODE
                 var maxBuf = 1 shl 20
                 val vCap = runCatching {
                     videoFormat.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE)
@@ -290,13 +349,16 @@ object ClipExporter {
                     val moved = pump.pumpOnce()
                     val f = pump.outputFormat
                     if (f != null) {
+                        trace.stage = ClipExportTrace.STAGE_ADD_TRACK
                         muxAudioIdx = muxer.addTrack(f)
+                        trace.stage = ClipExportTrace.STAGE_AUDIO_TRANSCODE
                     } else if (pump.finished) {
                         throw ExportException("No audio could be transcoded from this file")
                     } else if (!moved && ++stalls > 1000) {
                         throw IllegalStateException("audio transcode made no progress")
                     }
                 }
+                trace.stage = ClipExportTrace.STAGE_START_MUXER
                 muxer.start()
 
                 val buf = ByteBuffer.allocateDirect(maxBuf)
@@ -347,6 +409,7 @@ object ClipExporter {
                     }
                     if (progressed) stalls = 0
                 }
+                trace.stage = ClipExportTrace.STAGE_FINISH_MUXER
                 muxer.stop()
                 dest.finish()
                 return bytes
@@ -373,6 +436,7 @@ object ClipExporter {
         context: Context,
         private val destUri: Uri,
         container: Int,
+        private val trace: ClipExportTrace,
     ) : AutoCloseable {
         private val resolver = context.contentResolver
         private val pfd: ParcelFileDescriptor?
@@ -381,6 +445,8 @@ object ClipExporter {
         private var closed = false
 
         init {
+            trace.cacheMuxer = Build.VERSION.SDK_INT < 26
+            trace.stage = ClipExportTrace.STAGE_CREATE_DESTINATION
             if (Build.VERSION.SDK_INT >= 26) {
                 pfd = resolver.openFileDescriptor(destUri, "rw")
                     ?: throw ExportException("Couldn't open the clip file for writing")
@@ -397,6 +463,7 @@ object ClipExporter {
          * into the destination document. */
         fun finish() {
             val f = cache ?: return
+            trace.stage = ClipExportTrace.STAGE_COPY_CACHE_FILE
             try {
                 resolver.openOutputStream(destUri, "w")?.use { out ->
                     f.inputStream().use { it.copyTo(out) }
@@ -660,6 +727,75 @@ object ClipExporter {
         mime in setOf("video/avc", "video/hevc", "video/mp4v-es", "video/3gpp")
     private fun isMp4Audio(mime: String) =
         mime == "audio/mp4a-latm" // AAC
+}
+
+/**
+ * One clip-export attempt's telemetry context: what the attempt was
+ * about and the stage it reached, built up as the export progresses.
+ * Payload construction is pure Kotlin so the event shapes are
+ * unit-testable; null values stay null here and Telemetry drops them
+ * from the JSON. The attempt event fires once the codecs are known,
+ * so failures before that (a too-short range, folder or source-open
+ * errors) carry only a fail event with the context known so far.
+ */
+internal class ClipExportTrace(
+    private val startMs: Long,
+    private val endMs: Long,
+    private val api: Int,
+) {
+    var destKind: String? = null
+    var container: String? = null
+    var videoCodec: String? = null
+    var audioCodec: String? = null
+    var transcodeAudio = false
+
+    /** The muxer wrote a cache file (API < 26) instead of writing
+     *  straight into the destination's file descriptor. */
+    var cacheMuxer = false
+
+    /** The stage the export has reached; updated as it progresses. */
+    var stage: String = STAGE_VALIDATE_RANGE
+
+    /** Set when the failure event has been written, so a failure is
+     *  recorded once even when an inner catch converts the exception. */
+    var failureReported = false
+
+    fun attemptPayload(): Map<String, Any?> = mapOf(
+        "startMs" to startMs,
+        "endMs" to endMs,
+        "durationMs" to (endMs - startMs),
+        "api" to api,
+        "dest" to destKind,
+        "container" to container,
+        "videoCodec" to videoCodec,
+        "audioCodec" to audioCodec,
+        "transcodeAudio" to transcodeAudio,
+    )
+
+    fun okPayload(bytes: Long, elapsedMs: Long): Map<String, Any?> = mapOf(
+        "bytes" to bytes,
+        "durationMs" to elapsedMs,
+        "cacheMuxer" to cacheMuxer,
+    )
+
+    fun failPayload(e: Exception): Map<String, Any?> = attemptPayload() + mapOf(
+        "stage" to stage,
+        "exception" to e.javaClass.name,
+        "message" to (e.message ?: ""),
+    )
+
+    companion object {
+        const val STAGE_VALIDATE_RANGE = "validate_range"
+        const val STAGE_RESOLVE_FOLDER = "resolve_folder"
+        const val STAGE_OPEN_SOURCE = "open_source"
+        const val STAGE_CREATE_DESTINATION = "create_destination"
+        const val STAGE_ADD_TRACK = "add_track"
+        const val STAGE_START_MUXER = "start_muxer"
+        const val STAGE_COPY_SAMPLES = "copy_samples"
+        const val STAGE_AUDIO_TRANSCODE = "audio_transcode"
+        const val STAGE_FINISH_MUXER = "finish_muxer"
+        const val STAGE_COPY_CACHE_FILE = "copy_cache_file"
+    }
 }
 
 /** Persistable SAF grants need flags; shared by the library root + clips pickers. */

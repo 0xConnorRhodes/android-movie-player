@@ -1,4 +1,4 @@
-* Clip exports record attempt, success, and failure events
+* Clip exports record attempt, success, and failure events (v215)
 
 Exporting a clip recorded nothing about itself in the events log: the
 log had the toolbar click that opened the trim overlay and nothing

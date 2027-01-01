@@ -1,3 +1,25 @@
+* Sync works on Android 7 again with a bundled TLS stack
+
+The sync server's edge certificate renewed as an ECDSA certificate that
+Android 7.0's platform TLS stack cannot complete a handshake with, so
+pull to refresh failed on the tablet and the catalog stayed stale. The
+app now bundles Conscrypt 2.10.0 and installs it as the process's
+first security provider at startup, so every TLS connection uses a
+current TLS engine instead of Android 7's 2016 stack. Because Android
+7's system root store also predates today's certificate authorities,
+the current Mozilla root CA set now ships as an app asset, and every
+HTTP client in the app (playback sync, catalog fetch, downloads, and
+the agent send path) builds its socket factory from a trust manager
+over that bundle. Certificate validation is not weakened: chains must
+verify against the bundled roots, hostname verification is unchanged,
+and there is no accept-all path. The bundled stack applies only on
+Android versions below 10 (API 29). Android 10 and newer already ship
+a current TLS engine and root store, so there the platform stack stays
+exactly as it was and the only change is APK size. Below the gate, if
+the provider cannot install the app keeps the platform stack without
+crashing startup. The bundle and its refresh procedure are documented
+in docs/bundled-ca-roots.md.
+
 * Clip exports record attempt, success, and failure events (v215)
 
 Exporting a clip recorded nothing about itself in the events log: the

@@ -18,6 +18,7 @@ import com.connor.movieplayer.downloads.DownloadLocation
 import com.connor.movieplayer.downloads.DownloadQueue
 import com.connor.movieplayer.net.NetworkMonitor
 import com.connor.movieplayer.net.PlaybackApi
+import com.connor.movieplayer.net.TlsStack
 import com.connor.movieplayer.net.Telemetry
 import com.connor.movieplayer.player.PlayerConnection
 import com.connor.movieplayer.sync.PlaybackSync
@@ -69,6 +70,9 @@ class App : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        // Conscrypt + bundled roots before anything that can open a
+        // connection (Android 7 platform TLS fails current handshakes).
+        TlsStack.install(this)
         instance = this
         library = LibraryStore(this)
         folderCache = FolderCache(this)

@@ -65,6 +65,7 @@ open class PlaybackApi(
         .connectTimeout(5, TimeUnit.SECONDS)
         .readTimeout(8, TimeUnit.SECONDS)
         .writeTimeout(8, TimeUnit.SECONDS)
+        .bundledTls()
         .build()
 
     private val authHeader: String?

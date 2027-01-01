@@ -131,6 +131,11 @@ dependencies {
     // HTTP client for direct CouchDB playback sync
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
 
+    // Current TLS engine for the API 24 floor (Android 7's platform TLS
+    // cannot complete handshakes against current certificates). Bundled
+    // roots come from assets/cacert.pem; see docs/bundled-ca-roots.md.
+    implementation("org.conscrypt:conscrypt-android:2.10.0")
+
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-graphics")
     implementation("androidx.compose.material3:material3")
@@ -159,3 +164,14 @@ dependencies {
     implementation("androidx.media3:media3-session:1.5.1")
     implementation("androidx.media3:media3-common:1.5.1")
 }
+
+// Robolectric's app setup instantiates org.conscrypt.OpenSSLProvider when
+// it finds the Conscrypt class on the unit-test classpath, and that class
+// init loads a JNI library that only exists on Android, which failed every
+// unit test. Unit tests exercise the app logic on the JVM, not the native
+// TLS engine, so Conscrypt stays out of the unit-test classpaths only;
+// APK packaging is untouched. install()'s catch handles the missing class.
+configurations.matching { it.name.contains("UnitTest") }.all {
+    exclude(group = "org.conscrypt", module = "conscrypt-android")
+}
+

@@ -7,6 +7,7 @@ import android.net.Uri
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import com.connor.movieplayer.net.ConnectionTestResult
+import com.connor.movieplayer.net.bundledTls
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
@@ -96,6 +97,7 @@ val agentHttpClient: OkHttpClient = OkHttpClient.Builder()
     .connectTimeout(AgentSendDefaults.CONNECT_TIMEOUT_MS, TimeUnit.MILLISECONDS)
     .writeTimeout(AgentSendDefaults.WRITE_TIMEOUT_MS, TimeUnit.MILLISECONDS)
     .readTimeout(AgentSendDefaults.READ_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+    .bundledTls()
     .build()
 
 /** Multipart body exactly as the endpoint's contract reads it. The

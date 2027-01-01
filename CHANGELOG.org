@@ -1,4 +1,4 @@
-* Sync works on Android 7 again with a bundled TLS stack (v216)
+* Sync works on Android 7 again with a bundled TLS stack (v217)
 
 The sync server's edge certificate renewed as an ECDSA certificate that
 Android 7.0's platform TLS stack cannot complete a handshake with, so
